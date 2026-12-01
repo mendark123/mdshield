@@ -55,15 +55,16 @@ Plesk, CyberPanel, CWP, InterWorx, Hestia).
 
 ## Install (RPM)
 
-Download `mdshield-<version>.el9.x86_64.rpm` or `.el10` from
-[Releases](https://github.com/mendark123/mdshield/releases) and run:
+Download the package for your system from
+[Releases](https://github.com/mendark123/mdshield/releases) (`el9` for
+EL9, `el10` for EL10) and install it:
 
 ```sh
-dnf install ./mdshield-*.rpm                # add ./mdshield-selinux-*.rpm to confine the daemon
+dnf install ./mdshield-0.1.0-1.el9.x86_64.rpm
 ```
 
-Maintainers publish a release from **Actions → ci → Run workflow**: enter
-a version such as `v0.2.0`, or `v0.2.0-beta.1` for a pre-release.
+Optional: also install `mdshield-selinux-0.1.0-1.el9.noarch.rpm` to confine
+the daemon in its own SELinux domain (see [SELinux](#selinux)).
 
 ## Install (from source)
 
