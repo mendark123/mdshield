@@ -17,6 +17,7 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: "1.22"
+          cache: false  # no external dependencies, nothing to cache
       - run: sudo apt-get update && sudo apt-get install -y nftables
       - run: make vet test build
       - name: kernel tests and end-to-end test (private network namespace)
