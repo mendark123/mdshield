@@ -1,0 +1,41 @@
+# Mail server authentication failures (Postfix, Dovecot, Exim).
+# See sshd.toml for the rule format.
+
+[[rule]]
+name        = "postfix-sasl"
+description = "Postfix SMTP AUTH failures"
+files       = ["/var/log/maillog", "/var/log/mail.log"]
+journal     = ["postfix.service"]
+patterns    = [
+  'postfix/(?:submission/|smtps/)?smtpd\[\d+\]: warning: [^\[\s]+\[%IP%\]: SASL \S+ authentication failed',
+]
+threshold   = 5
+window      = "10m"
+ban         = "1h"
+
+[[rule]]
+name        = "dovecot"
+description = "Dovecot IMAP/POP3 login failures"
+files       = ["/var/log/maillog", "/var/log/mail.log", "/var/log/dovecot.log"]
+journal     = ["dovecot.service"]
+patterns    = [
+  # The user name precedes rip= and is attacker-controlled; the greedy .*
+  # makes the match use the last rip=, which dovecot always writes itself.
+  '(?:imap|pop3|submission|managesieve)-login: .*auth failed.*\brip=%IP%, lip=',
+]
+threshold   = 5
+window      = "10m"
+ban         = "1h"
+
+[[rule]]
+name        = "exim-auth"
+description = "Exim SMTP AUTH failures (cPanel, DirectAdmin, CWP)"
+files       = ["/var/log/exim_mainlog", "/var/log/exim/mainlog", "/var/log/exim4/mainlog"]
+journal     = ["exim.service"]
+patterns    = [
+  # HELO is attacker-controlled: allow it only without spaces or brackets.
+  ' \S+ authenticator failed for (?:[\w.-]+ )?(?:\([^()\s\[\]]*\) )?\[%IP%\](?::\d+)?: 535 ',
+]
+threshold   = 5
+window      = "10m"
+ban         = "1h"

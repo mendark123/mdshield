@@ -1,0 +1,31 @@
+[Unit]
+Description=mdshield intrusion detection daemon
+Documentation=https://github.com/mendark123/mdshield
+After=mdshield.service network-online.target
+Requires=mdshield.service
+
+[Service]
+Type=simple
+ExecStart=/usr/sbin/mdshield daemon
+ExecReload=/bin/kill -HUP $MAINPID
+Restart=on-failure
+RestartSec=5
+# Hardening: the daemon needs root to read logs and CAP_NET_ADMIN for nft,
+# but nothing else.
+CapabilityBoundingSet=CAP_NET_ADMIN CAP_DAC_READ_SEARCH CAP_DAC_OVERRIDE CAP_SETUID CAP_SETGID
+NoNewPrivileges=no
+ProtectSystem=strict
+ReadWritePaths=/var/lib/mdshield /etc/mdshield -/var/spool
+ProtectHome=read-only
+PrivateTmp=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_NETLINK AF_INET AF_INET6
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RestrictRealtime=yes
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target

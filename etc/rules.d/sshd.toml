@@ -1,0 +1,57 @@
+# SSH detection rules.
+#
+# Rule format (all rules.d/*.toml files):
+#   name        unique id (lowercase, digits, - _ .)
+#   description free text, shown in alerts
+#   enabled     default true
+#   panels      only run on these panels: cpanel, directadmin, plesk, cyberpanel,
+#               cwp, interworx, hestia, none (= no panel). Empty = everywhere.
+#   files       log files to follow (globs allowed). Every existing file is used.
+#   journal     systemd units to follow when none of the files exist
+#               ("kernel" follows the kernel log).
+#   patterns    RE2 regular expressions; %IP% captures the offending address.
+#               Use single quotes so backslashes are kept literally.
+#   ignore      lines matching any of these are skipped
+#   threshold   number of matches ...
+#   window      ... within this time window triggers a ban
+#   ban         ban duration ("30m", "1h", "7d") or "perm"
+#
+# Try a rule against a real log before enabling it:
+#   mdshield test-rule sshd /var/log/secure
+#
+# Security note: attacker-controlled text (user names, HELO strings, URLs)
+# appears in log lines. Patterns are anchored to the end of the line or to
+# fixed text after that data, so a crafted user name cannot make mdshield
+# block somebody else's address.
+
+[[rule]]
+name        = "sshd"
+description = "SSH authentication failures"
+files       = ["/var/log/secure", "/var/log/auth.log"]
+journal     = ["sshd.service"]
+patterns    = [
+  # Greedy .* plus the end anchor always captures the real address, which
+  # sshd appends last. "Failed publickey" is not counted: clients with
+  # several keys produce it during normal logins.
+  'sshd\[\d+\]: Failed (?:password|keyboard-interactive/pam|none) for .* from %IP% port \d+(?: ssh2)?\s*$',
+  'sshd\[\d+\]: Invalid user .* from %IP% port \d+\s*$',
+  'sshd\[\d+\]: User \S+ from %IP% not allowed because .*$',
+]
+threshold   = 5
+window      = "10m"
+ban         = "1h"
+
+[[rule]]
+name        = "sshd-preauth"
+description = "SSH scanners and protocol probes"
+files       = ["/var/log/secure", "/var/log/auth.log"]
+journal     = ["sshd.service"]
+patterns    = [
+  'sshd\[\d+\]: Did not receive identification string from %IP%(?: port \d+)?\s*$',
+  'sshd\[\d+\]: banner exchange: Connection from %IP% port \d+: invalid format\s*$',
+  'sshd\[\d+\]: Unable to negotiate with %IP% port \d+: no matching ',
+  'sshd\[\d+\]: Bad protocol version identification .* from %IP%(?: port \d+)?\s*$',
+]
+threshold   = 10
+window      = "10m"
+ban         = "1h"

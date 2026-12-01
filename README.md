@@ -1,0 +1,179 @@
+# MDShield
+
+[![ci](https://github.com/mendark123/mdshield/actions/workflows/ci.yml/badge.svg)](https://github.com/mendark123/mdshield/actions/workflows/ci.yml)
+
+**MDShield** (MenDark Shield) is an nftables firewall and intrusion
+prevention system for Enterprise Linux 9 and 10 (RHEL, AlmaLinux, Rocky,
+Oracle Linux), modeled on ConfigServer Security & Firewall (CSF/LFD). CSF was
+discontinued in August 2025.
+
+It runs on plain servers and on hosting control panels (cPanel, DirectAdmin,
+Plesk, CyberPanel, CWP, InterWorx, Hestia).
+
+> Status: early development (0.1). The firewall engine, CLI and detection
+> daemon work. The web interface is next. Test on a non-critical server first.
+
+## Why
+
+- **nftables-native.** One `inet` table covers IPv4 and IPv6. Rules load
+  atomically, so the server is never left without rules during a reload.
+  Temporary bans expire in the kernel through set timeouts, with no cron jobs.
+- **CSF concepts admins already know:** allow/deny/ignore lists, temporary
+  bans, `LF_PERMBLOCK`-style escalation, `CONNLIMIT`, `PORTFLOOD`,
+  `SYNFLOOD`, `SMTP_BLOCK`, testing mode and custom regex log rules.
+- **Hard to break:**
+  - Written in Go with **no third-party dependencies**: memory-safe, with no
+    supply chain to compromise.
+  - Rule regexes use RE2, which runs in linear time, so a hostile log line
+    cannot cause catastrophic backtracking (ReDoS).
+  - Every value that reaches the ruleset is parsed and validated (addresses
+    with `net/netip`, ports as integers), so log or user input cannot inject
+    nft syntax.
+  - The shipped rules are written so attacker-controlled text (user names,
+    HELO strings, URLs) cannot redirect a ban to someone else. Tests cover
+    these cases.
+- **Safe changes.** Testing mode restores the previous rules unless you run
+  `mdshield confirm`. MDShield refuses to block the address of your current SSH
+  session, and it validates every ruleset with `nft -c` before loading it.
+
+## CSF to mdshield
+
+| CSF | mdshield |
+|---|---|
+| `csf.conf` | `/etc/mdshield/mdshield.toml` (TOML, strict: unknown keys are errors) |
+| `csf.allow` / `csf.deny` / `csf.ignore` | `allow.list` / `deny.list` / `ignore.list` (same line format) |
+| `csf -r` / `csf -x` | `mdshield restart` / `mdshield stop` |
+| `csf -a` / `csf -d` / `csf -ar` / `csf -dr` | `mdshield allow` / `deny` / `remove` |
+| `csf -td` / `csf -ta` | `mdshield tempdeny <ip> 1h` / `tempallow` |
+| `csf -g` | `mdshield grep <ip>` |
+| `TESTING = 1` | `testing = true` plus `mdshield confirm` (automatic rollback) |
+| `TCP_IN`, `UDP_OUT`, ... | `[ports] tcp_in = [...]` |
+| `CONNLIMIT`, `PORTFLOOD`, `SYNFLOOD` | `[protection]` |
+| `SMTP_BLOCK` | `protection.smtp_block` |
+| `LF_PERMBLOCK` | `[ban] perm_after`, `perm_window` |
+| lfd + `regex.custom.pm` / `CUSTOM*_LOG` | `mdshield daemon` + `/etc/mdshield/rules.d/*.toml` |
+| `PS_*` port scan tracking | `portscan` rule + `log_dropped = true` |
+
+## Install (from source)
+
+```sh
+dnf install -y golang nftables git make
+git clone https://github.com/mendark123/mdshield && cd mdshield
+make test && make install           # or download the RPMs from GitHub Releases
+systemctl disable --now firewalld   # mdshield replaces it
+vi /etc/mdshield/mdshield.toml          # open the ports you need!
+mdshield check
+mdshield start                        # testing mode: you have 5 minutes
+mdshield confirm                      # from a NEW ssh session, to prove access works
+systemctl enable --now mdshield mdshield-daemon
+```
+
+On a control panel, add the panel ports first (the config file lists them
+per panel).
+
+## Usage
+
+```
+mdshield status                       firewall state, lists, temporary bans
+mdshield allow 192.0.2.10 office      permanent allow
+mdshield deny 198.51.100.0/24 spam    permanent block
+mdshield tempdeny 203.0.113.9 2h      temporary block
+mdshield remove 203.0.113.9           remove from every list
+mdshield grep 203.0.113.9             where is this address listed?
+mdshield detect                       detected panel and which rules are active
+mdshield test-rule sshd /var/log/secure   try a rule against a real log
+mdshield render                       show the generated nftables ruleset
+```
+
+## Detection rules
+
+Rules are TOML files in `/etc/mdshield/rules.d/`. This is the equivalent of
+CSF's custom_log and `regex.custom.pm`:
+
+```toml
+[[rule]]
+name        = "myapp"
+description = "MyApp login failures"
+files       = ["/var/log/myapp/auth.log", "/home/*/logs/myapp.log"]  # globs allowed
+journal     = ["myapp.service"]          # used if none of the files exist
+patterns    = [
+  'login failed for user .* from %IP%$',  # %IP% captures IPv4 or IPv6
+]
+ignore      = ['from 10\.']              # skip matching lines
+threshold   = 5                           # 5 matches ...
+window      = "10m"                       # ... within 10 minutes
+ban         = "1h"                        # or "perm"
+panels      = []                          # e.g. ["cpanel"]; empty = everywhere
+```
+
+Bundled rules: sshd, sshd-preauth, postfix-sasl, dovecot, exim-auth,
+pure-ftpd, vsftpd, proftpd, cpanel-login, directadmin-login, plesk-login,
+wordpress-login, modsecurity, http-auth and portscan (disabled by default).
+
+Reload rules without touching the firewall: `systemctl reload mdshield-daemon`.
+
+## Docker and Podman
+
+Docker publishes container ports with DNAT, so the traffic never reaches the
+input chain. That is why classic firewalls do not protect containers, and
+why CSF needed special handling. MDShield:
+
+- **never touches Docker's tables.** It only replaces its own `inet mdshield`
+  table, so restarting MDShield or Docker in any order is safe.
+- **applies deny lists and bans to containers** through a forward chain,
+  added automatically when Docker or Podman is detected.
+- **can restrict published ports** (`docker.restrict_published = true`).
+  Only the host ports listed in `docker.published_tcp`/`udp` are reachable
+  from outside. Everything else a container publishes by accident (a
+  database on `-p 3306:3306`, say) stays closed. Allow-listed IPs can reach
+  all ports.
+
+To detect attacks on containerized apps, point a rule at the container logs,
+for example `files = ["/var/lib/docker/containers/*/*-json.log"]` or
+`journal = ["docker.service"]` with the journald log driver.
+
+## SELinux
+
+MDShield works with SELinux **enforcing, permissive or disabled**:
+
+- Without extra packages, the daemon runs as `unconfined_service_t`, like any
+  service without its own policy. Files are labeled with `restorecon` on
+  install.
+- The optional **`mdshield-selinux`** package (source in `dist/selinux/`)
+  confines the daemon to its own `mdshield_t` domain. It is *experimental*
+  and ships in permissive mode: denials are logged but not enforced while
+  the policy is validated. Check with `ausearch -m avc -c mdshield`.
+- `mdshield status` shows the SELinux mode and which domain the daemon uses.
+  If a log file cannot be read, the daemon logs the exact command to look up
+  SELinux denials.
+
+## Layout
+
+```
+cmd/mdshield          CLI entry point
+internal/toml       dependency-free TOML parser
+internal/config     mdshield.toml schema, defaults, validation
+internal/nft        ruleset rendering and atomic loading
+internal/engine     shared logic (CLI, daemon, future web UI)
+internal/rules      detection rules, RE2 matching, sliding-window counters
+internal/daemon     log watching and banning (the lfd equivalent)
+internal/tail       file follower (rotation-safe) and journald follower
+internal/panel      control panel detection
+internal/hostenv    Docker/Podman and SELinux detection
+etc/                default configuration and rules
+dist/               systemd units, RPM spec, SELinux module
+test/e2e.sh         end-to-end test in a private network namespace
+```
+
+## Roadmap
+
+- Web interface: standalone, TLS, TOTP 2FA, privilege-separated over a Unix socket
+- Country blocking (GeoLite2 / db-ip) and external blocklists (Spamhaus DROP, DShield…)
+- Advanced allow/deny filters (`tcp|in|d=22|s=1.2.3.4`)
+- Importer for existing CSF configuration and lists
+- Cluster synchronization, process tracking, directory watching
+- Enforcing SELinux policy (after validation on real hosts)
+
+## License
+
+GPL-3.0-or-later. See [LICENSE](LICENSE).

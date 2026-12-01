@@ -1,0 +1,82 @@
+# SELinux policy module for MDShield (optional, EXPERIMENTAL).
+#
+# Without this module MDShield already works with SELinux enforcing: the
+# daemon runs as unconfined_service_t, like any service without a policy.
+# This module confines the daemon to its own domain (mdshield_t), limiting
+# what an attacker could do if the daemon were ever compromised.
+#
+# The domain is declared PERMISSIVE for now: denials are logged, not
+# enforced, so nothing breaks while the policy is validated on real
+# EL9/EL10 hosts. After a few days without new AVCs
+# (ausearch -m avc -c mdshield), remove the "permissive" line and rebuild.
+
+policy_module(mdshield, 0.1.0)
+
+########################################
+# Declarations
+
+type mdshield_t;
+type mdshield_exec_t;
+init_daemon_domain(mdshield_t, mdshield_exec_t)
+
+permissive mdshield_t;
+
+type mdshield_conf_t;
+files_config_file(mdshield_conf_t)
+
+type mdshield_var_lib_t;
+files_type(mdshield_var_lib_t)
+
+type mdshield_unit_file_t;
+systemd_unit_file(mdshield_unit_file_t)
+
+########################################
+# Local policy
+
+# nft needs CAP_NET_ADMIN; reading logs of other services needs DAC overrides;
+# sendmail (postdrop/exim) may need setuid/setgid.
+allow mdshield_t self:capability { net_admin dac_read_search dac_override setuid setgid };
+allow mdshield_t self:process { signal sigchld };
+allow mdshield_t self:fifo_file rw_fifo_file_perms;
+allow mdshield_t self:unix_stream_socket create_stream_socket_perms;
+allow mdshield_t self:unix_dgram_socket create_socket_perms;
+allow mdshield_t self:netlink_route_socket r_netlink_socket_perms;
+
+# configuration, lists and rules (the daemon appends permanent bans)
+manage_dirs_pattern(mdshield_t, mdshield_conf_t, mdshield_conf_t)
+manage_files_pattern(mdshield_t, mdshield_conf_t, mdshield_conf_t)
+
+# state: bans, applied ruleset, rollback data
+manage_dirs_pattern(mdshield_t, mdshield_var_lib_t, mdshield_var_lib_t)
+manage_files_pattern(mdshield_t, mdshield_var_lib_t, mdshield_var_lib_t)
+files_var_lib_filetrans(mdshield_t, mdshield_var_lib_t, dir)
+
+# run nft in the iptables domain, which owns netfilter access
+iptables_domtrans(mdshield_t)
+
+# follow every log file, including panel and web server logs
+logging_read_all_logs(mdshield_t)
+logging_send_syslog_msg(mdshield_t)
+files_read_usr_files(mdshield_t)
+files_read_etc_files(mdshield_t)
+
+# journalctl, shell helpers
+corecmd_exec_bin(mdshield_t)
+corecmd_exec_shell(mdshield_t)
+
+kernel_read_system_state(mdshield_t)
+kernel_read_network_state(mdshield_t)
+kernel_read_kernel_sysctls(mdshield_t)
+dev_read_urand(mdshield_t)
+fs_getattr_all_fs(mdshield_t)
+sysnet_read_config(mdshield_t)
+auth_use_nsswitch(mdshield_t)
+miscfiles_read_localization(mdshield_t)
+selinux_getattr_fs(mdshield_t)
+
+# docker/podman socket detection (stat only)
+files_getattr_all_sockets(mdshield_t)
+
+optional_policy(`
+	mta_send_mail(mdshield_t)
+')

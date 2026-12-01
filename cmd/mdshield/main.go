@@ -1,0 +1,553 @@
+// Command mdshield is the firewall CLI and daemon.
+package main
+
+import (
+	"bufio"
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"log/slog"
+	"net/netip"
+	"os"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+	"text/tabwriter"
+	"time"
+
+	"github.com/mendark123/mdshield/internal/config"
+	"github.com/mendark123/mdshield/internal/daemon"
+	"github.com/mendark123/mdshield/internal/engine"
+	"github.com/mendark123/mdshield/internal/hostenv"
+	"github.com/mendark123/mdshield/internal/lists"
+	"github.com/mendark123/mdshield/internal/nft"
+	"github.com/mendark123/mdshield/internal/panel"
+	"github.com/mendark123/mdshield/internal/rules"
+	"github.com/mendark123/mdshield/internal/state"
+)
+
+var version = "0.1.0-dev"
+
+const usage = `mdshield - nftables firewall and intrusion prevention for EL9/EL10
+
+Usage: mdshield [-c config] <command> [arguments]
+
+Firewall:
+  start | restart       load (or reload) the firewall atomically
+  stop                  remove all mdshield rules (server left unfiltered)
+  confirm               keep the new rules (testing mode)
+  status                show firewall state and temporary bans
+  check                 validate configuration, lists, rules and ruleset
+  render                print the generated nftables ruleset
+
+Addresses (IP or CIDR):
+  allow <ip> [comment]           permanently allow
+  deny  <ip> [comment] [--force] permanently block
+  tempdeny  <ip> <duration> [comment]   e.g. tempdeny 192.0.2.7 1h
+  tempallow <ip> <duration> [comment]
+  remove <ip>                    remove from allow, deny and temporary lists
+  grep <ip>                      show every place an address appears
+  bans                           list temporary bans
+
+Detection:
+  daemon                         run the log-watching daemon
+  detect                         show detected panel and active rules
+  test-rule <rule-file|name> <log-file>   try rules against a log file
+
+  version
+`
+
+func main() {
+	cfgPath := flag.String("c", config.DefaultPath, "configuration file")
+	flag.Usage = func() { fmt.Fprint(os.Stderr, usage) }
+	flag.Parse()
+	args := flag.Args()
+	if len(args) == 0 {
+		flag.Usage()
+		os.Exit(2)
+	}
+	if err := run(*cfgPath, args[0], args[1:]); err != nil {
+		fmt.Fprintln(os.Stderr, "mdshield:", err)
+		os.Exit(1)
+	}
+}
+
+func need(args []string, n int, syntax string) error {
+	if len(args) < n {
+		return fmt.Errorf("usage: mdshield %s", syntax)
+	}
+	return nil
+}
+
+func run(cfgPath, cmd string, args []string) error {
+	switch cmd {
+	case "version", "-v", "--version":
+		fmt.Println("mdshield", version)
+		return nil
+	case "help", "-h", "--help":
+		fmt.Print(usage)
+		return nil
+	}
+	eng, err := engine.Load(cfgPath)
+	if err != nil {
+		return err
+	}
+	switch cmd {
+	case "start", "restart", "reload":
+		return cmdStart(eng, len(args) > 0 && args[0] == "--boot")
+	case "stop":
+		if err := eng.Stop(); err != nil {
+			return err
+		}
+		fmt.Println("Firewall stopped: all mdshield rules removed.")
+		return nil
+	case "confirm":
+		if err := eng.Confirm(); err != nil {
+			return err
+		}
+		fmt.Println("Confirmed. The new rules stay in place.")
+		return nil
+	case "rollback":
+		return cmdRollback(eng, args)
+	case "status":
+		return cmdStatus(eng)
+	case "check":
+		return cmdCheck(eng)
+	case "render":
+		rs, err := eng.Render()
+		if err != nil {
+			return err
+		}
+		fmt.Print(rs)
+		return nil
+	case "allow":
+		return cmdAllow(eng, args)
+	case "deny":
+		return cmdDeny(eng, args)
+	case "tempdeny", "tempallow":
+		return cmdTemp(eng, cmd, args)
+	case "remove":
+		if err := need(args, 1, "remove <ip>"); err != nil {
+			return err
+		}
+		p, err := lists.ParseIP(args[0])
+		if err != nil {
+			return err
+		}
+		n, err := eng.Remove(p)
+		if err != nil {
+			return err
+		}
+		if n == 0 {
+			fmt.Printf("%s was not listed.\n", lists.FormatPrefix(p))
+		} else {
+			fmt.Printf("Removed %s (%d entries).\n", lists.FormatPrefix(p), n)
+		}
+		return nil
+	case "grep":
+		return cmdGrep(eng, args)
+	case "bans":
+		return cmdBans(eng)
+	case "daemon":
+		slog.SetDefault(slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: daemon.LogLevel(eng.Cfg)})))
+		return daemon.New(eng).Run(context.Background())
+	case "detect":
+		return cmdDetect(eng)
+	case "test-rule":
+		return cmdTestRule(eng, args)
+	}
+	return fmt.Errorf("unknown command %q (see mdshield help)", cmd)
+}
+
+func cmdStart(eng *engine.Engine, boot bool) error {
+	res, err := eng.Start(boot)
+	if err != nil {
+		return err
+	}
+	if res.Testing {
+		fmt.Printf("Firewall loaded in TESTING mode.\n"+
+			"Run 'mdshield confirm' before %s (in %s) or the previous rules are restored automatically.\n"+
+			"Set testing = false in %s once you are happy with the configuration.\n",
+			res.Deadline.Format("15:04:05"), eng.Cfg.General.TestingTimeout, eng.CfgPath)
+	} else {
+		fmt.Println("Firewall loaded.")
+	}
+	return nil
+}
+
+func cmdRollback(eng *engine.Engine, args []string) error {
+	fs := flag.NewFlagSet("rollback", flag.ContinueOnError)
+	wait := fs.Int("wait", 0, "seconds to wait first")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if fs.NArg() != 1 {
+		return errors.New("usage: mdshield rollback [--wait seconds] <token>")
+	}
+	if *wait > 0 {
+		time.Sleep(time.Duration(*wait) * time.Second)
+	}
+	done, err := eng.Rollback(fs.Arg(0))
+	if done {
+		fmt.Fprintln(os.Stderr, "mdshield: testing period expired without confirmation; previous rules restored")
+	}
+	return err
+}
+
+func cmdStatus(eng *engine.Engine) error {
+	c := eng.Cfg
+	if nft.Exists() {
+		fmt.Println("Firewall:  active")
+	} else {
+		fmt.Println("Firewall:  inactive (run 'mdshield start')")
+	}
+	if _, deadline, ok := eng.Pending(); ok {
+		fmt.Printf("Testing:   waiting for 'mdshield confirm', rollback in %s\n", time.Until(deadline).Round(time.Second))
+	} else if c.General.Testing {
+		fmt.Println("Testing:   enabled (each start must be confirmed)")
+	}
+	for _, l := range []struct{ name, path string }{{"Allow", c.Paths.AllowList}, {"Deny", c.Paths.DenyList}, {"Ignore", c.Paths.IgnoreList}} {
+		es, err := lists.Load(l.path)
+		if err != nil {
+			return err
+		}
+		fmt.Printf("%-10s %d entries (%s)\n", l.name+":", len(es), l.path)
+	}
+	fmt.Printf("Panel:     %s\n", orNone(panel.Detect(c.General.Panel)))
+	dockerOn, why := hostenv.Docker(c)
+	if dockerOn {
+		fmt.Printf("Docker:    %s; deny lists apply to containers", why)
+		if c.Docker.RestrictPublished {
+			fmt.Print("; published ports restricted")
+		}
+		fmt.Println()
+	} else {
+		fmt.Printf("Docker:    %s\n", why)
+	}
+	fmt.Printf("SELinux:   %s\n", hostenv.SELinuxSummary())
+	return cmdBans(eng)
+}
+
+func orNone(s string) string {
+	if s == "" {
+		return "none detected"
+	}
+	return s
+}
+
+func cmdCheck(eng *engine.Engine) error {
+	fmt.Printf("config     %s: ok\n", eng.CfgPath)
+	for _, p := range []string{eng.Cfg.Paths.AllowList, eng.Cfg.Paths.DenyList, eng.Cfg.Paths.IgnoreList} {
+		es, err := lists.Load(p)
+		if err != nil {
+			return err
+		}
+		fmt.Printf("list       %s: %d entries\n", p, len(es))
+	}
+	rs, err := rules.LoadDir(eng.Cfg.Paths.RulesDir)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("rules      %s: %d rules\n", eng.Cfg.Paths.RulesDir, len(rs))
+	ruleset, err := eng.Render()
+	if err != nil {
+		return err
+	}
+	if err := nft.Check(ruleset); err != nil {
+		return err
+	}
+	fmt.Println("ruleset    accepted by nftables")
+	return nil
+}
+
+// sshClient returns the address of the current SSH session, if any.
+func sshClient() (netip.Addr, bool) {
+	for _, v := range []string{"SSH_CLIENT", "SSH_CONNECTION"} {
+		if f := strings.Fields(os.Getenv(v)); len(f) > 0 {
+			if a, err := netip.ParseAddr(f[0]); err == nil {
+				return a.Unmap(), true
+			}
+		}
+	}
+	return netip.Addr{}, false
+}
+
+func splitForce(args []string) ([]string, bool) {
+	var out []string
+	force := false
+	for _, a := range args {
+		if a == "--force" || a == "-f" {
+			force = true
+			continue
+		}
+		out = append(out, a)
+	}
+	return out, force
+}
+
+func comment(args []string) string {
+	c := strings.Join(args, " ")
+	stamp := time.Now().Format("2006-01-02 15:04:05")
+	if c == "" {
+		return "manual - " + stamp
+	}
+	return c + " - " + stamp
+}
+
+func guardSelf(p netip.Prefix, force bool) error {
+	if me, ok := sshClient(); ok && p.Contains(me) && !force {
+		return fmt.Errorf("refusing to block %s: it contains your SSH address %s (use --force to override)", lists.FormatPrefix(p), me)
+	}
+	return nil
+}
+
+func cmdAllow(eng *engine.Engine, args []string) error {
+	if err := need(args, 1, "allow <ip> [comment]"); err != nil {
+		return err
+	}
+	p, err := lists.ParseIP(args[0])
+	if err != nil {
+		return err
+	}
+	added, err := eng.Allow(p, comment(args[1:]))
+	if err != nil {
+		return err
+	}
+	if added {
+		fmt.Printf("Allowed %s.\n", lists.FormatPrefix(p))
+	} else {
+		fmt.Printf("%s is already in the allow list.\n", lists.FormatPrefix(p))
+	}
+	return nil
+}
+
+func cmdDeny(eng *engine.Engine, args []string) error {
+	args, force := splitForce(args)
+	if err := need(args, 1, "deny <ip> [comment] [--force]"); err != nil {
+		return err
+	}
+	p, err := lists.ParseIP(args[0])
+	if err != nil {
+		return err
+	}
+	if err := guardSelf(p, force); err != nil {
+		return err
+	}
+	added, err := eng.Deny(p, comment(args[1:]), force)
+	if errors.Is(err, engine.ErrAllowed) {
+		return fmt.Errorf("%s is in the allow or ignore list; remove it first or use --force", lists.FormatPrefix(p))
+	}
+	if err != nil {
+		return err
+	}
+	if added {
+		fmt.Printf("Denied %s.\n", lists.FormatPrefix(p))
+	} else {
+		fmt.Printf("%s is already in the deny list.\n", lists.FormatPrefix(p))
+	}
+	return nil
+}
+
+func cmdTemp(eng *engine.Engine, cmd string, args []string) error {
+	args, force := splitForce(args)
+	if err := need(args, 2, cmd+" <ip> <duration> [comment]"); err != nil {
+		return err
+	}
+	p, err := lists.ParseIP(args[0])
+	if err != nil {
+		return err
+	}
+	d, err := config.ParseDuration(args[1])
+	if err != nil {
+		return err
+	}
+	if d <= 0 {
+		return errors.New("duration must be positive, e.g. 30m, 2h, 7d (use deny for permanent)")
+	}
+	reason := strings.Join(args[2:], " ")
+	if cmd == "tempdeny" {
+		if err := guardSelf(p, force); err != nil {
+			return err
+		}
+		if err := eng.TempDeny(p, d, "manual", reason); err != nil {
+			return err
+		}
+		fmt.Printf("Blocked %s for %s.\n", lists.FormatPrefix(p), d)
+		return nil
+	}
+	if err := eng.TempAllow(p, d, reason); err != nil {
+		return err
+	}
+	fmt.Printf("Allowed %s for %s.\n", lists.FormatPrefix(p), d)
+	return nil
+}
+
+func cmdGrep(eng *engine.Engine, args []string) error {
+	if err := need(args, 1, "grep <ip>"); err != nil {
+		return err
+	}
+	p, err := lists.ParseIP(args[0])
+	if err != nil {
+		return err
+	}
+	found, err := eng.Grep(p.Addr())
+	if err != nil {
+		return err
+	}
+	if len(found) == 0 {
+		fmt.Printf("%s: not found in any list.\n", p.Addr())
+		return nil
+	}
+	for _, f := range found {
+		fmt.Printf("%-18s %s\n", f.Where+":", f.Detail)
+	}
+	return nil
+}
+
+func cmdBans(eng *engine.Engine) error {
+	st, err := state.Open(eng.Cfg.Paths.StateDir)
+	if err != nil {
+		return err
+	}
+	defer st.Close()
+	now := time.Now()
+	var active []state.Temp
+	for _, t := range st.TempDeny {
+		if t.Until.After(now) {
+			active = append(active, t)
+		}
+	}
+	sort.Slice(active, func(i, j int) bool { return active[i].Until.Before(active[j].Until) })
+	fmt.Printf("Temporary bans: %d\n", len(active))
+	if len(active) == 0 {
+		return nil
+	}
+	w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
+	fmt.Fprintln(w, "  ADDRESS\tEXPIRES IN\tRULE\tREASON")
+	for _, t := range active {
+		fmt.Fprintf(w, "  %s\t%s\t%s\t%s\n", t.IP, t.Until.Sub(now).Round(time.Second), t.Rule, t.Reason)
+	}
+	return w.Flush()
+}
+
+func cmdDetect(eng *engine.Engine) error {
+	pn := panel.Detect(eng.Cfg.General.Panel)
+	fmt.Printf("Panel: %s (setting: %s; supported: %s)\n\n", orNone(pn), eng.Cfg.General.Panel, strings.Join(panel.Names(), ", "))
+	rs, err := rules.LoadDir(eng.Cfg.Paths.RulesDir)
+	if err != nil {
+		return err
+	}
+	srcs, skipped := daemon.Plan(rs, pn)
+	w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
+	fmt.Fprintln(w, "RULE\tSTATUS\tSOURCE")
+	active := map[string][]string{}
+	for _, s := range srcs {
+		for _, r := range s.Rules {
+			active[r.Name] = append(active[r.Name], s.Key)
+		}
+	}
+	for _, r := range rs {
+		if src, ok := active[r.Name]; ok {
+			fmt.Fprintf(w, "%s\tactive\t%s\n", r.Name, strings.Join(src, ", "))
+		} else {
+			fmt.Fprintf(w, "%s\tinactive\t%s\n", r.Name, skipped[r.Name])
+		}
+	}
+	return w.Flush()
+}
+
+func cmdTestRule(eng *engine.Engine, args []string) error {
+	if err := need(args, 2, "test-rule <rule-file|rule-name> <log-file>"); err != nil {
+		return err
+	}
+	var rs []*rules.Rule
+	var err error
+	if strings.HasSuffix(args[0], ".toml") || strings.Contains(args[0], "/") {
+		rs, err = rules.LoadFile(args[0])
+	} else {
+		var all []*rules.Rule
+		all, err = rules.LoadDir(eng.Cfg.Paths.RulesDir)
+		for _, r := range all {
+			if r.Name == args[0] {
+				rs = append(rs, r)
+			}
+		}
+		if err == nil && len(rs) == 0 {
+			err = fmt.Errorf("no rule named %q in %s", args[0], eng.Cfg.Paths.RulesDir)
+		}
+	}
+	if err != nil {
+		return err
+	}
+	f, err := os.Open(args[1])
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	type result struct {
+		hits    int
+		perIP   map[string]int
+		samples []string
+	}
+	res := make([]*result, len(rs))
+	for i := range res {
+		res[i] = &result{perIP: map[string]int{}}
+	}
+	sc := bufio.NewScanner(f)
+	sc.Buffer(make([]byte, 64*1024), 1024*1024)
+	lines := 0
+	for sc.Scan() {
+		lines++
+		for i, r := range rs {
+			if a, ok := r.Match(sc.Text()); ok {
+				res[i].hits++
+				res[i].perIP[a.String()]++
+				if len(res[i].samples) < 3 {
+					res[i].samples = append(res[i].samples, sc.Text())
+				}
+			}
+		}
+	}
+	if err := sc.Err(); err != nil {
+		return err
+	}
+	fmt.Printf("Read %d lines from %s\n", lines, filepath.Base(args[1]))
+	for i, r := range rs {
+		x := res[i]
+		fmt.Printf("\nRule %q: %d matching lines, %d distinct addresses (threshold %d in %s, ban %s)\n",
+			r.Name, x.hits, len(x.perIP), r.Threshold, r.Window, r.Ban)
+		type kv struct {
+			ip string
+			n  int
+		}
+		var top []kv
+		for ip, n := range x.perIP {
+			top = append(top, kv{ip, n})
+		}
+		sort.Slice(top, func(a, b int) bool { return top[a].n > top[b].n || top[a].n == top[b].n && top[a].ip < top[b].ip })
+		over := 0
+		for _, t := range top {
+			if t.n >= r.Threshold {
+				over++
+			}
+		}
+		for j, t := range top {
+			if j == 10 {
+				fmt.Printf("  ... and %d more\n", len(top)-10)
+				break
+			}
+			mark := ""
+			if t.n >= r.Threshold {
+				mark = "  <- reaches threshold"
+			}
+			fmt.Printf("  %-40s %s%s\n", t.ip, strconv.Itoa(t.n), mark)
+		}
+		fmt.Printf("  %d addresses reach the threshold (ignoring timing)\n", over)
+		for _, s := range x.samples {
+			fmt.Printf("  sample: %s\n", s)
+		}
+	}
+	return nil
+}

@@ -1,0 +1,376 @@
+// Package config defines mdshield.toml, its defaults and validation.
+package config
+
+import (
+	"errors"
+	"fmt"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/mendark123/mdshield/internal/toml"
+)
+
+// DefaultPath is the main configuration file.
+const DefaultPath = "/etc/mdshield/mdshield.toml"
+
+// Duration accepts Go durations plus a "d" (day) suffix, e.g. "90s", "1h30m",
+// "7d". The special values "perm"/"permanent" yield Permanent.
+type Duration struct{ time.Duration }
+
+// Permanent marks a ban that never expires.
+const Permanent = time.Duration(-1)
+
+func (d *Duration) UnmarshalText(b []byte) error {
+	v, err := ParseDuration(string(b))
+	if err != nil {
+		return err
+	}
+	d.Duration = v
+	return nil
+}
+
+func (d Duration) String() string {
+	if d.Duration == Permanent {
+		return "permanent"
+	}
+	return d.Duration.String()
+}
+
+// ParseDuration parses "30s", "10m", "1h", "7d", "1d12h", "perm".
+func ParseDuration(s string) (time.Duration, error) {
+	s = strings.TrimSpace(strings.ToLower(s))
+	switch s {
+	case "perm", "permanent":
+		return Permanent, nil
+	case "0":
+		return 0, nil
+	case "":
+		return 0, fmt.Errorf("empty duration")
+	}
+	var total time.Duration
+	if i := strings.Index(s, "d"); i > 0 {
+		days, err := strconv.Atoi(s[:i])
+		if err != nil || days < 0 {
+			return 0, fmt.Errorf("invalid duration %q", s)
+		}
+		total = time.Duration(days) * 24 * time.Hour
+		s = s[i+1:]
+	}
+	if s != "" {
+		v, err := time.ParseDuration(s)
+		if err != nil || v < 0 {
+			return 0, fmt.Errorf("invalid duration %q (examples: 30s, 10m, 1h, 7d, perm)", s)
+		}
+		total += v
+	}
+	return total, nil
+}
+
+type Config struct {
+	General    General    `toml:"general"`
+	Ports      Ports      `toml:"ports"`
+	Protection Protection `toml:"protection"`
+	Ban        Ban        `toml:"ban"`
+	Alerts     Alerts     `toml:"alerts"`
+	Docker     Docker     `toml:"docker"`
+	Paths      Paths      `toml:"paths"`
+	Web        Web        `toml:"web"`
+}
+
+// Docker controls forwarded (container) traffic. Docker publishes ports with
+// DNAT, so that traffic never reaches the input chain: without these rules
+// deny lists would not protect containers.
+type Docker struct {
+	Mode              string   `toml:"mode"` // auto | on | off
+	ApplyLists        bool     `toml:"apply_lists"`
+	RestrictPublished bool     `toml:"restrict_published"`
+	PublishedTCP      []string `toml:"published_tcp"`
+	PublishedUDP      []string `toml:"published_udp"`
+	Interfaces        []string `toml:"interfaces"`
+}
+
+type General struct {
+	Testing        bool     `toml:"testing"`
+	TestingTimeout Duration `toml:"testing_timeout"`
+	IPv6           bool     `toml:"ipv6"`
+	LogDropped     bool     `toml:"log_dropped"`
+	LogLevel       string   `toml:"log_level"`
+	Panel          string   `toml:"panel"`
+}
+
+type Ports struct {
+	TCPIn           []string `toml:"tcp_in"`
+	TCPOut          []string `toml:"tcp_out"`
+	UDPIn           []string `toml:"udp_in"`
+	UDPOut          []string `toml:"udp_out"`
+	EgressFiltering bool     `toml:"egress_filtering"`
+	ICMPIn          bool     `toml:"icmp_in"`
+	ICMPInRate      string   `toml:"icmp_in_rate"`
+	ICMPOut         bool     `toml:"icmp_out"`
+}
+
+type Protection struct {
+	SYNFlood       bool        `toml:"syn_flood"`
+	SYNFloodRate   string      `toml:"syn_flood_rate"`
+	SYNFloodBurst  int         `toml:"syn_flood_burst"`
+	ConnLimit      []ConnLimit `toml:"conn_limit"`
+	PortFlood      []PortFlood `toml:"port_flood"`
+	SMTPBlock      bool        `toml:"smtp_block"`
+	SMTPAllowUsers []string    `toml:"smtp_allow_users"`
+	SMTPPorts      []string    `toml:"smtp_ports"`
+}
+
+// ConnLimit caps concurrent connections per source IP to a port (CSF CONNLIMIT).
+type ConnLimit struct {
+	Port  int `toml:"port"`
+	Limit int `toml:"limit"`
+}
+
+// PortFlood rate-limits new connections per source IP to a port (CSF PORTFLOOD).
+type PortFlood struct {
+	Port  int    `toml:"port"`
+	Proto string `toml:"proto"`
+	Rate  string `toml:"rate"`
+	Burst int    `toml:"burst"`
+}
+
+type Ban struct {
+	PermAfter       int      `toml:"perm_after"`
+	PermWindow      Duration `toml:"perm_window"`
+	IgnoreServerIPs bool     `toml:"ignore_server_ips"`
+}
+
+type Alerts struct {
+	Email     string `toml:"email"`
+	From      string `toml:"from"`
+	Sendmail  string `toml:"sendmail"`
+	OnBan     bool   `toml:"on_ban"`
+	OnPermBan bool   `toml:"on_perm_ban"`
+}
+
+type Paths struct {
+	RulesDir   string `toml:"rules_dir"`
+	AllowList  string `toml:"allow_list"`
+	DenyList   string `toml:"deny_list"`
+	IgnoreList string `toml:"ignore_list"`
+	StateDir   string `toml:"state_dir"`
+}
+
+// Web is reserved for the upcoming web interface.
+type Web struct {
+	Enabled bool   `toml:"enabled"`
+	Listen  string `toml:"listen"`
+}
+
+// Default returns a safe configuration: SSH and common services open,
+// testing mode on, egress unfiltered.
+func Default() *Config {
+	return &Config{
+		General: General{
+			Testing:        true,
+			TestingTimeout: Duration{5 * time.Minute},
+			IPv6:           true,
+			LogLevel:       "info",
+			Panel:          "auto",
+		},
+		Ports: Ports{
+			TCPIn:      []string{"22", "80", "443"},
+			TCPOut:     []string{"20", "21", "22", "25", "53", "80", "443", "587", "853"},
+			UDPIn:      []string{},
+			UDPOut:     []string{"53", "123"},
+			ICMPIn:     true,
+			ICMPInRate: "10/second",
+			ICMPOut:    true,
+		},
+		Protection: Protection{
+			SYNFloodRate:   "100/second",
+			SYNFloodBurst:  150,
+			SMTPAllowUsers: []string{"root", "postfix", "exim", "mailnull", "mail"},
+			SMTPPorts:      []string{"25", "465", "587"},
+		},
+		Ban: Ban{
+			PermAfter:       4,
+			PermWindow:      Duration{24 * time.Hour},
+			IgnoreServerIPs: true,
+		},
+		Alerts: Alerts{
+			Sendmail:  "/usr/sbin/sendmail",
+			OnPermBan: true,
+		},
+		Docker: Docker{
+			Mode:         "auto",
+			ApplyLists:   true,
+			PublishedTCP: []string{},
+			PublishedUDP: []string{},
+			Interfaces:   []string{"docker0", "br-*", "podman*", "cni-*"},
+		},
+		Paths: Paths{
+			RulesDir:   "/etc/mdshield/rules.d",
+			AllowList:  "/etc/mdshield/allow.list",
+			DenyList:   "/etc/mdshield/deny.list",
+			IgnoreList: "/etc/mdshield/ignore.list",
+			StateDir:   "/var/lib/mdshield",
+		},
+		Web: Web{Listen: "127.0.0.1:8443"},
+	}
+}
+
+// Load reads path over the defaults and validates the result.
+func Load(path string) (*Config, error) {
+	c := Default()
+	if err := toml.DecodeFile(path, c); err != nil {
+		return nil, err
+	}
+	if err := c.Validate(); err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	return c, nil
+}
+
+var ifaceRe = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,15}\*?$`)
+
+var rateRe = regexp.MustCompile(`^[1-9][0-9]{0,8}/(second|minute|hour|day)$`)
+
+// ValidRate reports whether s is an nftables rate like "10/second".
+func ValidRate(s string) bool { return rateRe.MatchString(s) }
+
+// PortSpec is a validated port or port range.
+type PortSpec struct{ From, To int }
+
+func (p PortSpec) String() string {
+	if p.From == p.To {
+		return strconv.Itoa(p.From)
+	}
+	return fmt.Sprintf("%d-%d", p.From, p.To)
+}
+
+// ParsePort accepts "22", "1000-2000" or CSF-style "1000:2000".
+func ParsePort(s string) (PortSpec, error) {
+	s = strings.TrimSpace(s)
+	sep := strings.IndexAny(s, ":-")
+	parse := func(x string) (int, error) {
+		n, err := strconv.Atoi(strings.TrimSpace(x))
+		if err != nil || n < 1 || n > 65535 {
+			return 0, fmt.Errorf("invalid port %q", s)
+		}
+		return n, nil
+	}
+	if sep < 0 {
+		n, err := parse(s)
+		return PortSpec{n, n}, err
+	}
+	a, err := parse(s[:sep])
+	if err != nil {
+		return PortSpec{}, err
+	}
+	b, err := parse(s[sep+1:])
+	if err != nil {
+		return PortSpec{}, err
+	}
+	if b < a {
+		return PortSpec{}, fmt.Errorf("invalid port range %q", s)
+	}
+	return PortSpec{a, b}, nil
+}
+
+// ParsePorts validates a list of port specs.
+func ParsePorts(list []string) ([]PortSpec, error) {
+	out := make([]PortSpec, 0, len(list))
+	for _, s := range list {
+		p, err := ParsePort(s)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	return out, nil
+}
+
+var validPanels = map[string]bool{"auto": true, "none": true, "cpanel": true, "directadmin": true,
+	"plesk": true, "cyberpanel": true, "cwp": true, "interworx": true, "hestia": true}
+
+// Validate checks every value that ends up in the firewall ruleset.
+func (c *Config) Validate() error {
+	var errs []error
+	add := func(format string, a ...any) { errs = append(errs, fmt.Errorf(format, a...)) }
+
+	for name, list := range map[string][]string{
+		"ports.tcp_in": c.Ports.TCPIn, "ports.tcp_out": c.Ports.TCPOut,
+		"ports.udp_in": c.Ports.UDPIn, "ports.udp_out": c.Ports.UDPOut,
+		"protection.smtp_ports": c.Protection.SMTPPorts,
+		"docker.published_tcp":  c.Docker.PublishedTCP, "docker.published_udp": c.Docker.PublishedUDP,
+	} {
+		if _, err := ParsePorts(list); err != nil {
+			add("%s: %v", name, err)
+		}
+	}
+	if c.General.TestingTimeout.Duration < 30*time.Second || c.General.TestingTimeout.Duration > 24*time.Hour {
+		add("general.testing_timeout must be between 30s and 24h")
+	}
+	switch c.General.LogLevel {
+	case "debug", "info", "warn", "error":
+	default:
+		add("general.log_level must be debug, info, warn or error")
+	}
+	if !validPanels[c.General.Panel] {
+		add("general.panel: unknown panel %q", c.General.Panel)
+	}
+	if c.Ports.ICMPIn && !ValidRate(c.Ports.ICMPInRate) {
+		add("ports.icmp_in_rate %q must look like 10/second", c.Ports.ICMPInRate)
+	}
+	if c.Protection.SYNFlood {
+		if !ValidRate(c.Protection.SYNFloodRate) {
+			add("protection.syn_flood_rate %q must look like 100/second", c.Protection.SYNFloodRate)
+		}
+		if c.Protection.SYNFloodBurst < 1 {
+			add("protection.syn_flood_burst must be >= 1")
+		}
+	}
+	for i, cl := range c.Protection.ConnLimit {
+		if cl.Port < 1 || cl.Port > 65535 || cl.Limit < 1 {
+			add("protection.conn_limit[%d]: port must be 1-65535 and limit >= 1", i)
+		}
+	}
+	for i, pf := range c.Protection.PortFlood {
+		if pf.Port < 1 || pf.Port > 65535 {
+			add("protection.port_flood[%d]: invalid port", i)
+		}
+		if pf.Proto != "tcp" && pf.Proto != "udp" {
+			add("protection.port_flood[%d]: proto must be tcp or udp", i)
+		}
+		if !ValidRate(pf.Rate) {
+			add("protection.port_flood[%d]: rate %q must look like 5/minute", i, pf.Rate)
+		}
+		if pf.Burst < 1 {
+			add("protection.port_flood[%d]: burst must be >= 1", i)
+		}
+	}
+	userRe := regexp.MustCompile(`^[a-z_][a-z0-9_.-]{0,31}$`)
+	for _, u := range c.Protection.SMTPAllowUsers {
+		if !userRe.MatchString(u) {
+			add("protection.smtp_allow_users: invalid user name %q", u)
+		}
+	}
+	switch c.Docker.Mode {
+	case "auto", "on", "off":
+	default:
+		add("docker.mode must be auto, on or off")
+	}
+	for _, i := range c.Docker.Interfaces {
+		if !ifaceRe.MatchString(i) {
+			add("docker.interfaces: invalid interface name %q (letters, digits, - _ . and an optional trailing *)", i)
+		}
+	}
+	if c.Ban.PermAfter < 0 {
+		add("ban.perm_after must be >= 0 (0 disables)")
+	}
+	for name, p := range map[string]string{"rules_dir": c.Paths.RulesDir, "allow_list": c.Paths.AllowList,
+		"deny_list": c.Paths.DenyList, "ignore_list": c.Paths.IgnoreList, "state_dir": c.Paths.StateDir} {
+		if !strings.HasPrefix(p, "/") {
+			add("paths.%s must be an absolute path", name)
+		}
+	}
+	return errors.Join(errs...)
+}

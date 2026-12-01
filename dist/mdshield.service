@@ -1,0 +1,19 @@
+[Unit]
+Description=mdshield firewall (nftables ruleset)
+Documentation=https://github.com/mendark123/mdshield
+Wants=network-pre.target
+Before=network-pre.target
+After=local-fs.target
+Conflicts=firewalld.service iptables.service ip6tables.service nftables.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+# At boot nobody is there to confirm, so --boot skips testing mode.
+# `systemctl reload mdshield` still honors it.
+ExecStart=/usr/sbin/mdshield start --boot
+ExecReload=/usr/sbin/mdshield start
+ExecStop=/usr/sbin/mdshield stop
+
+[Install]
+WantedBy=multi-user.target

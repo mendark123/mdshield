@@ -1,0 +1,37 @@
+# FTP login failures. See sshd.toml for the rule format.
+
+[[rule]]
+name        = "pure-ftpd"
+description = "Pure-FTPd login failures (cPanel default)"
+files       = ["/var/log/messages", "/var/log/syslog"]
+journal     = ["pure-ftpd.service"]
+patterns    = [
+  'pure-ftpd(?:\[\d+\])?: \(\?@%IP%\) \[WARNING\] Authentication failed for user ',
+]
+threshold   = 5
+window      = "10m"
+ban         = "1h"
+
+[[rule]]
+name        = "vsftpd"
+description = "vsftpd login failures"
+files       = ["/var/log/vsftpd.log"]
+journal     = ["vsftpd.service"]
+patterns    = [
+  '\] FAIL LOGIN: Client "%IP%"',
+]
+threshold   = 5
+window      = "10m"
+ban         = "1h"
+
+[[rule]]
+name        = "proftpd"
+description = "ProFTPD login failures (DirectAdmin default)"
+files       = ["/var/log/proftpd/auth.log", "/var/log/secure", "/var/log/messages"]
+journal     = ["proftpd.service"]
+patterns    = [
+  'proftpd\[\d+\]: \S+ \([^\[\s]*\[%IP%\]\) - USER \S+(?: \(Login failed\)|: no such user found from )',
+]
+threshold   = 5
+window      = "10m"
+ban         = "1h"

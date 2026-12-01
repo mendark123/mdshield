@@ -1,0 +1,102 @@
+package nft
+
+import (
+	"net/netip"
+	"os"
+	"os/exec"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/mendark123/mdshield/internal/config"
+)
+
+func fullInput() Input {
+	c := config.Default()
+	c.Ports.TCPIn = []string{"22", "80", "30000:35000"}
+	c.Ports.UDPIn = []string{"53"}
+	c.Ports.EgressFiltering = true
+	c.General.LogDropped = true
+	c.Protection.SYNFlood = true
+	c.Protection.ConnLimit = []config.ConnLimit{{Port: 22, Limit: 5}}
+	c.Protection.PortFlood = []config.PortFlood{{Port: 22, Proto: "tcp", Rate: "5/minute", Burst: 5}}
+	c.Protection.SMTPBlock = true
+	c.Docker.RestrictPublished = true
+	c.Docker.PublishedTCP = []string{"8080", "3000-3010"}
+	return Input{
+		Docker:    true,
+		Cfg:       c,
+		Allow:     []netip.Prefix{netip.MustParsePrefix("192.0.2.10/32"), netip.MustParsePrefix("2001:db8::/32")},
+		Deny:      []netip.Prefix{netip.MustParsePrefix("198.51.100.0/24"), netip.MustParsePrefix("198.51.100.7/32")},
+		TempDeny:  []Timed{{netip.MustParsePrefix("203.0.113.5/32"), time.Hour}, {netip.MustParsePrefix("203.0.113.6/32"), 0}},
+		TempAllow: []Timed{{netip.MustParsePrefix("2001:db8::1/128"), time.Minute}},
+		SMTPUIDs:  []uint32{0, 89},
+	}
+}
+
+func TestRender(t *testing.T) {
+	out, err := Render(fullInput())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"table inet mdshield {",
+		"elements = { 192.0.2.10 }",
+		"elements = { 2001:db8::/32 }",
+		"203.0.113.5 timeout 3600s",
+		"tcp dport { 22, 80, 30000-35000 } ct state new accept",
+		"udp dport { 53 } accept",
+		"ct count over 5",
+		"limit rate over 5/minute burst 5 packets",
+		"meta skuid != { 0, 89 }",
+		"policy drop;",
+		"chain forward {",
+		"ip daddr @deny4 counter drop",
+		`iifname "br-*" accept`,
+		"ct status dnat meta l4proto tcp ct original proto-dst { 3000-3010, 8080 } accept",
+		"ct status dnat counter drop",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %q in:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "203.0.113.6") {
+		t.Error("expired temp entry must not be rendered")
+	}
+}
+
+// TestRenderLoadsInKernel applies the ruleset for real inside a throwaway
+// network namespace. Requires root and unshare; skipped otherwise.
+func TestRenderNoDocker(t *testing.T) {
+	in := fullInput()
+	in.Docker = false
+	out, err := Render(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(out, "chain forward") {
+		t.Fatal("forward chain must not be rendered without Docker")
+	}
+}
+
+func TestRenderLoadsInKernel(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("needs root")
+	}
+	if err := exec.Command("unshare", "-n", "nft", "list", "ruleset").Run(); err != nil {
+		t.Skip("cannot create a network namespace with nft here")
+	}
+	out, err := Render(fullInput())
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command("unshare", "-n", "sh", "-c", "nft -f - && nft list table inet mdshield")
+	cmd.Stdin = strings.NewReader(Atomic(out))
+	res, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("nft rejected ruleset: %v\n%s\n---\n%s", err, res, out)
+	}
+	if !strings.Contains(string(res), "203.0.113.5") {
+		t.Fatalf("temp element missing from live set:\n%s", res)
+	}
+}

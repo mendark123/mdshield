@@ -1,0 +1,41 @@
+# Control panel login failures. Each rule runs only when its panel is
+# detected (or set with general.panel). See sshd.toml for the rule format.
+#
+# Panel log formats change between releases: check a rule against your
+# server with `mdshield test-rule <name> <log>` and report differences.
+
+[[rule]]
+name        = "cpanel-login"
+description = "cPanel / WHM / Webmail login failures"
+panels      = ["cpanel"]
+files       = ["/usr/local/cpanel/logs/login_log"]
+patterns    = [
+  '^%IP% - \S+ \[[^\]]*\] "[^"]*" FAILED LOGIN (?:cpaneld|whostmgrd|webmaild)',
+]
+threshold   = 5
+window      = "10m"
+ban         = "1h"
+
+[[rule]]
+name        = "directadmin-login"
+description = "DirectAdmin login failures"
+panels      = ["directadmin"]
+files       = ["/var/log/directadmin/login.log", "/var/log/directadmin/security.log"]
+patterns    = [
+  "'%IP%' \\d+ failed login attempt",
+]
+threshold   = 5
+window      = "10m"
+ban         = "1h"
+
+[[rule]]
+name        = "plesk-login"
+description = "Plesk panel login failures"
+panels      = ["plesk"]
+files       = ["/var/log/plesk/panel.log"]
+patterns    = [
+  "Failed login attempt .* from IP address '?%IP%'?",
+]
+threshold   = 5
+window      = "10m"
+ban         = "1h"

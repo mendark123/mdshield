@@ -1,0 +1,292 @@
+// Package rules implements log-based detection rules (the equivalent of
+// CSF's custom_log / regex.custom.pm), defined in TOML files under rules.d.
+//
+// Example rule file:
+//
+//	[[rule]]
+//	name        = "sshd"
+//	description = "SSH authentication failures"
+//	files       = ["/var/log/secure", "/var/log/auth.log"]
+//	journal     = ["sshd.service"]           # used if no file exists ("kernel" = kernel log)
+//	patterns    = [
+//	  'Failed password for (?:invalid user )?\S+ from %IP% port',
+//	  'Invalid user \S+ from %IP%',
+//	]
+//	ignore      = ['Accepted publickey']     # lines matching are skipped
+//	threshold   = 5                           # matches ...
+//	window      = "10m"                       # ... within this window
+//	ban         = "1h"                        # ban duration, or "perm"
+//
+// Patterns use Go's RE2 syntax, which runs in linear time: a hostile log line
+// cannot trigger catastrophic backtracking (ReDoS). Each pattern must capture
+// the offending address, either with the %IP% macro or a named group (?P<ip>...).
+package rules
+
+import (
+	"errors"
+	"fmt"
+	"net/netip"
+	"os"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/mendark123/mdshield/internal/config"
+	"github.com/mendark123/mdshield/internal/lists"
+	"github.com/mendark123/mdshield/internal/toml"
+)
+
+// IPMacro expands to a capture group matching IPv4 and IPv6 addresses.
+// Candidates are validated with net/netip afterwards, so the pattern can stay
+// permissive and fast.
+const IPMacro = `(?P<ip>[0-9A-Fa-f:][0-9A-Fa-f.:]{1,44}[0-9A-Fa-f])`
+
+type Rule struct {
+	Name        string          `toml:"name"`
+	Description string          `toml:"description"`
+	Enabled     *bool           `toml:"enabled"`
+	Panels      []string        `toml:"panels"`
+	Files       []string        `toml:"files"`
+	Journal     []string        `toml:"journal"`
+	Patterns    []string        `toml:"patterns"`
+	Ignore      []string        `toml:"ignore"`
+	Threshold   int             `toml:"threshold"`
+	Window      config.Duration `toml:"window"`
+	Ban         config.Duration `toml:"ban"`
+
+	Source   string `toml:"-"` // file the rule was loaded from
+	compiled []*regexp.Regexp
+	ignore   []*regexp.Regexp
+}
+
+type file struct {
+	Rule []*Rule `toml:"rule"`
+}
+
+var nameRe = regexp.MustCompile(`^[a-z0-9][a-z0-9_.-]{0,63}$`)
+var unitRe = regexp.MustCompile(`^[A-Za-z0-9@_.:-]{1,128}$`)
+
+// IsEnabled reports whether the rule is enabled (default true).
+func (r *Rule) IsEnabled() bool { return r.Enabled == nil || *r.Enabled }
+
+// AppliesTo reports whether the rule should run on the detected panel.
+func (r *Rule) AppliesTo(panel string) bool {
+	if len(r.Panels) == 0 {
+		return true
+	}
+	for _, p := range r.Panels {
+		if p == panel || (p == "none" && panel == "") {
+			return true
+		}
+	}
+	return false
+}
+
+// Compile validates the rule and compiles its expressions.
+func (r *Rule) Compile() error {
+	var errs []error
+	add := func(format string, a ...any) {
+		errs = append(errs, fmt.Errorf("rule %q: "+format, append([]any{r.Name}, a...)...))
+	}
+	if !nameRe.MatchString(r.Name) {
+		add("name must be lowercase letters, digits, '-', '_' or '.'")
+	}
+	if len(r.Files) == 0 && len(r.Journal) == 0 {
+		add("needs at least one entry in files or journal")
+	}
+	for _, f := range r.Files {
+		if !filepath.IsAbs(f) {
+			add("file %q must be an absolute path", f)
+		} else if _, err := filepath.Match(f, ""); err != nil {
+			add("file %q: bad glob pattern", f)
+		}
+	}
+	for _, u := range r.Journal {
+		if !unitRe.MatchString(u) {
+			add("invalid journal unit %q", u)
+		}
+	}
+	if len(r.Patterns) == 0 {
+		add("needs at least one pattern")
+	}
+	if r.Threshold < 1 {
+		add("threshold must be >= 1")
+	}
+	if r.Window.Duration <= 0 {
+		add("window must be a positive duration like \"10m\"")
+	}
+	if r.Ban.Duration == 0 {
+		add("ban must be a duration like \"1h\" or \"perm\"")
+	}
+	r.compiled = nil
+	for _, p := range r.Patterns {
+		re, err := regexp.Compile(strings.ReplaceAll(p, "%IP%", IPMacro))
+		if err != nil {
+			add("pattern %q: %v", p, err)
+			continue
+		}
+		if re.SubexpIndex("ip") < 0 {
+			add("pattern %q must capture the address with %%IP%% or (?P<ip>...)", p)
+			continue
+		}
+		r.compiled = append(r.compiled, re)
+	}
+	r.ignore = nil
+	for _, p := range r.Ignore {
+		re, err := regexp.Compile(p)
+		if err != nil {
+			add("ignore pattern %q: %v", p, err)
+			continue
+		}
+		r.ignore = append(r.ignore, re)
+	}
+	return errors.Join(errs...)
+}
+
+// Match returns the offending address if line matches the rule.
+func (r *Rule) Match(line string) (netip.Addr, bool) {
+	for _, re := range r.ignore {
+		if re.MatchString(line) {
+			return netip.Addr{}, false
+		}
+	}
+	for _, re := range r.compiled {
+		m := re.FindStringSubmatch(line)
+		if m == nil {
+			continue
+		}
+		cand := strings.Trim(m[re.SubexpIndex("ip")], "[]")
+		// Tolerate "addr:port" for IPv4 (e.g. "1.2.3.4:5678").
+		if strings.Count(cand, ":") == 1 && strings.Contains(cand, ".") {
+			cand, _, _ = strings.Cut(cand, ":")
+		}
+		p, err := lists.ParseIP(cand)
+		if err != nil || !p.IsSingleIP() {
+			continue
+		}
+		return p.Addr(), true
+	}
+	return netip.Addr{}, false
+}
+
+// LoadDir loads every *.toml file in dir, sorted by name. Rule names must be
+// unique across files.
+func LoadDir(dir string) ([]*Rule, error) {
+	paths, err := filepath.Glob(filepath.Join(dir, "*.toml"))
+	if err != nil {
+		return nil, err
+	}
+	sort.Strings(paths)
+	var out []*Rule
+	var errs []error
+	seen := map[string]string{}
+	for _, p := range paths {
+		rs, err := LoadFile(p)
+		if err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		for _, r := range rs {
+			if prev, dup := seen[r.Name]; dup {
+				errs = append(errs, fmt.Errorf("%s: rule %q already defined in %s", p, r.Name, prev))
+				continue
+			}
+			seen[r.Name] = p
+			out = append(out, r)
+		}
+	}
+	return out, errors.Join(errs...)
+}
+
+// LoadFile loads and compiles the rules in one file.
+func LoadFile(path string) ([]*Rule, error) {
+	var f file
+	if err := toml.DecodeFile(path, &f); err != nil {
+		return nil, err
+	}
+	var errs []error
+	for _, r := range f.Rule {
+		r.Source = path
+		if err := r.Compile(); err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", path, err))
+		}
+	}
+	if len(errs) > 0 {
+		return nil, errors.Join(errs...)
+	}
+	return f.Rule, nil
+}
+
+// MaxGlobFiles caps how many files one glob may expand to.
+const MaxGlobFiles = 2000
+
+// ExistingFiles returns the rule's files that exist on this system. Entries
+// may be glob patterns (e.g. "/usr/local/apache/domlogs/*-ssl_log"),
+// expanded when the daemon starts or reloads.
+func (r *Rule) ExistingFiles() []string {
+	var out []string
+	seen := map[string]bool{}
+	for _, f := range r.Files {
+		matches := []string{f}
+		if strings.ContainsAny(f, "*?[") {
+			matches, _ = filepath.Glob(f)
+			if len(matches) > MaxGlobFiles {
+				matches = matches[:MaxGlobFiles]
+			}
+		}
+		for _, m := range matches {
+			if seen[m] {
+				continue
+			}
+			if st, err := os.Stat(m); err == nil && st.Mode().IsRegular() {
+				seen[m] = true
+				out = append(out, m)
+			}
+		}
+	}
+	return out
+}
+
+// Tracker counts matches per (rule, address) in a sliding window.
+type Tracker struct {
+	mu   sync.Mutex
+	hits map[string][]time.Time
+}
+
+func NewTracker() *Tracker { return &Tracker{hits: map[string][]time.Time{}} }
+
+// Hit records a match and returns the number of matches within window.
+func (t *Tracker) Hit(rule string, a netip.Addr, now time.Time, window time.Duration) int {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	k := rule + "|" + a.String()
+	h := t.hits[k]
+	cut := 0
+	for cut < len(h) && now.Sub(h[cut]) >= window {
+		cut++
+	}
+	h = append(h[cut:], now)
+	t.hits[k] = h
+	return len(h)
+}
+
+// Reset forgets matches for an address (after it was banned).
+func (t *Tracker) Reset(rule string, a netip.Addr) {
+	t.mu.Lock()
+	delete(t.hits, rule+"|"+a.String())
+	t.mu.Unlock()
+}
+
+// GC drops entries with no hits inside maxWindow.
+func (t *Tracker) GC(now time.Time, maxWindow time.Duration) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	for k, h := range t.hits {
+		if len(h) == 0 || now.Sub(h[len(h)-1]) >= maxWindow {
+			delete(t.hits, k)
+		}
+	}
+}

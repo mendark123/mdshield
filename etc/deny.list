@@ -1,0 +1,3 @@
+# mdshield deny list - addresses here are blocked in both directions.
+# One IPv4/IPv6 address or CIDR per line, optional "# comment".
+# mdshield appends repeat offenders here automatically (see [ban] perm_after).

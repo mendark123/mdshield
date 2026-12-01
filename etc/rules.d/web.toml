@@ -1,0 +1,61 @@
+# Web application rules. See sshd.toml for the rule format.
+#
+# Per-domain logs are matched with globs. They are expanded when the daemon
+# starts or reloads (systemctl reload mdshield-daemon), so reload after adding
+# domains.
+
+[[rule]]
+name        = "wordpress-login"
+description = "WordPress wp-login.php / xmlrpc.php brute force"
+files       = [
+  "/var/log/httpd/*access_log",
+  "/var/log/nginx/*access.log",
+  "/usr/local/apache/domlogs/*",        # cPanel (EA4)
+  "/var/log/httpd/domains/*.log",       # DirectAdmin
+  "/var/www/vhosts/system/*/logs/access*_log",  # Plesk
+]
+patterns    = [
+  # A failed login returns 200; a successful one redirects (302).
+  '^%IP% \S+ \S+ \[[^\]]+\] "POST /[^" ]*(?:wp-login|xmlrpc)\.php[^"]*" 200 ',
+]
+threshold   = 10
+window      = "5m"
+ban         = "1h"
+
+[[rule]]
+name        = "modsecurity"
+description = "Requests blocked by ModSecurity"
+files       = ["/var/log/httpd/error_log", "/usr/local/apache/logs/error_log", "/var/log/nginx/error.log"]
+patterns    = [
+  '\[client %IP%(?::\d+)?\] ModSecurity: Access denied',
+  'ModSecurity: Access denied .*?, client: %IP%, server: ',
+]
+threshold   = 5
+window      = "10m"
+ban         = "1h"
+
+[[rule]]
+name        = "http-auth"
+description = "HTTP basic authentication failures (Apache and nginx)"
+files       = ["/var/log/httpd/error_log", "/usr/local/apache/logs/error_log", "/var/log/nginx/error.log"]
+patterns    = [
+  '\[client %IP%(?::\d+)?\] AH0161[78]: user [^:]*: (?:authentication failure|not found)',
+  # non-greedy: the request (attacker text) comes after "client:"
+  '(?:user "[^"]*":? (?:was not found in|password mismatch)|no user/password was provided).*?, client: %IP%, server: ',
+]
+threshold   = 5
+window      = "10m"
+ban         = "1h"
+
+[[rule]]
+name        = "portscan"
+description = "Port scans (needs general.log_dropped = true)"
+enabled     = false
+files       = ["/var/log/messages", "/var/log/kern.log"]
+journal     = ["kernel"]
+patterns    = [
+  'mdshield-in-drop: .*? SRC=%IP% DST=',
+]
+threshold   = 20
+window      = "1m"
+ban         = "1h"

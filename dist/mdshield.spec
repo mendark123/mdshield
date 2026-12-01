@@ -1,0 +1,126 @@
+# Build the optional SELinux subpackage unless --without selinux
+%bcond_without selinux
+
+Name:           mdshield
+Version:        0.1.0
+Release:        1%{?dist}
+Summary:        nftables firewall and intrusion prevention (CSF/LFD-style)
+License:        GPL-3.0-or-later
+URL:            https://github.com/mendark123/mdshield
+Source0:        %{name}-%{version}.tar.gz
+
+BuildRequires:  golang >= 1.22
+BuildRequires:  systemd-rpm-macros
+Requires:       nftables
+Requires:       systemd
+Recommends:     %{_sbindir}/sendmail
+%if %{with selinux}
+BuildRequires:  selinux-policy-devel
+%endif
+
+# Go binaries carry no separate debuginfo in this package
+%global debug_package %{nil}
+
+%description
+mdshield is a stateful nftables firewall with a log-watching intrusion
+detection daemon, modeled on ConfigServer Security & Firewall (CSF/LFD).
+It supports IPv4 and IPv6, allow/deny/ignore lists, temporary and
+escalating bans, connection and rate limits, SMTP egress control, testing
+mode with automatic rollback, and user-defined regex detection rules.
+It works standalone and on cPanel, DirectAdmin, Plesk and other panels.
+
+%if %{with selinux}
+%package selinux
+Summary:        Optional SELinux policy module for MDShield (experimental)
+BuildArch:      noarch
+Requires:       %{name} = %{version}-%{release}
+Requires:       selinux-policy-targeted
+Requires(post): policycoreutils
+Requires(postun): policycoreutils
+
+%description selinux
+Confines the MDShield daemon to its own SELinux domain (mdshield_t).
+MDShield works without this package, with SELinux enforcing or disabled.
+The domain ships in permissive mode until the policy is validated.
+%endif
+
+%prep
+%autosetup
+
+%build
+export CGO_ENABLED=0
+go build -trimpath -buildmode=pie -mod=readonly \
+  -ldflags "-s -w -X main.version=%{version}" -o mdshield ./cmd/mdshield
+
+%if %{with selinux}
+make -C dist/selinux -f %{_datadir}/selinux/devel/Makefile mdshield.pp
+%endif
+
+%check
+go test ./...
+
+%install
+install -D -m 0755 mdshield %{buildroot}%{_sbindir}/mdshield
+install -d -m 0750 %{buildroot}%{_sysconfdir}/mdshield/rules.d
+install -d -m 0700 %{buildroot}%{_sharedstatedir}/mdshield
+install -m 0600 etc/mdshield.toml etc/allow.list etc/deny.list etc/ignore.list %{buildroot}%{_sysconfdir}/mdshield/
+install -m 0644 etc/rules.d/*.toml %{buildroot}%{_sysconfdir}/mdshield/rules.d/
+install -D -m 0644 dist/mdshield.service %{buildroot}%{_unitdir}/mdshield.service
+install -D -m 0644 dist/mdshield-daemon.service %{buildroot}%{_unitdir}/mdshield-daemon.service
+%if %{with selinux}
+install -D -m 0644 dist/selinux/mdshield.pp %{buildroot}%{_datadir}/selinux/packages/mdshield.pp
+%endif
+
+%post
+%systemd_post mdshield.service mdshield-daemon.service
+# Label files correctly when SELinux is enabled (no-op otherwise).
+if [ -x /usr/sbin/restorecon ]; then
+  /usr/sbin/restorecon -R %{_sbindir}/mdshield %{_sysconfdir}/mdshield %{_sharedstatedir}/mdshield >/dev/null 2>&1 || :
+fi
+if [ $1 -eq 1 ]; then
+  echo "mdshield installed. Review /etc/mdshield/mdshield.toml (open ports!), then:"
+  echo "  systemctl disable --now firewalld   # if present"
+  echo "  mdshield check && mdshield start && mdshield confirm"
+  echo "  systemctl enable --now mdshield mdshield-daemon"
+fi
+
+%preun
+%systemd_preun mdshield.service mdshield-daemon.service
+
+%postun
+%systemd_postun_with_restart mdshield-daemon.service
+
+%if %{with selinux}
+%post selinux
+/usr/sbin/semodule -i %{_datadir}/selinux/packages/mdshield.pp >/dev/null 2>&1 || :
+/usr/sbin/restorecon -R %{_sbindir}/mdshield %{_sysconfdir}/mdshield %{_sharedstatedir}/mdshield >/dev/null 2>&1 || :
+
+%postun selinux
+if [ $1 -eq 0 ]; then
+  /usr/sbin/semodule -r mdshield >/dev/null 2>&1 || :
+  /usr/sbin/restorecon -R %{_sbindir}/mdshield %{_sysconfdir}/mdshield %{_sharedstatedir}/mdshield >/dev/null 2>&1 || :
+fi
+
+%files selinux
+%{_datadir}/selinux/packages/mdshield.pp
+%endif
+
+%files
+%license LICENSE
+%doc README.md
+%{_sbindir}/mdshield
+%{_unitdir}/mdshield.service
+%{_unitdir}/mdshield-daemon.service
+%dir %attr(0750,root,root) %{_sysconfdir}/mdshield
+%dir %attr(0750,root,root) %{_sysconfdir}/mdshield/rules.d
+%config(noreplace) %attr(0600,root,root) %{_sysconfdir}/mdshield/mdshield.toml
+%config(noreplace) %attr(0600,root,root) %{_sysconfdir}/mdshield/allow.list
+%config(noreplace) %attr(0600,root,root) %{_sysconfdir}/mdshield/deny.list
+%config(noreplace) %attr(0600,root,root) %{_sysconfdir}/mdshield/ignore.list
+%config(noreplace) %{_sysconfdir}/mdshield/rules.d/*.toml
+%dir %attr(0700,root,root) %{_sharedstatedir}/mdshield
+
+%changelog
+* Tue Dec 01 2026 mdshield maintainers - 0.1.0-1
+- Initial release: nftables engine, CLI, detection daemon, regex rules,
+  Docker/Podman forwarding rules, optional SELinux module

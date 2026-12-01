@@ -1,0 +1,285 @@
+// Package daemon watches logs, applies detection rules and bans offenders
+// (the equivalent of CSF's lfd).
+package daemon
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"os"
+	"os/signal"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+
+	"github.com/mendark123/mdshield/internal/alert"
+	"github.com/mendark123/mdshield/internal/config"
+	"github.com/mendark123/mdshield/internal/engine"
+	"github.com/mendark123/mdshield/internal/lists"
+	"github.com/mendark123/mdshield/internal/panel"
+	"github.com/mendark123/mdshield/internal/rules"
+	"github.com/mendark123/mdshield/internal/tail"
+)
+
+// Source is one log stream and the rules reading it.
+type Source struct {
+	Key   string // "file:/var/log/secure" or "journal:sshd.service"
+	File  string
+	Units []string
+	Rules []*rules.Rule
+}
+
+// Plan resolves which sources to follow for the detected panel. A rule uses
+// every listed file that exists; only when none exist does it fall back to
+// its journal units. Rules sharing a source share one follower.
+func Plan(rs []*rules.Rule, panelName string) (srcs []*Source, skipped map[string]string) {
+	skipped = map[string]string{}
+	byKey := map[string]*Source{}
+	get := func(key string, mk func() *Source) *Source {
+		if s, ok := byKey[key]; ok {
+			return s
+		}
+		s := mk()
+		byKey[key] = s
+		srcs = append(srcs, s)
+		return s
+	}
+	for _, r := range rs {
+		switch {
+		case !r.IsEnabled():
+			skipped[r.Name] = "disabled"
+			continue
+		case !r.AppliesTo(panelName):
+			skipped[r.Name] = "not for this panel (" + strings.Join(r.Panels, ", ") + ")"
+			continue
+		}
+		files := r.ExistingFiles()
+		if len(files) > 0 {
+			for _, f := range files {
+				s := get("file:"+f, func() *Source { return &Source{Key: "file:" + f, File: f} })
+				s.Rules = append(s.Rules, r)
+			}
+			continue
+		}
+		if len(r.Journal) > 0 {
+			key := "journal:" + strings.Join(r.Journal, ",")
+			s := get(key, func() *Source { return &Source{Key: key, Units: r.Journal} })
+			s.Rules = append(s.Rules, r)
+			continue
+		}
+		skipped[r.Name] = "no log file found: " + strings.Join(r.Files, ", ")
+	}
+	return srcs, skipped
+}
+
+type Daemon struct {
+	eng       *engine.Engine
+	tracker   *rules.Tracker
+	mailer    alert.Mailer
+	mu        sync.RWMutex
+	protected *lists.Set
+	bySource  map[string][]*rules.Rule
+	maxWindow time.Duration
+}
+
+func New(eng *engine.Engine) *Daemon {
+	return &Daemon{eng: eng, tracker: rules.NewTracker()}
+}
+
+// Run follows logs until a termination signal. SIGHUP reloads configuration,
+// rules and lists.
+func (d *Daemon) Run(ctx context.Context) error {
+	sigs := make(chan os.Signal, 4)
+	signal.Notify(sigs, syscall.SIGHUP, syscall.SIGTERM, syscall.SIGINT)
+	defer signal.Stop(sigs)
+
+	for {
+		runCtx, cancel := context.WithCancel(ctx)
+		lines := make(chan tail.Line, 1024)
+		n, err := d.start(runCtx, lines)
+		if err != nil {
+			cancel()
+			return err
+		}
+		slog.Info("mdshield daemon running", "sources", n)
+		done := make(chan struct{})
+		go d.process(runCtx, lines, done)
+
+		reload := false
+		for !reload {
+			select {
+			case <-ctx.Done():
+				cancel()
+				<-done
+				return nil
+			case s := <-sigs:
+				if s == syscall.SIGHUP {
+					slog.Info("reloading")
+					if eng, err := engine.Load(d.eng.CfgPath); err != nil {
+						slog.Error("reload failed, keeping old configuration", "err", err)
+						continue
+					} else {
+						d.eng = eng
+					}
+					reload = true
+				} else {
+					slog.Info("stopping", "signal", s.String())
+					cancel()
+					<-done
+					return nil
+				}
+			}
+		}
+		cancel()
+		<-done
+	}
+}
+
+func (d *Daemon) start(ctx context.Context, lines chan tail.Line) (int, error) {
+	cfg := d.eng.Cfg
+	d.mailer = alert.Mailer{To: cfg.Alerts.Email, From: cfg.Alerts.From, Sendmail: cfg.Alerts.Sendmail}
+	rs, err := rules.LoadDir(cfg.Paths.RulesDir)
+	if err != nil {
+		return 0, err
+	}
+	pn := panel.Detect(cfg.General.Panel)
+	slog.Info("environment", "panel", orNone(pn), "rules", len(rs))
+	srcs, skipped := Plan(rs, pn)
+	for name, why := range skipped {
+		slog.Debug("rule inactive", "rule", name, "reason", why)
+	}
+	if err := d.refreshProtected(); err != nil {
+		return 0, err
+	}
+	by := map[string][]*rules.Rule{}
+	maxW := time.Minute
+	for _, s := range srcs {
+		by[s.Key] = s.Rules
+		names := []string{}
+		for _, r := range s.Rules {
+			names = append(names, r.Name)
+			if r.Window.Duration > maxW {
+				maxW = r.Window.Duration
+			}
+		}
+		slog.Info("watching", "source", s.Key, "rules", strings.Join(names, ","))
+		if s.File != "" {
+			go tail.File(ctx, s.File, lines)
+		} else {
+			go tail.Journal(ctx, s.Key, s.Units, lines)
+		}
+	}
+	d.mu.Lock()
+	d.bySource, d.maxWindow = by, maxW
+	d.mu.Unlock()
+	return len(srcs), nil
+}
+
+func orNone(s string) string {
+	if s == "" {
+		return "none"
+	}
+	return s
+}
+
+func (d *Daemon) refreshProtected() error {
+	p, err := d.eng.Protected()
+	if err != nil {
+		return err
+	}
+	d.mu.Lock()
+	d.protected = p
+	d.mu.Unlock()
+	return nil
+}
+
+func (d *Daemon) process(ctx context.Context, lines <-chan tail.Line, done chan<- struct{}) {
+	defer close(done)
+	tick := time.NewTicker(time.Minute)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+			d.tracker.GC(time.Now(), d.maxWindow)
+			if err := d.refreshProtected(); err != nil {
+				slog.Warn("refreshing allow/ignore lists failed", "err", err)
+			}
+		case l := <-lines:
+			d.Handle(l)
+		}
+	}
+}
+
+// Handle evaluates one log line against the rules of its source.
+func (d *Daemon) Handle(l tail.Line) {
+	d.mu.RLock()
+	rs := d.bySource[l.Source]
+	prot := d.protected
+	d.mu.RUnlock()
+	for _, r := range rs {
+		addr, ok := r.Match(l.Text)
+		if !ok {
+			continue
+		}
+		if prot != nil && prot.Contains(addr) {
+			slog.Debug("match from protected address ignored", "rule", r.Name, "ip", addr)
+			continue
+		}
+		now := time.Now()
+		n := d.tracker.Hit(r.Name, addr, now, r.Window.Duration)
+		slog.Debug("match", "rule", r.Name, "ip", addr, "count", n, "threshold", r.Threshold)
+		if n < r.Threshold {
+			continue
+		}
+		d.tracker.Reset(r.Name, addr)
+		reason := fmt.Sprintf("%d failures in %s", n, r.Window)
+		res, err := d.eng.Ban(addr, r.Ban.Duration, r.Name, reason)
+		if err != nil {
+			slog.Error("ban failed", "ip", addr, "rule", r.Name, "err", err)
+			continue
+		}
+		if res.Already {
+			continue
+		}
+		cfg := d.eng.Cfg
+		if res.Permanent {
+			slog.Warn("permanent ban", "ip", addr, "rule", r.Name, "bans", res.Count, "reason", reason)
+			if cfg.Alerts.OnPermBan {
+				d.alert(fmt.Sprintf("%s permanently blocked (%s)", addr, r.Name),
+					fmt.Sprintf("Address: %s\nRule: %s (%s)\nReason: %s\nBans in %s: %d\nLast line:\n%s\n",
+						addr, r.Name, r.Description, reason, cfg.Ban.PermWindow, res.Count, l.Text))
+			}
+		} else {
+			slog.Warn("temporary ban", "ip", addr, "rule", r.Name, "duration", r.Ban.String(), "reason", reason)
+			if cfg.Alerts.OnBan {
+				d.alert(fmt.Sprintf("%s blocked for %s (%s)", addr, r.Ban, r.Name),
+					fmt.Sprintf("Address: %s\nRule: %s (%s)\nReason: %s\nDuration: %s\nLast line:\n%s\n",
+						addr, r.Name, r.Description, reason, r.Ban, l.Text))
+			}
+		}
+	}
+}
+
+func (d *Daemon) alert(subject, body string) {
+	go func() {
+		if err := d.mailer.Send(subject, body); err != nil {
+			slog.Warn("alert not sent", "err", err)
+		}
+	}()
+}
+
+// LogLevel maps the configured level to slog.
+func LogLevel(c *config.Config) slog.Level {
+	switch c.General.LogLevel {
+	case "debug":
+		return slog.LevelDebug
+	case "warn":
+		return slog.LevelWarn
+	case "error":
+		return slog.LevelError
+	}
+	return slog.LevelInfo
+}

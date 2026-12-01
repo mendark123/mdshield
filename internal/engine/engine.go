@@ -1,0 +1,529 @@
+// Package engine ties configuration, lists, state and nftables together. It
+// is shared by the CLI, the daemon and (later) the web interface, so every
+// entry point enforces the same rules.
+package engine
+
+import (
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"net"
+	"net/netip"
+	"os"
+	"os/exec"
+	"os/user"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/mendark123/mdshield/internal/config"
+	"github.com/mendark123/mdshield/internal/hostenv"
+	"github.com/mendark123/mdshield/internal/lists"
+	"github.com/mendark123/mdshield/internal/nft"
+	"github.com/mendark123/mdshield/internal/state"
+)
+
+type Engine struct {
+	Cfg     *config.Config
+	CfgPath string
+	Now     func() time.Time
+}
+
+func Load(path string) (*Engine, error) {
+	c, err := config.Load(path)
+	if err != nil {
+		return nil, err
+	}
+	return &Engine{Cfg: c, CfgPath: path, Now: time.Now}, nil
+}
+
+func (e *Engine) stateFile(name string) string { return filepath.Join(e.Cfg.Paths.StateDir, name) }
+
+func prefixes(es []lists.Entry) []netip.Prefix {
+	out := make([]netip.Prefix, len(es))
+	for i, x := range es {
+		out[i] = x.Prefix
+	}
+	return out
+}
+
+func (e *Engine) historyKeep() time.Duration {
+	if w := e.Cfg.Ban.PermWindow.Duration; w > 24*time.Hour {
+		return w
+	}
+	return 24 * time.Hour
+}
+
+// BuildInput gathers lists and active temporary entries for rendering.
+func (e *Engine) BuildInput() (nft.Input, error) {
+	in := nft.Input{Cfg: e.Cfg}
+	allow, err := lists.Load(e.Cfg.Paths.AllowList)
+	if err != nil {
+		return in, err
+	}
+	deny, err := lists.Load(e.Cfg.Paths.DenyList)
+	if err != nil {
+		return in, err
+	}
+	in.Allow, in.Deny = prefixes(allow), prefixes(deny)
+
+	st, err := state.Open(e.Cfg.Paths.StateDir)
+	if err != nil {
+		return in, err
+	}
+	now := e.Now()
+	st.Prune(now, e.historyKeep())
+	conv := func(ts []state.Temp) []nft.Timed {
+		var out []nft.Timed
+		for _, t := range ts {
+			if p, err := t.Prefix(); err == nil {
+				out = append(out, nft.Timed{Prefix: p, Remaining: t.Until.Sub(now)})
+			}
+		}
+		return out
+	}
+	in.TempAllow, in.TempDeny = conv(st.TempAllow), conv(st.TempDeny)
+	if err := st.Save(); err != nil {
+		return in, err
+	}
+
+	in.Docker, _ = hostenv.Docker(e.Cfg)
+
+	if e.Cfg.Protection.SMTPBlock {
+		for _, name := range e.Cfg.Protection.SMTPAllowUsers {
+			if u, err := user.Lookup(name); err == nil {
+				if id, err := strconv.ParseUint(u.Uid, 10, 32); err == nil {
+					in.SMTPUIDs = append(in.SMTPUIDs, uint32(id))
+				}
+			}
+		}
+	}
+	return in, nil
+}
+
+// Render returns the ruleset text for the current configuration.
+func (e *Engine) Render() (string, error) {
+	in, err := e.BuildInput()
+	if err != nil {
+		return "", err
+	}
+	return nft.Render(in)
+}
+
+// reapply renders and loads the ruleset without testing-mode handling.
+func (e *Engine) reapply() error {
+	rs, err := e.Render()
+	if err != nil {
+		return err
+	}
+	if err := nft.Apply(rs); err != nil {
+		return err
+	}
+	return lists.WriteAtomic(e.stateFile("applied.nft"), []byte(nft.Atomic(rs)), 0o600)
+}
+
+// StartResult describes what Start did.
+type StartResult struct {
+	Testing  bool
+	Deadline time.Time
+}
+
+const emptyRollback = "table inet mdshield\ndelete table inet mdshield\n"
+
+// Start (re)loads the firewall. In testing mode the previous ruleset is
+// restored automatically unless Confirm is called before the deadline.
+// boot skips testing mode (used at system startup, when nobody can confirm).
+func (e *Engine) Start(boot bool) (StartResult, error) {
+	var res StartResult
+	if err := os.MkdirAll(e.Cfg.Paths.StateDir, 0o700); err != nil {
+		return res, err
+	}
+	rs, err := e.Render()
+	if err != nil {
+		return res, err
+	}
+	if err := nft.Check(rs); err != nil {
+		return res, fmt.Errorf("generated ruleset rejected, nothing changed: %w", err)
+	}
+	var token string
+	if boot {
+		os.Remove(e.stateFile("pending"))
+	}
+	if e.Cfg.General.Testing && !boot {
+		// If a confirmation is already pending, the currently loaded rules
+		// were never confirmed: keep rolling back to the last confirmed ones.
+		if _, _, pending := e.Pending(); !pending {
+			rollback := emptyRollback
+			if prev, err := os.ReadFile(e.stateFile("applied.nft")); err == nil && nft.Exists() {
+				rollback = string(prev)
+			}
+			if err := lists.WriteAtomic(e.stateFile("rollback.nft"), []byte(rollback), 0o600); err != nil {
+				return res, err
+			}
+		}
+		token = randomToken()
+		res.Testing = true
+		res.Deadline = e.Now().Add(e.Cfg.General.TestingTimeout.Duration)
+		pending := token + "\n" + res.Deadline.Format(time.RFC3339) + "\n"
+		if err := lists.WriteAtomic(e.stateFile("pending"), []byte(pending), 0o600); err != nil {
+			return res, err
+		}
+	}
+	if err := nft.Apply(rs); err != nil {
+		return res, err
+	}
+	if err := lists.WriteAtomic(e.stateFile("applied.nft"), []byte(nft.Atomic(rs)), 0o600); err != nil {
+		return res, err
+	}
+	if res.Testing {
+		if err := e.scheduleRollback(token, e.Cfg.General.TestingTimeout.Duration); err != nil {
+			// Without a scheduled rollback testing mode is unsafe: undo now.
+			e.Rollback(token)
+			return res, fmt.Errorf("could not schedule rollback, changes reverted: %w", err)
+		}
+	}
+	return res, nil
+}
+
+func randomToken() string {
+	b := make([]byte, 8)
+	rand.Read(b)
+	return hex.EncodeToString(b)
+}
+
+func (e *Engine) scheduleRollback(token string, after time.Duration) error {
+	exe, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	secs := strconv.Itoa(int(after / time.Second))
+	if _, err := os.Stat("/run/systemd/system"); err == nil {
+		if sr, err := exec.LookPath("systemd-run"); err == nil {
+			out, err := exec.Command(sr, "--quiet", "--unit=mdshield-rollback-"+token,
+				"--on-active="+secs+"s", "--timer-property=AccuracySec=1s",
+				exe, "-c", e.CfgPath, "rollback", token).CombinedOutput()
+			if err == nil {
+				return nil
+			}
+			return fmt.Errorf("systemd-run: %v: %s", err, strings.TrimSpace(string(out)))
+		}
+	}
+	// Fallback: detached child that survives the SSH session.
+	devnull, err := os.OpenFile(os.DevNull, os.O_RDWR, 0)
+	if err != nil {
+		return err
+	}
+	defer devnull.Close()
+	cmd := exec.Command(exe, "-c", e.CfgPath, "rollback", "--wait", secs, token)
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = devnull, devnull, devnull
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	return cmd.Process.Release()
+}
+
+// Pending returns the testing-mode deadline, if a confirmation is pending.
+func (e *Engine) Pending() (token string, deadline time.Time, ok bool) {
+	data, err := os.ReadFile(e.stateFile("pending"))
+	if err != nil {
+		return "", time.Time{}, false
+	}
+	parts := strings.Fields(string(data))
+	if len(parts) != 2 {
+		return "", time.Time{}, false
+	}
+	d, _ := time.Parse(time.RFC3339, parts[1])
+	return parts[0], d, true
+}
+
+// Confirm keeps the current ruleset and cancels the pending rollback.
+func (e *Engine) Confirm() error {
+	token, _, ok := e.Pending()
+	if !ok {
+		return errors.New("nothing to confirm")
+	}
+	if err := os.Remove(e.stateFile("pending")); err != nil {
+		return err
+	}
+	if sc, err := exec.LookPath("systemctl"); err == nil {
+		exec.Command(sc, "stop", "mdshield-rollback-"+token+".timer").Run()
+	}
+	return nil
+}
+
+// Rollback restores the previous ruleset if token is still pending.
+// It returns false when there was nothing to do (already confirmed).
+func (e *Engine) Rollback(token string) (bool, error) {
+	cur, _, ok := e.Pending()
+	if !ok || cur != token {
+		return false, nil
+	}
+	data, err := os.ReadFile(e.stateFile("rollback.nft"))
+	if err != nil {
+		return false, err
+	}
+	if err := nft.ApplyRaw(string(data)); err != nil {
+		// Last resort: remove our table so the admin is never locked out.
+		nft.Flush()
+		os.Remove(e.stateFile("pending"))
+		return true, fmt.Errorf("restoring previous rules failed, firewall removed: %w", err)
+	}
+	os.Remove(e.stateFile("pending"))
+	if string(data) == emptyRollback {
+		os.Remove(e.stateFile("applied.nft"))
+	} else {
+		lists.WriteAtomic(e.stateFile("applied.nft"), data, 0o600)
+	}
+	return true, nil
+}
+
+// Stop removes all mdshield rules (the server is left unfiltered).
+func (e *Engine) Stop() error {
+	os.Remove(e.stateFile("pending"))
+	os.Remove(e.stateFile("applied.nft"))
+	return nft.Flush()
+}
+
+// live reports whether the firewall is loaded (so sets can be updated in place).
+func live() bool { return nft.Exists() }
+
+// ErrAllowed is returned when denying an address that is allow/ignore-listed.
+var ErrAllowed = errors.New("address is in the allow or ignore list")
+
+// Allow permanently allows p (removing it from the deny list).
+func (e *Engine) Allow(p netip.Prefix, comment string) (bool, error) {
+	removed, err := lists.Remove(e.Cfg.Paths.DenyList, p)
+	if err != nil {
+		return false, err
+	}
+	added, err := lists.Append(e.Cfg.Paths.AllowList, p, comment)
+	if err != nil {
+		return false, err
+	}
+	if live() {
+		if removed > 0 {
+			return added, e.reapply()
+		}
+		return added, nft.AddElement(nft.SetFor("allow", p), p, 0)
+	}
+	return added, nil
+}
+
+// Deny permanently blocks p. Unless force is set, allow/ignore-listed
+// addresses are refused.
+func (e *Engine) Deny(p netip.Prefix, comment string, force bool) (bool, error) {
+	if !force {
+		protected, err := e.Protected()
+		if err != nil {
+			return false, err
+		}
+		if protected.Contains(p.Addr()) {
+			return false, ErrAllowed
+		}
+	}
+	added, err := lists.Append(e.Cfg.Paths.DenyList, p, comment)
+	if err != nil {
+		return false, err
+	}
+	if added && live() {
+		return true, nft.AddElement(nft.SetFor("deny", p), p, 0)
+	}
+	return added, nil
+}
+
+// TempDeny blocks p for d.
+func (e *Engine) TempDeny(p netip.Prefix, d time.Duration, rule, reason string) error {
+	st, err := state.Open(e.Cfg.Paths.StateDir)
+	if err != nil {
+		return err
+	}
+	now := e.Now()
+	st.AddTempDeny(state.Temp{IP: lists.FormatPrefix(p), Until: now.Add(d), Created: now, Rule: rule, Reason: reason})
+	if err := st.Save(); err != nil {
+		return err
+	}
+	if live() {
+		return nft.AddElement(nft.SetFor("tempdeny", p), p, d)
+	}
+	return nil
+}
+
+// TempAllow allows p for d.
+func (e *Engine) TempAllow(p netip.Prefix, d time.Duration, reason string) error {
+	st, err := state.Open(e.Cfg.Paths.StateDir)
+	if err != nil {
+		return err
+	}
+	now := e.Now()
+	st.AddTempAllow(state.Temp{IP: lists.FormatPrefix(p), Until: now.Add(d), Created: now, Reason: reason})
+	if err := st.Save(); err != nil {
+		return err
+	}
+	if live() {
+		return nft.AddElement(nft.SetFor("tempallow", p), p, d)
+	}
+	return nil
+}
+
+// Remove deletes p from allow, deny and temporary lists.
+func (e *Engine) Remove(p netip.Prefix) (int, error) {
+	n1, err := lists.Remove(e.Cfg.Paths.AllowList, p)
+	if err != nil {
+		return 0, err
+	}
+	n2, err := lists.Remove(e.Cfg.Paths.DenyList, p)
+	if err != nil {
+		return 0, err
+	}
+	st, err := state.Open(e.Cfg.Paths.StateDir)
+	if err != nil {
+		return 0, err
+	}
+	n3 := st.RemoveIP(lists.FormatPrefix(p))
+	if err := st.Save(); err != nil {
+		return 0, err
+	}
+	total := n1 + n2 + n3
+	if total > 0 && live() {
+		return total, e.reapply()
+	}
+	return total, nil
+}
+
+// BanResult reports what Ban did.
+type BanResult struct {
+	Already   bool
+	Permanent bool
+	Count     int // bans within the escalation window, including this one
+}
+
+// Ban is used by the daemon: temporary ban, escalated to a permanent deny
+// after Ban.PermAfter bans within Ban.PermWindow (CSF LF_PERMBLOCK).
+func (e *Engine) Ban(a netip.Addr, d time.Duration, rule, reason string) (BanResult, error) {
+	var res BanResult
+	p := netip.PrefixFrom(a.Unmap(), a.Unmap().BitLen())
+	ip := lists.FormatPrefix(p)
+	st, err := state.Open(e.Cfg.Paths.StateDir)
+	if err != nil {
+		return res, err
+	}
+	now := e.Now()
+	if st.IsTempDenied(ip, now) {
+		st.Close()
+		res.Already = true
+		return res, nil
+	}
+	res.Count = st.Record(ip, rule, now, e.Cfg.Ban.PermWindow.Duration)
+	res.Permanent = d == config.Permanent || (e.Cfg.Ban.PermAfter > 0 && res.Count >= e.Cfg.Ban.PermAfter)
+	if res.Permanent {
+		st.RemoveIP(ip)
+		if err := st.Save(); err != nil {
+			return res, err
+		}
+		comment := fmt.Sprintf("mdshield: %s, %d bans - %s - %s", rule, res.Count, reason, now.Format("2006-01-02 15:04:05"))
+		_, err := e.Deny(p, comment, true)
+		return res, err
+	}
+	st.AddTempDeny(state.Temp{IP: ip, Until: now.Add(d), Created: now, Rule: rule, Reason: reason})
+	if err := st.Save(); err != nil {
+		return res, err
+	}
+	if live() {
+		return res, nft.AddElement(nft.SetFor("tempdeny", p), p, d)
+	}
+	return res, nil
+}
+
+// Protected returns addresses that must never be blocked automatically:
+// allow list, ignore list, temporary allows, loopback/link-local and
+// (optionally) the server's own addresses.
+func (e *Engine) Protected() (*lists.Set, error) {
+	allow, err := lists.Load(e.Cfg.Paths.AllowList)
+	if err != nil {
+		return nil, err
+	}
+	ignore, err := lists.Load(e.Cfg.Paths.IgnoreList)
+	if err != nil {
+		return nil, err
+	}
+	s := lists.NewSet(allow, ignore)
+	for _, p := range []string{"127.0.0.0/8", "::1/128", "0.0.0.0/32", "::/128", "fe80::/10", "169.254.0.0/16"} {
+		s.Add(netip.MustParsePrefix(p))
+	}
+	if st, err := state.Open(e.Cfg.Paths.StateDir); err == nil {
+		now := e.Now()
+		for _, t := range st.TempAllow {
+			if p, err := t.Prefix(); err == nil && t.Until.After(now) {
+				s.Add(p)
+			}
+		}
+		st.Close()
+	}
+	if e.Cfg.Ban.IgnoreServerIPs {
+		if addrs, err := net.InterfaceAddrs(); err == nil {
+			for _, a := range addrs {
+				if ipn, ok := a.(*net.IPNet); ok {
+					if ad, ok := netip.AddrFromSlice(ipn.IP); ok {
+						ad = ad.Unmap()
+						s.Add(netip.PrefixFrom(ad, ad.BitLen()))
+					}
+				}
+			}
+		}
+	}
+	return s, nil
+}
+
+// Finding is one place where an address was found.
+type Finding struct {
+	Where  string
+	Detail string
+}
+
+// Grep reports every list, temporary entry and live set containing a.
+func (e *Engine) Grep(a netip.Addr) ([]Finding, error) {
+	a = a.Unmap()
+	var out []Finding
+	for name, path := range map[string]string{"allow list": e.Cfg.Paths.AllowList,
+		"deny list": e.Cfg.Paths.DenyList, "ignore list": e.Cfg.Paths.IgnoreList} {
+		es, err := lists.Load(path)
+		if err != nil {
+			return nil, err
+		}
+		for _, x := range es {
+			if x.Prefix.Contains(a) {
+				out = append(out, Finding{name, fmt.Sprintf("%s:%d %s # %s", path, x.Line, lists.FormatPrefix(x.Prefix), x.Comment)})
+			}
+		}
+	}
+	st, err := state.Open(e.Cfg.Paths.StateDir)
+	if err != nil {
+		return nil, err
+	}
+	now := e.Now()
+	for name, ts := range map[string][]state.Temp{"temporary deny": st.TempDeny, "temporary allow": st.TempAllow} {
+		for _, t := range ts {
+			if p, err := t.Prefix(); err == nil && p.Contains(a) && t.Until.After(now) {
+				out = append(out, Finding{name, fmt.Sprintf("%s expires in %s (%s %s)", t.IP,
+					t.Until.Sub(now).Round(time.Second), t.Rule, t.Reason)})
+			}
+		}
+	}
+	st.Close()
+	if live() {
+		v := "4"
+		if a.Is6() {
+			v = "6"
+		}
+		for _, base := range []string{"allow", "deny", "tempallow", "tempdeny"} {
+			if nft.GetElement(base+v, a) {
+				out = append(out, Finding{"live nftables set", base + v})
+			}
+		}
+	}
+	return out, nil
+}

@@ -1,0 +1,6 @@
+/mdshield
+/build/
+*.rpm
+*.tar.gz
+dist/selinux/*.pp
+dist/selinux/tmp/

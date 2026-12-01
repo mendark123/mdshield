@@ -1,0 +1,68 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.22"
+      - run: sudo apt-get update && sudo apt-get install -y nftables
+      - run: make vet test build
+      - name: kernel tests and end-to-end test (private network namespace)
+        run: |
+          sudo env "PATH=$PATH" go test ./internal/nft/
+          sudo unshare -n test/e2e.sh
+
+  rpm:
+    needs: test
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        image: ["almalinux:9", "almalinux:10"]
+    container: ${{ matrix.image }}
+    steps:
+      - run: dnf install -y git golang make rpm-build systemd-rpm-macros selinux-policy-devel tar
+      - uses: actions/checkout@v4
+      - name: build RPMs (including the SELinux module)
+        run: |
+          VERSION=$(awk '/^Version:/ {print $2}' dist/mdshield.spec)
+          mkdir -p ~/rpmbuild/SOURCES /tmp/src
+          cp -a . /tmp/src/mdshield-$VERSION
+          tar -C /tmp/src --exclude=.git -czf ~/rpmbuild/SOURCES/mdshield-$VERSION.tar.gz mdshield-$VERSION
+          rpmbuild -ba dist/mdshield.spec
+          mkdir -p out && cp ~/rpmbuild/RPMS/*/*.rpm out/
+          ls -la out
+      - name: artifact name
+        id: name
+        run: echo "name=rpms-$(echo '${{ matrix.image }}' | tr ':' '-')" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.name.outputs.name }}
+          path: out/*.rpm
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: rpm
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: rpms
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: rpms/*.rpm
+          generate_release_notes: true

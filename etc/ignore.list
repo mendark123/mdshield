@@ -1,0 +1,3 @@
+# mdshield ignore list - the detection daemon never bans these addresses,
+# but they are filtered by the firewall like everyone else (unlike allow.list).
+# Typical use: monitoring services, your own other servers.

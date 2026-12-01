@@ -1,0 +1,78 @@
+package rules
+
+import (
+	"path/filepath"
+	"testing"
+)
+
+// Each case: rule name, log line, expected address ("" = must not match).
+var shippedCases = []struct{ rule, line, want string }{
+	{"sshd", "Dec  1 22:00:01 web1 sshd[1234]: Failed password for root from 203.0.113.9 port 51234 ssh2", "203.0.113.9"},
+	{"sshd", "Dec  1 22:00:01 web1 sshd[1234]: Failed password for invalid user admin from 2001:db8::5 port 51234 ssh2", "2001:db8::5"},
+	{"sshd", "Dec  1 22:00:01 web1 sshd[1234]: Invalid user oracle from 198.51.100.20 port 40000", "198.51.100.20"},
+	{"sshd", "sshd[99]: Failed publickey for git from 192.0.2.44 port 2222 ssh2: RSA SHA256:abc", ""},
+	// injection: crafted user name containing another address
+	{"sshd", "sshd[1]: Failed password for invalid user x from 192.0.2.1 port 22 ssh2 from 203.0.113.50 port 5555 ssh2", "203.0.113.50"},
+	{"sshd", "sshd[1]: Invalid user a from 192.0.2.1 port 22 from 198.51.100.77 port 6000", "198.51.100.77"},
+	{"sshd", "sshd[1]: Accepted password for root from 203.0.113.9 port 51234 ssh2", ""},
+	{"sshd-preauth", "sshd[5]: banner exchange: Connection from 203.0.113.80 port 6000: invalid format", "203.0.113.80"},
+	{"sshd-preauth", "sshd[5]: Unable to negotiate with 203.0.113.81 port 6000: no matching key exchange method found.", "203.0.113.81"},
+
+	{"postfix-sasl", "Dec  1 postfix/smtpd[222]: warning: unknown[203.0.113.10]: SASL LOGIN authentication failed: UGFzc3dvcmQ6", "203.0.113.10"},
+	{"postfix-sasl", "postfix/submission/smtpd[1]: warning: host.example[2001:db8::10]: SASL PLAIN authentication failed: ", "2001:db8::10"},
+	{"dovecot", "dovecot[1]: imap-login: Disconnected (auth failed, 1 attempts in 2 secs): user=<bob>, method=PLAIN, rip=203.0.113.11, lip=192.0.2.1, TLS, session=<x>", "203.0.113.11"},
+	{"dovecot", "dovecot[1]: pop3-login: Login aborted: Connection closed (auth failed, 3 attempts in 15 secs) (auth_failed): user=<a>, method=PLAIN, rip=203.0.113.12, lip=192.0.2.1, session=<y>", "203.0.113.12"},
+	{"dovecot", "dovecot[1]: imap-login: Disconnected (auth failed, 1 attempts in 2 secs): user=<rip=198.51.100.99, lip=1>, method=PLAIN, rip=203.0.113.13, lip=192.0.2.1", "203.0.113.13"},
+	{"dovecot", "dovecot[1]: imap-login: Login: user=<bob>, method=PLAIN, rip=203.0.113.11, lip=192.0.2.1", ""},
+	{"exim-auth", "2026-12-01 10:00:00 dovecot_login authenticator failed for (User) [203.0.113.14]:51000: 535 Incorrect authentication data (set_id=info@example.com)", "203.0.113.14"},
+	{"exim-auth", "2026-12-01 10:00:00 dovecot_plain authenticator failed for host.example (helo) [203.0.113.15]:25: 535 Incorrect authentication data", "203.0.113.15"},
+	{"exim-auth", "2026-12-01 10:00:00 dovecot_login authenticator failed for (x) [9.9.9.9]) [203.0.113.16]:1: 535 Incorrect", ""},
+
+	{"pure-ftpd", "Dec  1 web1 pure-ftpd: (?@203.0.113.17) [WARNING] Authentication failed for user [admin]", "203.0.113.17"},
+	{"vsftpd", `Tue Dec  1 10:00:00 2026 [pid 3] [bob] FAIL LOGIN: Client "::ffff:203.0.113.18"`, "203.0.113.18"},
+	{"proftpd", "proftpd[123]: web1 (scan.example[203.0.113.19]) - USER admin (Login failed): Incorrect password", "203.0.113.19"},
+
+	{"cpanel-login", `203.0.113.20 - root [12/01/2026:10:00:00 -0000] "POST /login/?login_only=1 HTTP/1.1" FAILED LOGIN whostmgrd: user password hash is miss`, "203.0.113.20"},
+	{"directadmin-login", "2026:12:01-10:00:00: '203.0.113.21' 3 failed login attempts. Account 'admin'", "203.0.113.21"},
+
+	{"wordpress-login", `203.0.113.22 - - [01/Dec/2026:10:00:00 +0200] "POST /wp-login.php HTTP/1.1" 200 4500 "-" "Mozilla"`, "203.0.113.22"},
+	{"wordpress-login", `203.0.113.22 - - [01/Dec/2026:10:00:00 +0200] "POST /blog/xmlrpc.php HTTP/1.1" 200 400 "-" "x"`, "203.0.113.22"},
+	{"wordpress-login", `203.0.113.22 - - [01/Dec/2026:10:00:00 +0200] "POST /wp-login.php HTTP/1.1" 302 0 "-" "Mozilla"`, ""},
+	{"modsecurity", "[Tue Dec 01 10:00:00 2026] [security2:error] [pid 1] [client 203.0.113.23:5000] ModSecurity: Access denied with code 403", "203.0.113.23"},
+	{"http-auth", "[Tue Dec 01 2026] [auth_basic:error] [pid 1] [client 203.0.113.24:4000] AH01617: user bob: authentication failure for \"/admin\": Password Mismatch", "203.0.113.24"},
+	{"http-auth", `2026/12/01 10:00:00 [error] 1#1: *5 user "bob": password mismatch, client: 203.0.113.25, server: example.com, request: "GET /admin HTTP/1.1"`, "203.0.113.25"},
+	{"http-auth", `2026/12/01 10:00:00 [error] 1#1: *5 no user/password was provided for basic authentication, client: 203.0.113.26, server: x, request: "GET /?client: 9.9.9.9, server: HTTP/1.1"`, "203.0.113.26"},
+	{"portscan", "kernel: mdshield-in-drop: IN=eth0 OUT= MAC=00:11 SRC=203.0.113.27 DST=192.0.2.1 LEN=44 PROTO=TCP SPT=4000 DPT=23", "203.0.113.27"},
+}
+
+func TestShippedRuleSamples(t *testing.T) {
+	rs, err := LoadDir(filepath.Join("..", "..", "etc", "rules.d"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	byName := map[string]*Rule{}
+	for _, r := range rs {
+		byName[r.Name] = r
+	}
+	covered := map[string]bool{}
+	for _, c := range shippedCases {
+		r := byName[c.rule]
+		if r == nil {
+			t.Fatalf("no rule %q", c.rule)
+		}
+		covered[c.rule] = true
+		a, ok := r.Match(c.line)
+		got := ""
+		if ok {
+			got = a.String()
+		}
+		if got != c.want {
+			t.Errorf("%s: got %q want %q\n  line: %s", c.rule, got, c.want, c.line)
+		}
+	}
+	for name := range byName {
+		if !covered[name] && name != "plesk-login" {
+			t.Errorf("rule %q has no sample test", name)
+		}
+	}
+}

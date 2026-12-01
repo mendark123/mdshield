@@ -1,0 +1,5 @@
+# mdshield allow list - addresses here are never blocked and bypass all filtering.
+# One IPv4/IPv6 address or CIDR per line, optional "# comment".
+# Example:
+#   192.0.2.10        # office
+#   2001:db8::/32     # provider

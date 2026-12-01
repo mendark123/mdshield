@@ -1,0 +1,4 @@
+/usr/sbin/mdshield			--	gen_context(system_u:object_r:mdshield_exec_t,s0)
+/etc/mdshield(/.*)?				gen_context(system_u:object_r:mdshield_conf_t,s0)
+/var/lib/mdshield(/.*)?				gen_context(system_u:object_r:mdshield_var_lib_t,s0)
+/usr/lib/systemd/system/mdshield.*	--	gen_context(system_u:object_r:mdshield_unit_file_t,s0)
