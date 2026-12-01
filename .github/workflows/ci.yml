@@ -19,6 +19,7 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -36,11 +37,14 @@ jobs:
     needs: test
     runs-on: ubuntu-latest
     strategy:
+      fail-fast: false
       matrix:
         image: ["almalinux:9", "almalinux:10"]
     container: ${{ matrix.image }}
+    timeout-minutes: 20
     steps:
-      - run: dnf install -y git golang make rpm-build systemd-rpm-macros selinux-policy-devel tar
+      # short mirror timeouts with retries: a slow mirror is skipped instead of hanging the job
+      - run: dnf install -y --setopt=timeout=30 --setopt=retries=5 --setopt=fastestmirror=True git golang make rpm-build systemd-rpm-macros selinux-policy-devel tar
       - uses: actions/checkout@v4
       - name: build RPMs (including the SELinux module)
         run: |
@@ -60,6 +64,7 @@ jobs:
           path: out/*.rpm
 
   release:
+    timeout-minutes: 10
     if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.release_tag != '')
     needs: rpm
     runs-on: ubuntu-latest
