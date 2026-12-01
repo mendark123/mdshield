@@ -54,6 +54,18 @@ Plesk, CyberPanel, CWP, InterWorx, Hestia).
 | lfd + `regex.custom.pm` / `CUSTOM*_LOG` | `mdshield daemon` + `/etc/mdshield/rules.d/*.toml` |
 | `PS_*` port scan tracking | `portscan` rule + `log_dropped = true` |
 
+## Install (RPM)
+
+Download `mdshield-<version>.el9.x86_64.rpm` or `.el10` from
+[Releases](https://github.com/mendark123/mdshield/releases) and run:
+
+```sh
+dnf install ./mdshield-*.rpm                # add ./mdshield-selinux-*.rpm to confine the daemon
+```
+
+Maintainers publish a release from **Actions → ci → Run workflow**: enter
+a version such as `v0.2.0`, or `v0.2.0-beta.1` for a pre-release.
+
 ## Install (from source)
 
 ```sh
