@@ -60,11 +60,11 @@ Download the package for your system from
 EL9, `el10` for EL10) and install it:
 
 ```sh
-dnf install ./mdshield-0.1.0-1.el9.x86_64.rpm
+dnf install ./mdshield-0.1.0-0.1.beta1.el9.x86_64.rpm    # use the file name you downloaded
 ```
 
-Optional: also install `mdshield-selinux-0.1.0-1.el9.noarch.rpm` to confine
-the daemon in its own SELinux domain (see [SELinux](#selinux)).
+Optional: also install the matching `mdshield-selinux-….noarch.rpm` to
+confine the daemon in its own SELinux domain (see [SELinux](#selinux)).
 
 ## Install (from source)
 
