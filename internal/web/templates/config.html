@@ -1,0 +1,19 @@
+{{define "content"}}
+{{$v := .Data}}
+<header class="head">
+  <h1>Configuration</h1>
+  <p>{{with .Status}}<span class="mono">{{.ConfigPath}}</span>. {{end}}Changes are checked before saving. Loading them uses testing mode when it is on, so a mistake rolls back on its own.</p>
+</header>
+<section class="panel">
+  <form method="post" action="/config" class="stack">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <label class="sr" for="cfg">Configuration file</label>
+    <textarea id="cfg" name="text" rows="34" class="mono code" spellcheck="false">{{$v.Text}}</textarea>
+    <div class="buttons">
+      <button class="btn" name="action" value="apply">Save and load</button>
+      <button class="btn quiet" name="action" value="save">Save only</button>
+      <button class="btn quiet" name="action" value="check">Check for problems</button>
+    </div>
+  </form>
+</section>
+{{end}}

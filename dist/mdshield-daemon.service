@@ -9,10 +9,13 @@ Type=simple
 ExecStart=/usr/sbin/mdshield daemon
 ExecReload=/bin/kill -HUP $MAINPID
 Restart=on-failure
+# Local API socket for the web interface: /run/mdshield/api.sock
+RuntimeDirectory=mdshield
+RuntimeDirectoryMode=0750
 RestartSec=5
-# Hardening: the daemon needs root to read logs and CAP_NET_ADMIN for nft,
-# but nothing else.
-CapabilityBoundingSet=CAP_NET_ADMIN CAP_DAC_READ_SEARCH CAP_DAC_OVERRIDE CAP_SETUID CAP_SETGID
+# Hardening: the daemon needs root to read logs, CAP_NET_ADMIN for nft and
+# CAP_CHOWN to give the API socket to the mdshield-web group; nothing else.
+CapabilityBoundingSet=CAP_NET_ADMIN CAP_DAC_READ_SEARCH CAP_DAC_OVERRIDE CAP_SETUID CAP_SETGID CAP_CHOWN CAP_FOWNER
 NoNewPrivileges=no
 ProtectSystem=strict
 ReadWritePaths=/var/lib/mdshield /etc/mdshield -/var/spool

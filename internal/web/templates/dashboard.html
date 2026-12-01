@@ -1,0 +1,85 @@
+{{define "content"}}
+{{with .Status}}
+<section class="band" aria-live="polite">
+  {{if .PendingDeadline}}
+    <div>
+      <h1>Testing new rules</h1>
+      <p>They roll back automatically in <strong class="count" data-deadline="{{unix .PendingDeadline}}">{{until .PendingDeadline}}</strong>. Check that you can still reach the server, then keep them.</p>
+    </div>
+    <form method="post" action="/firewall/confirm"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="btn on-band">Keep new rules</button></form>
+  {{else if .Active}}
+    <div>
+      <h1>Protected</h1>
+      <p>Blocking {{.Deny}} {{if eq .Deny 1}}address{{else}}addresses{{end}} permanently and {{len .TempDeny}} temporarily. {{.BansLast24h}} {{if eq .BansLast24h 1}}ban{{else}}bans{{end}} in the last 24 hours.</p>
+    </div>
+    <form method="post" action="/firewall/restart"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="btn on-band">Reload firewall</button></form>
+  {{else}}
+    <div>
+      <h1>Firewall off</h1>
+      <p>No MDShield rules are loaded. The server accepts traffic on every port.</p>
+    </div>
+    <form method="post" action="/firewall/start"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="btn on-band">Start firewall</button></form>
+  {{end}}
+</section>
+
+<div class="grid">
+  <section class="panel">
+    <h2>Block an address</h2>
+    <form method="post" action="/lists/temp/add" class="inline">
+      <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="kind" value="deny"><input type="hidden" name="back" value="/">
+      <label class="grow">IP address or range<input name="ip" placeholder="203.0.113.7 or 198.51.100.0/24" required class="mono"></label>
+      <label>For<select name="duration">
+        <option value="1h">1 hour</option><option value="24h" selected>1 day</option><option value="7d">1 week</option><option value="30d">30 days</option><option value="perm">Permanently</option>
+      </select></label>
+      <label class="grow">Note<input name="comment" placeholder="Optional"></label>
+      <button class="btn danger">Block</button>
+    </form>
+  </section>
+
+  <section class="panel">
+    <h2>Temporary bans</h2>
+    {{if .TempDeny}}
+    <table>
+      <thead><tr><th>Address</th><th class="hide-sm">Why</th><th>Ends in</th><th><span class="sr">Actions</span></th></tr></thead>
+      <tbody>
+      {{range .TempDeny}}
+        <tr><td class="mono">{{.IP}}</td><td class="hide-sm">{{.Rule}}{{if .Reason}}: {{.Reason}}{{end}}</td><td>{{until .Until}}</td>
+        <td class="act"><form method="post" action="/lists/temp/remove"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="ip" value="{{.IP}}"><input type="hidden" name="back" value="/"><button class="link">Unblock</button></form></td></tr>
+      {{end}}
+      </tbody>
+    </table>
+    {{else}}<p class="empty">Nobody is banned right now. Bans from the detection rules show up here.</p>{{end}}
+  </section>
+
+  <section class="panel">
+    <h2>Recent activity</h2>
+    {{if $.Data}}
+    <ol class="events">
+      {{range $.Data}}<li class="lvl-{{.Level}}"><time>{{clock .Time}}</time> <span>{{.Msg}}</span>{{with .Attrs.ip}} <code>{{.}}</code>{{end}}{{with .Attrs.rule}} <em>{{.}}</em>{{end}}{{with .Attrs.user}} <em>by {{.}}</em>{{end}}</li>{{end}}
+    </ol>
+    <a href="/activity">All activity</a>
+    {{else}}<p class="empty">No activity recorded since the daemon started.</p>{{end}}
+  </section>
+
+  <section class="panel">
+    <h2>This server</h2>
+    <dl class="facts">
+      <dt>Panel</dt><dd>{{panelName .Panel}}</dd>
+      <dt>Docker</dt><dd>{{if .Docker}}Containers protected ({{.DockerReason}}){{else}}{{.DockerReason}}{{end}}</dd>
+      <dt>SELinux</dt><dd>{{.SELinux}}</dd>
+      <dt>Allowed</dt><dd>{{.Allow}} {{if eq .Allow 1}}address{{else}}addresses{{end}}, {{.Ignore}} ignored</dd>
+      <dt>Daemon</dt><dd>running for {{since .DaemonSince}}</dd>
+      <dt>Testing mode</dt><dd>{{if .Testing}}on: every reload must be confirmed{{else}}off{{end}}</dd>
+    </dl>
+    {{if .Active}}
+    <form method="post" action="/firewall/stop" class="stop">
+      <input type="hidden" name="csrf" value="{{$.CSRF}}">
+      <button class="link danger" data-confirm="Stop the firewall? The server will accept traffic on every port until you start it again.">Stop firewall</button>
+    </form>
+    {{end}}
+  </section>
+</div>
+{{else}}
+<section class="band"><div><h1>Daemon unreachable</h1><p>Start it on the server with <code>systemctl start mdshield-daemon</code>.</p></div></section>
+{{end}}
+{{end}}

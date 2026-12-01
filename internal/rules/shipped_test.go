@@ -42,6 +42,8 @@ var shippedCases = []struct{ rule, line, want string }{
 	{"http-auth", "[Tue Dec 01 2026] [auth_basic:error] [pid 1] [client 203.0.113.24:4000] AH01617: user bob: authentication failure for \"/admin\": Password Mismatch", "203.0.113.24"},
 	{"http-auth", `2026/12/01 10:00:00 [error] 1#1: *5 user "bob": password mismatch, client: 203.0.113.25, server: example.com, request: "GET /admin HTTP/1.1"`, "203.0.113.25"},
 	{"http-auth", `2026/12/01 10:00:00 [error] 1#1: *5 no user/password was provided for basic authentication, client: 203.0.113.26, server: x, request: "GET /?client: 9.9.9.9, server: HTTP/1.1"`, "203.0.113.26"},
+	{"mdshield-web", `time=2026-12-02T00:04:29.438+02:00 level=WARN msg="web login failed" ip=203.0.113.28 user=admin`, "203.0.113.28"},
+	{"mdshield-web", `time=2026-12-02T00:04:29.438+02:00 level=WARN msg="web login failed" ip=203.0.113.29 user="x ip=9.9.9.9 user="`, "203.0.113.29"},
 	{"portscan", "kernel: mdshield-in-drop: IN=eth0 OUT= MAC=00:11 SRC=203.0.113.27 DST=192.0.2.1 LEN=44 PROTO=TCP SPT=4000 DPT=23", "203.0.113.27"},
 }
 

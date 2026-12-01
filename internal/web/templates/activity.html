@@ -1,0 +1,17 @@
+{{define "content"}}
+<header class="head">
+  <h1>Activity</h1>
+  <p>Bans, logins and changes since the daemon started, newest first. The full history is in the journal: <code>journalctl -u mdshield-daemon</code>.</p>
+</header>
+<section class="panel">
+  {{if .Data}}
+  <table>
+    <thead><tr><th>When</th><th>Event</th><th>Details</th></tr></thead>
+    <tbody>{{range .Data}}
+      <tr class="lvl-{{.Level}}"><td class="nowrap">{{clock .Time}}</td><td>{{.Msg}}</td>
+      <td class="small">{{range $k, $val := .Attrs}}<span class="kv"><span class="muted">{{$k}}</span> <span class="mono">{{$val}}</span></span> {{end}}</td></tr>
+    {{end}}</tbody>
+  </table>
+  {{else}}<p class="empty">Nothing recorded yet.</p>{{end}}
+</section>
+{{end}}

@@ -56,6 +56,10 @@ Detection:
   detect                         show detected panel and active rules
   test-rule <rule-file|name> <log-file>   try rules against a log file
 
+Web interface:
+  web                            run the web interface (mdshield-web.service)
+  web-user add|reset|del|list    manage web interface users
+
   version
 `
 
@@ -89,6 +93,12 @@ func run(cfgPath, cmd string, args []string) error {
 	case "help", "-h", "--help":
 		fmt.Print(usage)
 		return nil
+	}
+	switch cmd {
+	case "web":
+		return cmdWeb(cfgPath)
+	case "web-user":
+		return cmdWebUser(cfgPath, args)
 	}
 	eng, err := engine.Load(cfgPath)
 	if err != nil {
@@ -151,8 +161,9 @@ func run(cfgPath, cmd string, args []string) error {
 	case "bans":
 		return cmdBans(eng)
 	case "daemon":
-		slog.SetDefault(slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: daemon.LogLevel(eng.Cfg)})))
-		return daemon.New(eng).Run(context.Background())
+		events := daemon.NewEventLog(300, slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: daemon.LogLevel(eng.Cfg)}))
+		slog.SetDefault(slog.New(events))
+		return daemon.New(eng, events, version).Run(context.Background())
 	case "detect":
 		return cmdDetect(eng)
 	case "test-rule":
@@ -374,13 +385,13 @@ func cmdTemp(eng *engine.Engine, cmd string, args []string) error {
 		if err := eng.TempDeny(p, d, "manual", reason); err != nil {
 			return err
 		}
-		fmt.Printf("Blocked %s for %s.\n", lists.FormatPrefix(p), d)
+		fmt.Printf("Blocked %s for %s.\n", lists.FormatPrefix(p), config.FormatDuration(d))
 		return nil
 	}
 	if err := eng.TempAllow(p, d, reason); err != nil {
 		return err
 	}
-	fmt.Printf("Allowed %s for %s.\n", lists.FormatPrefix(p), d)
+	fmt.Printf("Allowed %s for %s.\n", lists.FormatPrefix(p), config.FormatDuration(d))
 	return nil
 }
 
@@ -439,7 +450,7 @@ func cmdDetect(eng *engine.Engine) error {
 	if err != nil {
 		return err
 	}
-	srcs, skipped := daemon.Plan(rs, pn)
+	srcs, skipped := rules.Plan(rs, pn)
 	w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
 	fmt.Fprintln(w, "RULE\tSTATUS\tSOURCE")
 	active := map[string][]string{}

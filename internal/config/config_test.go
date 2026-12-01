@@ -79,3 +79,12 @@ func TestShippedConfig(t *testing.T) {
 		t.Fatalf("unexpected shipped defaults: %+v", c)
 	}
 }
+
+func TestFormatDuration(t *testing.T) {
+	for d, want := range map[time.Duration]string{10 * time.Minute: "10m", time.Hour: "1h", 90 * time.Minute: "1h30m",
+		7 * 24 * time.Hour: "7d", 36 * time.Hour: "1d12h", Permanent: "permanent", 30 * time.Second: "30s"} {
+		if got := FormatDuration(d); got != want {
+			t.Errorf("%v: got %s want %s", d, got, want)
+		}
+	}
+}

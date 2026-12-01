@@ -1,0 +1,43 @@
+[Unit]
+Description=MDShield web interface
+Documentation=https://github.com/mendark123/mdshield
+After=mdshield-daemon.service network-online.target
+Wants=mdshield-daemon.service
+
+[Service]
+Type=simple
+ExecStart=/usr/sbin/mdshield web
+Restart=on-failure
+RestartSec=5
+# Unprivileged: it can only talk to the daemon through /run/mdshield/api.sock
+User=mdshield-web
+Group=mdshield-web
+StateDirectory=mdshield-web
+StateDirectoryMode=0700
+# Hardening
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,23 @@
+{{define "content"}}
+{{$v := .Data}}
+<header class="head">
+  <h1>Look up an address</h1>
+  <p>Shows every list, ban and live firewall set that contains it.</p>
+</header>
+<section class="panel">
+  <form method="get" action="/search" class="inline">
+    <label class="grow">IP address<input name="ip" value="{{$v.Query}}" required class="mono" autofocus></label>
+    <button class="btn">Look up</button>
+  </form>
+</section>
+{{if $v.Searched}}
+<section class="panel">
+  {{if $v.Findings}}
+  <table>
+    <thead><tr><th>Found in</th><th>Details</th></tr></thead>
+    <tbody>{{range $v.Findings}}<tr><td>{{.Where}}</td><td class="mono wrap">{{.Detail}}</td></tr>{{end}}</tbody>
+  </table>
+  {{else}}<p class="empty">{{$v.Query}} is not on any list and not banned.</p>{{end}}
+</section>
+{{end}}
+{{end}}

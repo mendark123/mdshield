@@ -118,8 +118,23 @@ allow_list  = "/etc/mdshield/allow.list"
 deny_list   = "/etc/mdshield/deny.list"
 ignore_list = "/etc/mdshield/ignore.list"
 state_dir   = "/var/lib/mdshield"
+web_users   = "/etc/mdshield/web-users.toml"
+socket      = "/run/mdshield/api.sock"
 
 [web]
-# Web interface (coming in the next release).
+# Web interface, served by mdshield-web.service as an unprivileged user.
+# It talks to the daemon only through the local socket above.
+#   1. mdshield web-user add admin       (password + 2FA code)
+#   2. set enabled = true, choose listen, add the port to tcp_in
+#   3. systemctl enable --now mdshield-web
 enabled = false
-listen  = "127.0.0.1:8443"
+# Use "0.0.0.0:8443" to listen on all addresses (and open 8443 in tcp_in),
+# or keep 127.0.0.1 and use an SSH tunnel: ssh -L 8443:127.0.0.1:8443 server
+listen = "127.0.0.1:8443"
+# Only these addresses/CIDRs may open the web interface (empty = any).
+allow_from = []
+# TLS certificate; empty = self-signed certificate generated on first start.
+cert_file = ""
+key_file  = ""
+# Log out after this much inactivity.
+session_timeout = "30m"

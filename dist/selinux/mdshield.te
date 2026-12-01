@@ -27,6 +27,9 @@ files_config_file(mdshield_conf_t)
 type mdshield_var_lib_t;
 files_type(mdshield_var_lib_t)
 
+type mdshield_var_run_t;
+files_pid_file(mdshield_var_run_t)
+
 type mdshield_unit_file_t;
 systemd_unit_file(mdshield_unit_file_t)
 
@@ -50,6 +53,12 @@ manage_files_pattern(mdshield_t, mdshield_conf_t, mdshield_conf_t)
 manage_dirs_pattern(mdshield_t, mdshield_var_lib_t, mdshield_var_lib_t)
 manage_files_pattern(mdshield_t, mdshield_var_lib_t, mdshield_var_lib_t)
 files_var_lib_filetrans(mdshield_t, mdshield_var_lib_t, dir)
+
+# local API socket for the web interface (/run/mdshield/api.sock)
+manage_dirs_pattern(mdshield_t, mdshield_var_run_t, mdshield_var_run_t)
+manage_sock_files_pattern(mdshield_t, mdshield_var_run_t, mdshield_var_run_t)
+files_pid_filetrans(mdshield_t, mdshield_var_run_t, dir)
+allow mdshield_t self:capability { chown fowner };
 
 # run nft in the iptables domain, which owns netfilter access
 iptables_domtrans(mdshield_t)

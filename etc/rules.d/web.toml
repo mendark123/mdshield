@@ -48,6 +48,18 @@ window      = "10m"
 ban         = "1h"
 
 [[rule]]
+name        = "mdshield-web"
+description = "MDShield web interface login failures"
+journal     = ["mdshield-web.service"]
+patterns    = [
+  # "ip" is written before the attacker-supplied user name
+  'level=WARN msg="web login failed" ip=%IP% user=',
+]
+threshold   = 5
+window      = "15m"
+ban         = "1h"
+
+[[rule]]
 name        = "portscan"
 description = "Port scans (needs general.log_dropped = true)"
 enabled     = false

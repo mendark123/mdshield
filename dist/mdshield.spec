@@ -13,6 +13,7 @@ BuildRequires:  golang >= 1.22
 BuildRequires:  systemd-rpm-macros
 Requires:       nftables
 Requires:       systemd
+Requires(pre):  shadow-utils
 Recommends:     %{_sbindir}/sendmail
 %if %{with selinux}
 BuildRequires:  selinux-policy-devel
@@ -67,12 +68,21 @@ install -m 0600 etc/mdshield.toml etc/allow.list etc/deny.list etc/ignore.list %
 install -m 0644 etc/rules.d/*.toml %{buildroot}%{_sysconfdir}/mdshield/rules.d/
 install -D -m 0644 dist/mdshield.service %{buildroot}%{_unitdir}/mdshield.service
 install -D -m 0644 dist/mdshield-daemon.service %{buildroot}%{_unitdir}/mdshield-daemon.service
+install -D -m 0644 dist/mdshield-web.service %{buildroot}%{_unitdir}/mdshield-web.service
+install -D -m 0644 dist/mdshield.sysusers %{buildroot}%{_sysusersdir}/mdshield.conf
 %if %{with selinux}
 install -D -m 0644 dist/selinux/mdshield.pp %{buildroot}%{_datadir}/selinux/packages/mdshield.pp
 %endif
 
+%pre
+getent group mdshield-web >/dev/null || groupadd -r mdshield-web
+getent passwd mdshield-web >/dev/null || \
+  useradd -r -g mdshield-web -d %{_sharedstatedir}/mdshield-web -s /sbin/nologin \
+  -c "MDShield web interface" mdshield-web
+exit 0
+
 %post
-%systemd_post mdshield.service mdshield-daemon.service
+%systemd_post mdshield.service mdshield-daemon.service mdshield-web.service
 # Label files correctly when SELinux is enabled (no-op otherwise).
 if [ -x /usr/sbin/restorecon ]; then
   /usr/sbin/restorecon -R %{_sbindir}/mdshield %{_sysconfdir}/mdshield %{_sharedstatedir}/mdshield >/dev/null 2>&1 || :
@@ -82,13 +92,15 @@ if [ $1 -eq 1 ]; then
   echo "  systemctl disable --now firewalld   # if present"
   echo "  mdshield check && mdshield start && mdshield confirm"
   echo "  systemctl enable --now mdshield mdshield-daemon"
+  echo "Web interface: mdshield web-user add admin, set [web] enabled = true,"
+  echo "  then systemctl enable --now mdshield-web"
 fi
 
 %preun
-%systemd_preun mdshield.service mdshield-daemon.service
+%systemd_preun mdshield.service mdshield-daemon.service mdshield-web.service
 
 %postun
-%systemd_postun_with_restart mdshield-daemon.service
+%systemd_postun_with_restart mdshield-daemon.service mdshield-web.service
 
 %if %{with selinux}
 %post selinux
@@ -111,9 +123,11 @@ fi
 %{_sbindir}/mdshield
 %{_unitdir}/mdshield.service
 %{_unitdir}/mdshield-daemon.service
-%dir %attr(0750,root,root) %{_sysconfdir}/mdshield
+%{_unitdir}/mdshield-web.service
+%{_sysusersdir}/mdshield.conf
+%dir %attr(0750,root,mdshield-web) %{_sysconfdir}/mdshield
 %dir %attr(0750,root,root) %{_sysconfdir}/mdshield/rules.d
-%config(noreplace) %attr(0600,root,root) %{_sysconfdir}/mdshield/mdshield.toml
+%config(noreplace) %attr(0640,root,mdshield-web) %{_sysconfdir}/mdshield/mdshield.toml
 %config(noreplace) %attr(0600,root,root) %{_sysconfdir}/mdshield/allow.list
 %config(noreplace) %attr(0600,root,root) %{_sysconfdir}/mdshield/deny.list
 %config(noreplace) %attr(0600,root,root) %{_sysconfdir}/mdshield/ignore.list
@@ -123,4 +137,5 @@ fi
 %changelog
 * Tue Dec 01 2026 mdshield maintainers - 0.1.0-1
 - Initial release: nftables engine, CLI, detection daemon, regex rules,
+  web interface (HTTPS, 2FA, privilege-separated),
   Docker/Podman forwarding rules, optional SELinux module

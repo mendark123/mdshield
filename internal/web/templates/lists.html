@@ -1,0 +1,46 @@
+{{define "content"}}
+{{$v := .Data}}
+<header class="head">
+  <h1>{{$v.Label}} addresses</h1>
+  <p>{{$v.Help}}</p>
+</header>
+
+<section class="panel">
+  <form method="post" action="/lists/{{$v.Name}}/add" class="inline">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <label class="grow">IP address or range<input name="ip" required class="mono" placeholder="203.0.113.7 or 2001:db8::/32"></label>
+    {{if eq $v.Name "temp"}}
+      <label>Action<select name="kind"><option value="deny">Block</option><option value="allow">Allow</option></select></label>
+      <label>For<select name="duration"><option value="1h">1 hour</option><option value="24h" selected>1 day</option><option value="7d">1 week</option><option value="30d">30 days</option></select></label>
+    {{end}}
+    <label class="grow">Note<input name="comment" placeholder="Optional, e.g. office or spam source"></label>
+    <button class="btn {{if or (eq $v.Name "deny") (eq $v.Name "temp")}}danger{{end}}">{{if eq $v.Name "deny"}}Block{{else if eq $v.Name "allow"}}Allow{{else if eq $v.Name "ignore"}}Ignore{{else}}Add{{end}}</button>
+  </form>
+</section>
+
+<section class="panel">
+{{if eq $v.Name "temp"}}
+  {{if $v.Temp}}
+  <table>
+    <thead><tr><th>Address</th><th>Type</th><th>Why</th><th>Ends in</th><th><span class="sr">Actions</span></th></tr></thead>
+    <tbody>{{range $v.Temp}}
+      <tr><td class="mono">{{.IP}}</td><td><span class="tag {{if eq .Kind "Blocked"}}bad{{else}}good{{end}}">{{.Kind}}</span></td>
+      <td>{{.Rule}}{{if .Reason}}{{if .Rule}}: {{end}}{{.Reason}}{{end}}</td><td>{{until .Until}}</td>
+      <td class="act"><form method="post" action="/lists/temp/remove"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="ip" value="{{.IP}}"><button class="link">Remove</button></form></td></tr>
+    {{end}}</tbody>
+  </table>
+  {{else}}<p class="empty">No temporary entries. Add one above, or let the detection rules do it.</p>{{end}}
+{{else}}
+  {{if $v.Entries}}
+  <table>
+    <thead><tr><th>Address</th><th>Note</th><th><span class="sr">Actions</span></th></tr></thead>
+    <tbody>{{range $v.Entries}}
+      <tr><td class="mono">{{.IP}}</td><td>{{.Comment}}</td>
+      <td class="act"><form method="post" action="/lists/{{$v.Name}}/remove"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="ip" value="{{.IP}}"><button class="link" data-confirm="Remove {{.IP}} from this list?">Remove</button></form></td></tr>
+    {{end}}</tbody>
+  </table>
+  <p class="count-note">{{len $v.Entries}} {{if eq (len $v.Entries) 1}}entry{{else}}entries{{end}}</p>
+  {{else}}<p class="empty">This list is empty. Add an address above.</p>{{end}}
+{{end}}
+</section>
+{{end}}

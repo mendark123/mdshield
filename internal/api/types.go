@@ -1,0 +1,116 @@
+// Package api is the local JSON API served by the daemon on a Unix socket.
+// The web interface (an unprivileged process) uses it for everything, so
+// all privileged work stays in one place and goes through the engine.
+package api
+
+import (
+	"time"
+
+	"github.com/mendark123/mdshield/internal/engine"
+)
+
+// UserHeader carries the web user name for the audit log.
+const UserHeader = "X-MDShield-User"
+
+type StatusResponse struct {
+	engine.Status
+	Version      string    `json:"version"`
+	Hostname     string    `json:"hostname"`
+	Panel        string    `json:"panel"`
+	Docker       bool      `json:"docker"`
+	DockerReason string    `json:"docker_reason"`
+	SELinux      string    `json:"selinux"`
+	ConfigPath   string    `json:"config_path"`
+	DaemonSince  time.Time `json:"daemon_since"`
+}
+
+type ListEntry struct {
+	IP      string `json:"ip"`
+	Comment string `json:"comment"`
+	Line    int    `json:"line"`
+}
+
+type AddRequest struct {
+	IP       string `json:"ip"`
+	Comment  string `json:"comment"`
+	Duration string `json:"duration,omitempty"` // temp entries
+	Kind     string `json:"kind,omitempty"`     // temp: "deny" or "allow"
+	Force    bool   `json:"force,omitempty"`
+}
+
+type RemoveRequest struct {
+	IP string `json:"ip"`
+}
+
+type CountResponse struct {
+	Count int  `json:"count"`
+	Added bool `json:"added"`
+}
+
+type Finding struct {
+	Where  string `json:"where"`
+	Detail string `json:"detail"`
+}
+
+type TextRequest struct {
+	Text  string `json:"text"`
+	Apply bool   `json:"apply,omitempty"`
+}
+
+type TextResponse struct {
+	Text string `json:"text"`
+}
+
+type StartResponse struct {
+	Testing  bool       `json:"testing"`
+	Deadline *time.Time `json:"deadline,omitempty"`
+}
+
+type RuleInfo struct {
+	Name        string   `json:"name"`
+	Description string   `json:"description"`
+	File        string   `json:"file"`
+	Active      bool     `json:"active"`
+	Sources     []string `json:"sources"`
+	Reason      string   `json:"reason,omitempty"`
+	Threshold   int      `json:"threshold"`
+	Window      string   `json:"window"`
+	Ban         string   `json:"ban"`
+	Patterns    []string `json:"patterns"`
+	Panels      []string `json:"panels"`
+}
+
+type RuleFile struct {
+	Name string `json:"name"`
+	Text string `json:"text"`
+}
+
+type RuleTestRequest struct {
+	Rule    string `json:"rule,omitempty"`    // existing rule name, or
+	Pattern string `json:"pattern,omitempty"` // an ad-hoc pattern
+	Text    string `json:"text"`
+}
+
+type RuleTestMatch struct {
+	IP    string `json:"ip"`
+	Count int    `json:"count"`
+}
+
+type RuleTestResponse struct {
+	Lines     int             `json:"lines"`
+	Matched   int             `json:"matched"`
+	Threshold int             `json:"threshold"`
+	Addresses []RuleTestMatch `json:"addresses"`
+	Samples   []string        `json:"samples"`
+}
+
+type Event struct {
+	Time  time.Time         `json:"time"`
+	Level string            `json:"level"`
+	Msg   string            `json:"msg"`
+	Attrs map[string]string `json:"attrs,omitempty"`
+}
+
+type ErrorResponse struct {
+	Error string `json:"error"`
+}

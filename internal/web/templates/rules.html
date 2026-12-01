@@ -1,0 +1,50 @@
+{{define "content"}}
+{{$v := .Data}}
+<header class="head">
+  <h1>Detection rules</h1>
+  <p>Each rule watches a log, and bans an address that matches its patterns too often within the time window.</p>
+</header>
+
+<section class="panel">
+  <table class="rules">
+    <thead><tr><th>Rule</th><th>Watching</th><th>Trigger</th><th>Ban</th><th>File</th></tr></thead>
+    <tbody>{{range $v.Rules}}
+      <tr class="{{if not .Active}}idle{{end}}">
+        <td><strong>{{.Name}}</strong><br><span class="muted">{{.Description}}</span></td>
+        <td>{{if .Active}}<span class="tag good">active</span> <span class="mono small">{{join .Sources ", "}}</span>{{else}}<span class="tag">inactive</span> <span class="muted">{{.Reason}}</span>{{end}}</td>
+        <td>{{.Threshold}} in {{.Window}}</td>
+        <td>{{.Ban}}</td>
+        <td><a href="/rules/edit?name={{.File}}" class="mono small">{{.File}}</a></td>
+      </tr>{{end}}
+    </tbody>
+  </table>
+  <p class="files">Rule files: {{range $i, $f := $v.Files}}{{if $i}}, {{end}}<a href="/rules/edit?name={{$f}}" class="mono">{{$f}}</a>{{end}}. <a href="/rules/edit">Create a rule file</a></p>
+</section>
+
+<section class="panel" id="tester">
+  <h2>Test against a log</h2>
+  <p class="muted">Paste log lines and check what a rule, or a pattern you are writing, would catch. Use <code>%IP%</code> where the address appears.</p>
+  <form method="post" action="/rules/test#tester" class="stack">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <div class="inline">
+      <label>Existing rule<select name="rule">{{range $v.Rules}}<option value="{{.Name}}" {{if eq .Name $v.Test.Rule}}selected{{end}}>{{.Name}}</option>{{end}}</select></label>
+      <label class="grow">or your own pattern<input name="pattern" class="mono" value="{{$v.Test.Pattern}}" placeholder="login failed for .* from %IP%$"></label>
+    </div>
+    <label>Log lines<textarea name="text" rows="8" class="mono" required placeholder="Dec  1 22:00:01 web1 sshd[1234]: Failed password for root from 203.0.113.9 port 51234 ssh2">{{$v.Test.Text}}</textarea></label>
+    <button class="btn">Test</button>
+  </form>
+  {{with $v.TestErr}}<div class="flash bad"><pre>{{.}}</pre></div>{{end}}
+  {{with $v.Result}}
+  <div class="result">
+    <p><strong>{{.Matched}}</strong> of {{.Lines}} lines matched{{if .Addresses}}, from {{len .Addresses}} {{if eq (len .Addresses) 1}}address{{else}}addresses{{end}}{{end}}.</p>
+    {{if .Addresses}}
+    <table><thead><tr><th>Address</th><th>Matches</th><th></th></tr></thead><tbody>
+    {{$t := .Threshold}}{{range .Addresses}}<tr><td class="mono">{{.IP}}</td><td>{{.Count}}</td><td>{{if ge .Count $t}}<span class="tag bad">would be banned</span>{{end}}</td></tr>{{end}}
+    </tbody></table>
+    {{end}}
+    {{if .Samples}}<p class="muted">Matching lines:</p><pre class="samples">{{range .Samples}}{{.}}
+{{end}}</pre>{{end}}
+  </div>
+  {{end}}
+</section>
+{{end}}

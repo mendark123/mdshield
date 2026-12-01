@@ -4,6 +4,8 @@ package config
 import (
 	"errors"
 	"fmt"
+	"net"
+	"net/netip"
 	"regexp"
 	"strconv"
 	"strings"
@@ -31,11 +33,32 @@ func (d *Duration) UnmarshalText(b []byte) error {
 	return nil
 }
 
-func (d Duration) String() string {
-	if d.Duration == Permanent {
+func (d Duration) String() string { return FormatDuration(d.Duration) }
+
+// FormatDuration prints durations the way they are written in the config:
+// "30s", "10m", "1h30m", "7d", "permanent".
+func FormatDuration(d time.Duration) string {
+	if d == Permanent {
 		return "permanent"
 	}
-	return d.Duration.String()
+	if d <= 0 {
+		return "0"
+	}
+	var b strings.Builder
+	if days := d / (24 * time.Hour); days > 0 {
+		fmt.Fprintf(&b, "%dd", days)
+		d -= days * 24 * time.Hour
+	}
+	for _, u := range []struct {
+		unit time.Duration
+		s    string
+	}{{time.Hour, "h"}, {time.Minute, "m"}, {time.Second, "s"}} {
+		if n := d / u.unit; n > 0 {
+			fmt.Fprintf(&b, "%d%s", n, u.s)
+			d -= n * u.unit
+		}
+	}
+	return b.String()
 }
 
 // ParseDuration parses "30s", "10m", "1h", "7d", "1d12h", "perm".
@@ -156,12 +179,18 @@ type Paths struct {
 	DenyList   string `toml:"deny_list"`
 	IgnoreList string `toml:"ignore_list"`
 	StateDir   string `toml:"state_dir"`
+	WebUsers   string `toml:"web_users"`
+	Socket     string `toml:"socket"`
 }
 
-// Web is reserved for the upcoming web interface.
+// Web configures the web interface (mdshield-web.service).
 type Web struct {
-	Enabled bool   `toml:"enabled"`
-	Listen  string `toml:"listen"`
+	Enabled        bool     `toml:"enabled"`
+	Listen         string   `toml:"listen"`
+	AllowFrom      []string `toml:"allow_from"`
+	CertFile       string   `toml:"cert_file"`
+	KeyFile        string   `toml:"key_file"`
+	SessionTimeout Duration `toml:"session_timeout"`
 }
 
 // Default returns a safe configuration: SSH and common services open,
@@ -212,9 +241,27 @@ func Default() *Config {
 			DenyList:   "/etc/mdshield/deny.list",
 			IgnoreList: "/etc/mdshield/ignore.list",
 			StateDir:   "/var/lib/mdshield",
+			WebUsers:   "/etc/mdshield/web-users.toml",
+			Socket:     "/run/mdshield/api.sock",
 		},
-		Web: Web{Listen: "127.0.0.1:8443"},
+		Web: Web{
+			Listen:         "127.0.0.1:8443",
+			AllowFrom:      []string{},
+			SessionTimeout: Duration{30 * time.Minute},
+		},
 	}
+}
+
+// Parse decodes configuration text over the defaults and validates it.
+func Parse(data []byte) (*Config, error) {
+	c := Default()
+	if err := toml.Unmarshal(data, c); err != nil {
+		return nil, err
+	}
+	if err := c.Validate(); err != nil {
+		return nil, err
+	}
+	return c, nil
 }
 
 // Load reads path over the defaults and validates the result.
@@ -367,10 +414,27 @@ func (c *Config) Validate() error {
 		add("ban.perm_after must be >= 0 (0 disables)")
 	}
 	for name, p := range map[string]string{"rules_dir": c.Paths.RulesDir, "allow_list": c.Paths.AllowList,
-		"deny_list": c.Paths.DenyList, "ignore_list": c.Paths.IgnoreList, "state_dir": c.Paths.StateDir} {
+		"deny_list": c.Paths.DenyList, "ignore_list": c.Paths.IgnoreList, "state_dir": c.Paths.StateDir,
+		"web_users": c.Paths.WebUsers, "socket": c.Paths.Socket} {
 		if !strings.HasPrefix(p, "/") {
 			add("paths.%s must be an absolute path", name)
 		}
+	}
+	if _, _, err := net.SplitHostPort(c.Web.Listen); err != nil {
+		add("web.listen %q must be host:port, e.g. 0.0.0.0:8443", c.Web.Listen)
+	}
+	for _, a := range c.Web.AllowFrom {
+		if _, err := netip.ParsePrefix(a); err != nil {
+			if _, err := netip.ParseAddr(a); err != nil {
+				add("web.allow_from: invalid address %q", a)
+			}
+		}
+	}
+	if (c.Web.CertFile == "") != (c.Web.KeyFile == "") {
+		add("web.cert_file and web.key_file must be set together")
+	}
+	if c.Web.SessionTimeout.Duration < time.Minute || c.Web.SessionTimeout.Duration > 24*time.Hour {
+		add("web.session_timeout must be between 1m and 24h")
 	}
 	return errors.Join(errs...)
 }

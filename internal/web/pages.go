@@ -1,0 +1,425 @@
+package web
+
+import (
+	"bytes"
+	"fmt"
+	"html/template"
+	"log/slog"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/mendark123/mdshield/internal/api"
+)
+
+// page is the data every template receives.
+type page struct {
+	Title   string
+	Nav     string
+	User    string
+	CSRF    string
+	Flash   string
+	FlashOK bool
+	Error   string
+	Status  *api.StatusResponse
+	Data    any
+}
+
+var funcs = template.FuncMap{
+	"until": func(t time.Time) string { return human(time.Until(t)) },
+	"ago":   func(t time.Time) string { return human(time.Since(t)) + " ago" },
+	"since": func(t time.Time) string { return human(time.Since(t)) },
+	"clock": func(t time.Time) string { return t.Local().Format("Jan 2, 15:04:05") },
+	"unix":  func(t time.Time) int64 { return t.Unix() },
+	"join":  strings.Join,
+	"panelName": func(p string) string {
+		names := map[string]string{"cpanel": "cPanel", "directadmin": "DirectAdmin", "plesk": "Plesk",
+			"cyberpanel": "CyberPanel", "cwp": "CWP", "interworx": "InterWorx", "hestia": "Hestia"}
+		if n, ok := names[p]; ok {
+			return n
+		}
+		return "No control panel"
+	},
+}
+
+// human formats a duration compactly: "45s", "12m", "3h 5m", "2d 4h".
+func human(d time.Duration) string {
+	if d < 0 {
+		d = 0
+	}
+	switch {
+	case d < time.Minute:
+		return fmt.Sprintf("%ds", int(d.Seconds()))
+	case d < time.Hour:
+		return fmt.Sprintf("%dm", int(d.Minutes()))
+	case d < 24*time.Hour:
+		h, m := int(d.Hours()), int(d.Minutes())%60
+		if m == 0 {
+			return fmt.Sprintf("%dh", h)
+		}
+		return fmt.Sprintf("%dh %dm", h, m)
+	}
+	days, h := int(d.Hours())/24, int(d.Hours())%24
+	if h == 0 {
+		return fmt.Sprintf("%dd", days)
+	}
+	return fmt.Sprintf("%dd %dh", days, h)
+}
+
+func (s *Server) loadTemplates() error {
+	s.pages = map[string]*template.Template{}
+	names := []string{"login", "dashboard", "lists", "search", "rules", "rulefile", "config", "activity"}
+	for _, n := range names {
+		base := "templates/layout.html"
+		if n == "login" {
+			base = "templates/bare.html"
+		}
+		t, err := template.New("").Funcs(funcs).ParseFS(assets, base, "templates/"+n+".html")
+		if err != nil {
+			return fmt.Errorf("template %s: %w", n, err)
+		}
+		s.pages[n] = t
+	}
+	return nil
+}
+
+func (s *Server) render(w http.ResponseWriter, name string, p page) {
+	var buf bytes.Buffer
+	if err := s.pages[name].ExecuteTemplate(&buf, "page", p); err != nil {
+		slog.Error("template", "page", name, "err", err)
+		http.Error(w, "Internal error", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Write(buf.Bytes())
+}
+
+// view renders an authenticated page with status, flash and CSRF filled in.
+func (s *Server) view(w http.ResponseWriter, sess *session, name, nav, title string, data any, errMsg string) {
+	p := page{Title: title, Nav: nav, User: sess.user, CSRF: sess.csrf, Data: data, Error: errMsg}
+	p.Flash, p.FlashOK = s.takeFlash(sess)
+	if st, err := s.client.Status(); err == nil {
+		p.Status = &st
+	} else if p.Error == "" {
+		p.Error = err.Error()
+	}
+	s.render(w, name, p)
+}
+
+func (s *Server) api(sess *session) *api.Client { return s.client.WithUser(sess.user) }
+
+func back(w http.ResponseWriter, r *http.Request, fallback string) {
+	to := r.PostFormValue("back")
+	if to == "" || !strings.HasPrefix(to, "/") || strings.HasPrefix(to, "//") {
+		to = fallback
+	}
+	http.Redirect(w, r, to, http.StatusSeeOther)
+}
+
+// ---- dashboard ----
+
+// noise are routine daemon messages kept off the dashboard (still on Activity).
+var noise = map[string]bool{"watching": true, "environment": true, "api listening": true,
+	"mdshield daemon running": true, "reloading configuration, rules and lists": true}
+
+func (s *Server) dashboard(w http.ResponseWriter, r *http.Request, sess *session) {
+	all, _ := s.client.Events()
+	var events []api.Event
+	for _, e := range all {
+		if noise[e.Msg] {
+			continue
+		}
+		events = append(events, e)
+		if len(events) == 10 {
+			break
+		}
+	}
+	s.view(w, sess, "dashboard", "dashboard", "Overview", events, "")
+}
+
+// ---- lists ----
+
+type listView struct {
+	Name    string
+	Label   string
+	Help    string
+	Entries []api.ListEntry
+	Temp    []tempRow
+}
+
+type tempRow struct {
+	IP, Kind, Rule, Reason string
+	Until                  time.Time
+}
+
+var listInfo = map[string][2]string{
+	"deny":   {"Blocked", "Blocked in both directions, permanently. Repeat offenders are added here automatically."},
+	"allow":  {"Allowed", "Never blocked and not filtered at all. Use only for addresses you fully trust."},
+	"ignore": {"Ignored", "Never banned by the detection daemon, but filtered by the firewall like everyone else."},
+	"temp":   {"Temporary", "Blocks and allows that expire on their own."},
+}
+
+func (s *Server) listPage(w http.ResponseWriter, r *http.Request, sess *session) {
+	name := r.PathValue("name")
+	info, ok := listInfo[name]
+	if !ok {
+		http.NotFound(w, r)
+		return
+	}
+	v := listView{Name: name, Label: info[0], Help: info[1]}
+	var errMsg string
+	if name == "temp" {
+		st, err := s.client.Status()
+		if err != nil {
+			errMsg = err.Error()
+		}
+		for _, t := range st.TempDeny {
+			v.Temp = append(v.Temp, tempRow{IP: t.IP, Kind: "Blocked", Rule: t.Rule, Reason: t.Reason, Until: t.Until})
+		}
+		for _, t := range st.TempAllow {
+			v.Temp = append(v.Temp, tempRow{IP: t.IP, Kind: "Allowed", Rule: t.Rule, Reason: t.Reason, Until: t.Until})
+		}
+	} else {
+		es, err := s.client.List(name)
+		if err != nil {
+			errMsg = err.Error()
+		}
+		v.Entries = es
+	}
+	s.view(w, sess, "lists", name, v.Label+" addresses", v, errMsg)
+}
+
+func (s *Server) listAdd(w http.ResponseWriter, r *http.Request, sess *session) {
+	name := r.PathValue("name")
+	req := api.AddRequest{IP: strings.TrimSpace(r.PostFormValue("ip")), Comment: r.PostFormValue("comment"),
+		Duration: r.PostFormValue("duration"), Kind: r.PostFormValue("kind")}
+	if name == "temp" && req.Duration == "perm" && req.Kind != "allow" {
+		name, req.Duration, req.Kind = "deny", "", "" // "Permanently" in the quick-block form
+	}
+	res, err := s.api(sess).Add(name, req)
+	verb := map[string]string{"deny": "Blocked", "allow": "Allowed", "ignore": "Ignoring", "temp": "Blocked"}[name]
+	if name == "temp" {
+		if req.Kind == "allow" {
+			verb = "Allowed"
+		}
+		verb += " for " + req.Duration
+	}
+	switch {
+	case err != nil:
+		s.setFlash(sess, false, "%s", err.Error())
+	case !res.Added && name != "temp":
+		s.setFlash(sess, true, "%s is already on this list.", req.IP)
+	default:
+		s.setFlash(sess, true, "%s %s.", verb, req.IP)
+	}
+	back(w, r, "/lists/"+name)
+}
+
+func (s *Server) listRemove(w http.ResponseWriter, r *http.Request, sess *session) {
+	name := r.PathValue("name")
+	ip := r.PostFormValue("ip")
+	res, err := s.api(sess).Remove(name, ip)
+	switch {
+	case err != nil:
+		s.setFlash(sess, false, "%s", err.Error())
+	case res.Count == 0:
+		s.setFlash(sess, false, "%s was not on this list.", ip)
+	default:
+		s.setFlash(sess, true, "Removed %s.", ip)
+	}
+	back(w, r, "/lists/"+name)
+}
+
+// ---- search ----
+
+type searchView struct {
+	Query    string
+	Searched bool
+	Findings []api.Finding
+}
+
+func (s *Server) searchPage(w http.ResponseWriter, r *http.Request, sess *session) {
+	q := strings.TrimSpace(r.URL.Query().Get("ip"))
+	v := searchView{Query: q}
+	var errMsg string
+	if q != "" {
+		v.Searched = true
+		f, err := s.client.Grep(q)
+		if err != nil {
+			errMsg = err.Error()
+			v.Searched = false
+		}
+		v.Findings = f
+	}
+	s.view(w, sess, "search", "search", "Look up an address", v, errMsg)
+}
+
+// ---- rules ----
+
+type rulesView struct {
+	Rules   []api.RuleInfo
+	Files   []string
+	Test    api.RuleTestRequest
+	Result  *api.RuleTestResponse
+	TestErr string
+}
+
+func (s *Server) rulesPage(w http.ResponseWriter, r *http.Request, sess *session) {
+	s.showRules(w, sess, rulesView{})
+}
+
+func (s *Server) showRules(w http.ResponseWriter, sess *session, v rulesView) {
+	var errMsg string
+	rs, err := s.client.Rules()
+	if err != nil {
+		errMsg = err.Error()
+	}
+	v.Rules = rs
+	v.Files, _ = s.client.RuleFiles()
+	s.view(w, sess, "rules", "rules", "Detection rules", v, errMsg)
+}
+
+func (s *Server) rulesTest(w http.ResponseWriter, r *http.Request, sess *session) {
+	req := api.RuleTestRequest{Text: r.PostFormValue("text")}
+	if p := strings.TrimSpace(r.PostFormValue("pattern")); p != "" {
+		req.Pattern = p
+	} else {
+		req.Rule = r.PostFormValue("rule")
+	}
+	v := rulesView{Test: req}
+	res, err := s.client.TestRule(req)
+	if err != nil {
+		v.TestErr = err.Error()
+	} else {
+		v.Result = &res
+	}
+	s.showRules(w, sess, v)
+}
+
+type ruleFileView struct {
+	Name  string
+	Text  string
+	IsNew bool
+}
+
+const newRuleTemplate = `# Custom detection rules. Every rule needs: name, files and/or journal,
+# patterns (with %IP%), threshold, window and ban. See sshd.toml for details.
+
+[[rule]]
+name        = "myapp"
+description = "MyApp login failures"
+files       = ["/var/log/myapp/auth.log"]
+patterns    = [
+  'login failed for user .* from %IP%$',
+]
+threshold   = 5
+window      = "10m"
+ban         = "1h"
+enabled     = false
+`
+
+func (s *Server) ruleEdit(w http.ResponseWriter, r *http.Request, sess *session) {
+	name := r.URL.Query().Get("name")
+	if name == "" {
+		s.view(w, sess, "rulefile", "rules", "New rule file", ruleFileView{Name: "custom.toml", Text: newRuleTemplate, IsNew: true}, "")
+		return
+	}
+	text, err := s.client.RuleFile(name)
+	if err != nil {
+		s.setFlash(sess, false, "%s", err.Error())
+		http.Redirect(w, r, "/rules", http.StatusSeeOther)
+		return
+	}
+	s.view(w, sess, "rulefile", "rules", name, ruleFileView{Name: name, Text: text}, "")
+}
+
+func (s *Server) ruleSave(w http.ResponseWriter, r *http.Request, sess *session) {
+	name := strings.TrimSpace(r.PostFormValue("name"))
+	text := strings.ReplaceAll(r.PostFormValue("text"), "\r\n", "\n")
+	if err := s.api(sess).SaveRuleFile(name, text); err != nil {
+		s.view(w, sess, "rulefile", "rules", name, ruleFileView{Name: name, Text: text, IsNew: r.PostFormValue("new") == "1"},
+			"Not saved: "+err.Error())
+		return
+	}
+	s.setFlash(sess, true, "Saved %s. The daemon reloaded its rules.", name)
+	http.Redirect(w, r, "/rules", http.StatusSeeOther)
+}
+
+// ---- configuration ----
+
+type configView struct {
+	Text    string
+	Checked bool
+}
+
+func (s *Server) configPage(w http.ResponseWriter, r *http.Request, sess *session) {
+	text, err := s.client.Config()
+	msg := ""
+	if err != nil {
+		msg = err.Error()
+	}
+	s.view(w, sess, "config", "config", "Configuration", configView{Text: text}, msg)
+}
+
+func (s *Server) configSave(w http.ResponseWriter, r *http.Request, sess *session) {
+	text := strings.ReplaceAll(r.PostFormValue("text"), "\r\n", "\n")
+	switch r.PostFormValue("action") {
+	case "check":
+		if err := s.client.CheckConfig(text); err != nil {
+			s.view(w, sess, "config", "config", "Configuration", configView{Text: text}, "Problems found:\n"+err.Error())
+			return
+		}
+		p := configView{Text: text, Checked: true}
+		s.setFlash(sess, true, "No problems found. The configuration is not saved yet.")
+		s.view(w, sess, "config", "config", "Configuration", p, "")
+	default:
+		apply := r.PostFormValue("action") == "apply"
+		res, err := s.api(sess).SaveConfig(text, apply)
+		if err != nil {
+			s.view(w, sess, "config", "config", "Configuration", configView{Text: text}, "Not saved:\n"+err.Error())
+			return
+		}
+		switch {
+		case apply && res.Testing:
+			s.setFlash(sess, true, "Saved and loaded in testing mode. Confirm within the countdown or the previous rules come back.")
+			http.Redirect(w, r, "/", http.StatusSeeOther)
+			return
+		case apply:
+			s.setFlash(sess, true, "Saved and loaded.")
+		default:
+			s.setFlash(sess, true, "Saved. The firewall still runs the previous rules until you reload it.")
+		}
+		http.Redirect(w, r, "/config", http.StatusSeeOther)
+	}
+}
+
+// ---- activity ----
+
+func (s *Server) activityPage(w http.ResponseWriter, r *http.Request, sess *session) {
+	events, err := s.client.Events()
+	msg := ""
+	if err != nil {
+		msg = err.Error()
+	}
+	s.view(w, sess, "activity", "activity", "Activity", events, msg)
+}
+
+// ---- firewall actions ----
+
+func (s *Server) firewallAction(w http.ResponseWriter, r *http.Request, sess *session) {
+	action := r.PathValue("action")
+	res, err := s.api(sess).Firewall(action)
+	switch {
+	case err != nil:
+		s.setFlash(sess, false, "%s", err.Error())
+	case action == "confirm":
+		s.setFlash(sess, true, "Confirmed. The new rules stay in place.")
+	case action == "stop":
+		s.setFlash(sess, false, "Firewall stopped. The server is not filtered until you start it again.")
+	case res.Testing:
+		s.setFlash(sess, true, "Reloaded in testing mode. Confirm within the countdown or the previous rules come back.")
+	default:
+		s.setFlash(sess, true, "Firewall reloaded.")
+	}
+	back(w, r, "/")
+}

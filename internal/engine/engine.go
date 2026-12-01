@@ -527,3 +527,137 @@ func (e *Engine) Grep(a netip.Addr) ([]Finding, error) {
 	}
 	return out, nil
 }
+
+// Ignore adds p to the ignore list (never banned by the daemon, but still
+// filtered by the firewall).
+func (e *Engine) Ignore(p netip.Prefix, comment string) (bool, error) {
+	return lists.Append(e.Cfg.Paths.IgnoreList, p, comment)
+}
+
+// RemoveFrom removes p from a single list: "allow", "deny", "ignore" or
+// "temp" (temporary allows and denies).
+func (e *Engine) RemoveFrom(list string, p netip.Prefix) (int, error) {
+	var n int
+	var err error
+	switch list {
+	case "allow":
+		n, err = lists.Remove(e.Cfg.Paths.AllowList, p)
+	case "deny":
+		n, err = lists.Remove(e.Cfg.Paths.DenyList, p)
+	case "ignore":
+		return lists.Remove(e.Cfg.Paths.IgnoreList, p)
+	case "temp":
+		st, oerr := state.Open(e.Cfg.Paths.StateDir)
+		if oerr != nil {
+			return 0, oerr
+		}
+		n = st.RemoveIP(lists.FormatPrefix(p))
+		err = st.Save()
+	default:
+		return 0, fmt.Errorf("unknown list %q", list)
+	}
+	if err != nil {
+		return 0, err
+	}
+	if n > 0 && live() {
+		return n, e.reapply()
+	}
+	return n, nil
+}
+
+// ConfigText returns the configuration file as written by the admin.
+func (e *Engine) ConfigText() (string, error) {
+	b, err := os.ReadFile(e.CfgPath)
+	return string(b), err
+}
+
+// CheckConfig validates configuration text without saving it.
+func (e *Engine) CheckConfig(text string) error {
+	_, err := config.Parse([]byte(text))
+	return err
+}
+
+// SaveConfig validates text and atomically replaces the configuration file.
+// It does not reload the firewall; call Start for that.
+func (e *Engine) SaveConfig(text string) error {
+	c, err := config.Parse([]byte(text))
+	if err != nil {
+		return err
+	}
+	perm := os.FileMode(0o600)
+	uid, gid := -1, -1
+	if st, err := os.Stat(e.CfgPath); err == nil {
+		perm = st.Mode().Perm()
+		if sys, ok := st.Sys().(*syscall.Stat_t); ok {
+			uid, gid = int(sys.Uid), int(sys.Gid)
+		}
+	}
+	if err := lists.WriteAtomic(e.CfgPath, []byte(text), perm); err != nil {
+		return err
+	}
+	if uid >= 0 {
+		os.Chown(e.CfgPath, uid, gid) // keep root:mdshield-web so the web UI can read it
+	}
+	e.Cfg = c
+	return nil
+}
+
+// Status is a snapshot for the dashboard.
+type Status struct {
+	Active          bool          `json:"active"`
+	Testing         bool          `json:"testing"`
+	PendingDeadline *time.Time    `json:"pending_deadline,omitempty"`
+	Allow           int           `json:"allow"`
+	Deny            int           `json:"deny"`
+	Ignore          int           `json:"ignore"`
+	TempDeny        []state.Temp  `json:"temp_deny"`
+	TempAllow       []state.Temp  `json:"temp_allow"`
+	RecentBans      []state.Event `json:"recent_bans"`
+	BansLast24h     int           `json:"bans_last_24h"`
+}
+
+// GetStatus collects the dashboard snapshot.
+func (e *Engine) GetStatus() (Status, error) {
+	var s Status
+	s.Active = live()
+	s.Testing = e.Cfg.General.Testing
+	if _, d, ok := e.Pending(); ok {
+		s.PendingDeadline = &d
+	}
+	for _, x := range []struct {
+		path string
+		n    *int
+	}{{e.Cfg.Paths.AllowList, &s.Allow}, {e.Cfg.Paths.DenyList, &s.Deny}, {e.Cfg.Paths.IgnoreList, &s.Ignore}} {
+		es, err := lists.Load(x.path)
+		if err != nil {
+			return s, err
+		}
+		*x.n = len(es)
+	}
+	st, err := state.Open(e.Cfg.Paths.StateDir)
+	if err != nil {
+		return s, err
+	}
+	defer st.Close()
+	now := e.Now()
+	for _, t := range st.TempDeny {
+		if t.Until.After(now) {
+			s.TempDeny = append(s.TempDeny, t)
+		}
+	}
+	for _, t := range st.TempAllow {
+		if t.Until.After(now) {
+			s.TempAllow = append(s.TempAllow, t)
+		}
+	}
+	for i := len(st.History) - 1; i >= 0; i-- {
+		ev := st.History[i]
+		if now.Sub(ev.Time) < 24*time.Hour {
+			s.BansLast24h++
+		}
+		if len(s.RecentBans) < 50 {
+			s.RecentBans = append(s.RecentBans, ev)
+		}
+	}
+	return s, nil
+}

@@ -1,0 +1,192 @@
+package web
+
+import (
+	"crypto/tls"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/cookiejar"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/mendark123/mdshield/internal/api"
+	"github.com/mendark123/mdshield/internal/auth"
+	"github.com/mendark123/mdshield/internal/engine"
+)
+
+const secret = "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP"
+
+type host struct{ e *engine.Engine }
+
+func (h host) Engine() *engine.Engine { return h.e }
+func (h host) Reload() error          { return nil }
+func (h host) Events() []api.Event    { return nil }
+func (h host) Started() time.Time     { return time.Now() }
+
+// setup runs a real API server (backed by an engine on temp files) and the
+// web handler. The firewall table is never loaded, so nothing touches nft.
+func setup(t *testing.T, extra string) (*httptest.Server, string) {
+	t.Helper()
+	dir := t.TempDir()
+	cfgPath := filepath.Join(dir, "mdshield.toml")
+	cfg := fmt.Sprintf(`
+[general]
+testing = false
+[paths]
+rules_dir = "%[1]s/rules.d"
+allow_list = "%[1]s/allow.list"
+deny_list = "%[1]s/deny.list"
+ignore_list = "%[1]s/ignore.list"
+state_dir = "%[1]s/state"
+web_users = "%[1]s/users.toml"
+socket = "%[1]s/run/api.sock"
+[web]
+enabled = true
+%[2]s
+`, dir, extra)
+	os.MkdirAll(filepath.Join(dir, "rules.d"), 0o755)
+	if err := os.WriteFile(cfgPath, []byte(cfg), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	eng, err := engine.Load(cfgPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ln, err := api.Listen(eng.Cfg.Paths.Socket, host{eng}, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { ln.Close() })
+	hash, _ := auth.HashPassword("correct horse battery")
+	auth.SaveUsers(eng.Cfg.Paths.WebUsers, []auth.User{{Name: "admin", Password: hash, TOTP: secret}})
+	s, err := New(eng.Cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ts := httptest.NewTLSServer(s.Handler())
+	t.Cleanup(ts.Close)
+	return ts, dir
+}
+
+func client() *http.Client {
+	jar, _ := cookiejar.New(nil)
+	return &http.Client{Jar: jar, Transport: &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}}}
+}
+
+func post(c *http.Client, ts *httptest.Server, path string, form url.Values) (*http.Response, string) {
+	req, _ := http.NewRequest("POST", ts.URL+path, strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("Origin", ts.URL)
+	resp, err := c.Do(req)
+	if err != nil {
+		panic(err)
+	}
+	b, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	return resp, string(b)
+}
+
+func get(c *http.Client, ts *httptest.Server, path string) (*http.Response, string) {
+	resp, err := c.Get(ts.URL + path)
+	if err != nil {
+		panic(err)
+	}
+	b, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	return resp, string(b)
+}
+
+func login(c *http.Client, ts *httptest.Server, code string) (*http.Response, string) {
+	return post(c, ts, "/login", url.Values{"user": {"admin"}, "password": {"correct horse battery"}, "code": {code}})
+}
+
+var csrfRe = regexp.MustCompile(`name="csrf" value="([^"]+)"`)
+
+func TestLoginActionsAndProtections(t *testing.T) {
+	ts, dir := setup(t, "")
+	c := client()
+
+	if r, _ := get(c, ts, "/"); r.Request.URL.Path != "/login" {
+		t.Fatalf("unauthenticated request not redirected to login: %s", r.Request.URL)
+	}
+	code, _ := auth.TOTPCode(secret, time.Now())
+	r, body := login(c, ts, code)
+	if r.StatusCode != 200 || !strings.Contains(body, "Signed in as") {
+		t.Fatalf("login failed: %d %s", r.StatusCode, body[:min(300, len(body))])
+	}
+	if h := r.Header.Get("Content-Security-Policy"); !strings.Contains(h, "default-src 'none'") {
+		t.Fatalf("missing CSP: %q", h)
+	}
+	m := csrfRe.FindStringSubmatch(body)
+	if m == nil {
+		t.Fatal("no csrf token in page")
+	}
+	csrf := m[1]
+
+	// block an address through the UI
+	_, body = post(c, ts, "/lists/deny/add", url.Values{"csrf": {csrf}, "ip": {"198.51.100.5"}, "comment": {"test"}})
+	if !strings.Contains(body, "Blocked 198.51.100.5") {
+		t.Fatalf("block not confirmed: %s", body[:min(500, len(body))])
+	}
+	if b, _ := os.ReadFile(filepath.Join(dir, "deny.list")); !strings.Contains(string(b), "198.51.100.5 # test - web:admin") {
+		t.Fatalf("deny list not written with audit comment: %s", b)
+	}
+	// invalid input surfaces the daemon's message
+	if _, body = post(c, ts, "/lists/deny/add", url.Values{"csrf": {csrf}, "ip": {"999.1.1.1"}}); !strings.Contains(body, "invalid address") {
+		t.Fatal("invalid address not reported")
+	}
+	// missing CSRF token / foreign origin
+	if r, _ = post(c, ts, "/lists/deny/add", url.Values{"ip": {"1.2.3.4"}}); r.StatusCode != http.StatusForbidden {
+		t.Fatalf("POST without csrf: %d", r.StatusCode)
+	}
+	req, _ := http.NewRequest("POST", ts.URL+"/lists/deny/add", strings.NewReader(url.Values{"csrf": {csrf}, "ip": {"1.2.3.4"}}.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("Origin", "https://evil.example")
+	if r, _ = c.Do(req); r.StatusCode != http.StatusForbidden {
+		t.Fatalf("cross-origin POST: %d", r.StatusCode)
+	}
+	// config page shows the file; a bad config is refused and not written
+	if _, body = get(c, ts, "/config"); !strings.Contains(body, "[web]") {
+		t.Fatal("config not shown")
+	}
+	if _, body = post(c, ts, "/config", url.Values{"csrf": {csrf}, "action": {"save"}, "text": {"[ports]\ntcp_in = [\"99999\"]"}}); !strings.Contains(body, "Not saved") {
+		t.Fatal("bad config accepted")
+	}
+	// the same TOTP code cannot be used twice (replay)
+	c2 := client()
+	if r, _ = login(c2, ts, code); r.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("reused TOTP code accepted: %d", r.StatusCode)
+	}
+	// sign out ends the session
+	post(c, ts, "/logout", url.Values{"csrf": {csrf}})
+	if r, _ = get(c, ts, "/"); r.Request.URL.Path != "/login" {
+		t.Fatal("session still valid after sign out")
+	}
+}
+
+func TestLockout(t *testing.T) {
+	ts, _ := setup(t, "")
+	c := client()
+	for i := 0; i < maxFailures; i++ {
+		if r, _ := login(c, ts, "000000"); r.StatusCode != http.StatusUnauthorized {
+			t.Fatalf("attempt %d: %d", i, r.StatusCode)
+		}
+	}
+	code, _ := auth.TOTPCode(secret, time.Now())
+	if r, _ := login(c, ts, code); r.StatusCode != http.StatusTooManyRequests {
+		t.Fatalf("not locked out after %d failures: %d", maxFailures, r.StatusCode)
+	}
+}
+
+func TestAllowFrom(t *testing.T) {
+	ts, _ := setup(t, `allow_from = ["10.0.0.0/8"]`)
+	if r, _ := get(client(), ts, "/login"); r.StatusCode != http.StatusForbidden {
+		t.Fatalf("request from outside allow_from: %d", r.StatusCode)
+	}
+}

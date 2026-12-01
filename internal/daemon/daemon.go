@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/mendark123/mdshield/internal/alert"
+	"github.com/mendark123/mdshield/internal/api"
 	"github.com/mendark123/mdshield/internal/config"
 	"github.com/mendark123/mdshield/internal/engine"
 	"github.com/mendark123/mdshield/internal/lists"
@@ -22,77 +23,65 @@ import (
 	"github.com/mendark123/mdshield/internal/tail"
 )
 
-// Source is one log stream and the rules reading it.
-type Source struct {
-	Key   string // "file:/var/log/secure" or "journal:sshd.service"
-	File  string
-	Units []string
-	Rules []*rules.Rule
-}
-
-// Plan resolves which sources to follow for the detected panel. A rule uses
-// every listed file that exists; only when none exist does it fall back to
-// its journal units. Rules sharing a source share one follower.
-func Plan(rs []*rules.Rule, panelName string) (srcs []*Source, skipped map[string]string) {
-	skipped = map[string]string{}
-	byKey := map[string]*Source{}
-	get := func(key string, mk func() *Source) *Source {
-		if s, ok := byKey[key]; ok {
-			return s
-		}
-		s := mk()
-		byKey[key] = s
-		srcs = append(srcs, s)
-		return s
-	}
-	for _, r := range rs {
-		switch {
-		case !r.IsEnabled():
-			skipped[r.Name] = "disabled"
-			continue
-		case !r.AppliesTo(panelName):
-			skipped[r.Name] = "not for this panel (" + strings.Join(r.Panels, ", ") + ")"
-			continue
-		}
-		files := r.ExistingFiles()
-		if len(files) > 0 {
-			for _, f := range files {
-				s := get("file:"+f, func() *Source { return &Source{Key: "file:" + f, File: f} })
-				s.Rules = append(s.Rules, r)
-			}
-			continue
-		}
-		if len(r.Journal) > 0 {
-			key := "journal:" + strings.Join(r.Journal, ",")
-			s := get(key, func() *Source { return &Source{Key: key, Units: r.Journal} })
-			s.Rules = append(s.Rules, r)
-			continue
-		}
-		skipped[r.Name] = "no log file found: " + strings.Join(r.Files, ", ")
-	}
-	return srcs, skipped
-}
-
 type Daemon struct {
+	mu        sync.RWMutex
 	eng       *engine.Engine
 	tracker   *rules.Tracker
 	mailer    alert.Mailer
-	mu        sync.RWMutex
 	protected *lists.Set
 	bySource  map[string][]*rules.Rule
 	maxWindow time.Duration
+	reloadCh  chan struct{}
+	events    *EventLog
+	started   time.Time
+	version   string
 }
 
-func New(eng *engine.Engine) *Daemon {
-	return &Daemon{eng: eng, tracker: rules.NewTracker()}
+// New creates a daemon. events may be nil.
+func New(eng *engine.Engine, events *EventLog, version string) *Daemon {
+	if events == nil {
+		events = NewEventLog(200, nil)
+	}
+	return &Daemon{eng: eng, tracker: rules.NewTracker(), reloadCh: make(chan struct{}, 1),
+		events: events, started: time.Now(), version: version}
 }
 
-// Run follows logs until a termination signal. SIGHUP reloads configuration,
-// rules and lists.
+// Engine returns the current engine (it is replaced on reload).
+func (d *Daemon) Engine() *engine.Engine {
+	d.mu.RLock()
+	defer d.mu.RUnlock()
+	return d.eng
+}
+
+// Reload asks the daemon to re-read configuration, rules and lists.
+func (d *Daemon) Reload() error {
+	select {
+	case d.reloadCh <- struct{}{}:
+	default: // a reload is already queued
+	}
+	return nil
+}
+
+// Events returns recent daemon log events, newest first.
+func (d *Daemon) Events() []api.Event { return d.events.Snapshot() }
+
+// Started returns when the daemon started.
+func (d *Daemon) Started() time.Time { return d.started }
+
+// Run follows logs until a termination signal and serves the local API.
+// SIGHUP (or an API change) reloads configuration, rules and lists.
 func (d *Daemon) Run(ctx context.Context) error {
 	sigs := make(chan os.Signal, 4)
 	signal.Notify(sigs, syscall.SIGHUP, syscall.SIGTERM, syscall.SIGINT)
 	defer signal.Stop(sigs)
+
+	sock := d.Engine().Cfg.Paths.Socket
+	ln, err := api.Listen(sock, d, d.version)
+	if err != nil {
+		return fmt.Errorf("api socket %s: %w", sock, err)
+	}
+	defer func() { ln.Close(); os.Remove(sock) }()
+	slog.Info("api listening", "socket", sock)
 
 	for {
 		runCtx, cancel := context.WithCancel(ctx)
@@ -113,16 +102,11 @@ func (d *Daemon) Run(ctx context.Context) error {
 				cancel()
 				<-done
 				return nil
+			case <-d.reloadCh:
+				reload = d.reloadEngine()
 			case s := <-sigs:
 				if s == syscall.SIGHUP {
-					slog.Info("reloading")
-					if eng, err := engine.Load(d.eng.CfgPath); err != nil {
-						slog.Error("reload failed, keeping old configuration", "err", err)
-						continue
-					} else {
-						d.eng = eng
-					}
-					reload = true
+					reload = d.reloadEngine()
 				} else {
 					slog.Info("stopping", "signal", s.String())
 					cancel()
@@ -136,8 +120,25 @@ func (d *Daemon) Run(ctx context.Context) error {
 	}
 }
 
+func (d *Daemon) reloadEngine() bool {
+	slog.Info("reloading configuration, rules and lists")
+	eng, err := engine.Load(d.Engine().CfgPath)
+	if err != nil {
+		slog.Error("reload failed, keeping old configuration", "err", err)
+		return false
+	}
+	if _, err := rules.LoadDir(eng.Cfg.Paths.RulesDir); err != nil {
+		slog.Error("reload failed: rules do not load, keeping old configuration", "err", err)
+		return false
+	}
+	d.mu.Lock()
+	d.eng = eng
+	d.mu.Unlock()
+	return true
+}
+
 func (d *Daemon) start(ctx context.Context, lines chan tail.Line) (int, error) {
-	cfg := d.eng.Cfg
+	cfg := d.Engine().Cfg
 	d.mailer = alert.Mailer{To: cfg.Alerts.Email, From: cfg.Alerts.From, Sendmail: cfg.Alerts.Sendmail}
 	rs, err := rules.LoadDir(cfg.Paths.RulesDir)
 	if err != nil {
@@ -145,7 +146,7 @@ func (d *Daemon) start(ctx context.Context, lines chan tail.Line) (int, error) {
 	}
 	pn := panel.Detect(cfg.General.Panel)
 	slog.Info("environment", "panel", orNone(pn), "rules", len(rs))
-	srcs, skipped := Plan(rs, pn)
+	srcs, skipped := rules.Plan(rs, pn)
 	for name, why := range skipped {
 		slog.Debug("rule inactive", "rule", name, "reason", why)
 	}
@@ -184,7 +185,7 @@ func orNone(s string) string {
 }
 
 func (d *Daemon) refreshProtected() error {
-	p, err := d.eng.Protected()
+	p, err := d.Engine().Protected()
 	if err != nil {
 		return err
 	}
@@ -236,7 +237,8 @@ func (d *Daemon) Handle(l tail.Line) {
 		}
 		d.tracker.Reset(r.Name, addr)
 		reason := fmt.Sprintf("%d failures in %s", n, r.Window)
-		res, err := d.eng.Ban(addr, r.Ban.Duration, r.Name, reason)
+		eng := d.Engine()
+		res, err := eng.Ban(addr, r.Ban.Duration, r.Name, reason)
 		if err != nil {
 			slog.Error("ban failed", "ip", addr, "rule", r.Name, "err", err)
 			continue
@@ -244,7 +246,7 @@ func (d *Daemon) Handle(l tail.Line) {
 		if res.Already {
 			continue
 		}
-		cfg := d.eng.Cfg
+		cfg := eng.Cfg
 		if res.Permanent {
 			slog.Warn("permanent ban", "ip", addr, "rule", r.Name, "bans", res.Count, "reason", reason)
 			if cfg.Alerts.OnPermBan {

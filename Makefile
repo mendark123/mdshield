@@ -27,6 +27,10 @@ install: build
 	install -m 0644 etc/rules.d/*.toml $(DESTDIR)/etc/mdshield/rules.d/
 	install -D -m 0644 dist/mdshield.service $(DESTDIR)$(PREFIX)/lib/systemd/system/mdshield.service
 	install -D -m 0644 dist/mdshield-daemon.service $(DESTDIR)$(PREFIX)/lib/systemd/system/mdshield-daemon.service
+	install -D -m 0644 dist/mdshield-web.service $(DESTDIR)$(PREFIX)/lib/systemd/system/mdshield-web.service
+	install -D -m 0644 dist/mdshield.sysusers $(DESTDIR)$(PREFIX)/lib/sysusers.d/mdshield.conf
+	@if [ -z "$(DESTDIR)" ]; then systemd-sysusers $(PREFIX)/lib/sysusers.d/mdshield.conf 2>/dev/null || true; \
+	  chgrp mdshield-web /etc/mdshield /etc/mdshield/mdshield.toml 2>/dev/null && chmod 0640 /etc/mdshield/mdshield.toml || true; fi
 
 tarball:
 	git archive --format=tar.gz --prefix=mdshield-$(VERSION)/ -o mdshield-$(VERSION).tar.gz HEAD

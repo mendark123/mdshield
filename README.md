@@ -10,8 +10,7 @@ discontinued in August 2025.
 It runs on plain servers and on hosting control panels (cPanel, DirectAdmin,
 Plesk, CyberPanel, CWP, InterWorx, Hestia).
 
-> Status: early development (0.1). The firewall engine, CLI and detection
-> daemon work. The web interface is next. Test on a non-critical server first.
+> Status: early development (0.1). Test on a non-critical server first.
 
 ## Why
 
@@ -120,9 +119,49 @@ panels      = []                          # e.g. ["cpanel"]; empty = everywhere
 
 Bundled rules: sshd, sshd-preauth, postfix-sasl, dovecot, exim-auth,
 pure-ftpd, vsftpd, proftpd, cpanel-login, directadmin-login, plesk-login,
-wordpress-login, modsecurity, http-auth and portscan (disabled by default).
+wordpress-login, modsecurity, http-auth, mdshield-web and portscan
+(disabled by default). A rule whose log file is missing falls back to the
+journal only if that service is installed; otherwise it stays inactive.
 
 Reload rules without touching the firewall: `systemctl reload mdshield-daemon`.
+
+## Web interface
+
+A CSF-style web interface: overview with the firewall state, block/allow/
+ignore lists, temporary bans, address lookup, detection rules with a regex
+tester and rule editor, the configuration editor (validated, with testing
+mode and a confirm button) and an activity log.
+
+```sh
+mdshield web-user add admin          # password + authenticator app (2FA)
+vi /etc/mdshield/mdshield.toml       # [web] enabled = true, listen, allow_from
+mdshield restart                     # if you opened the web port in tcp_in
+systemctl enable --now mdshield-web
+```
+
+Then open `https://<server>:8443`. The default `listen = "127.0.0.1:8443"`
+is reachable only through an SSH tunnel:
+`ssh -L 8443:127.0.0.1:8443 root@server`, then https://127.0.0.1:8443.
+
+Security design:
+
+- **Privilege separation.** The interface runs as the unprivileged
+  `mdshield-web` user in a hardened systemd sandbox. It has no
+  capabilities and talks to the daemon only through
+  `/run/mdshield/api.sock`, which accepts root and `mdshield-web` only
+  (checked with `SO_PEERCRED`). Every change goes through the same
+  validation as the CLI and appears in the activity log with the user's name.
+- **Authentication.** Password (PBKDF2-SHA256, 600,000 iterations) plus a
+  TOTP code from an authenticator app, with code-reuse protection. After 5
+  failures an address is locked out for 15 minutes. The bundled
+  `mdshield-web` rule also bans brute-force attempts at the firewall.
+- **Browser protection.** HTTPS only (a self-signed certificate is created
+  if you set none; its SHA-256 fingerprint is logged at start). Session
+  cookies are HttpOnly, Secure and SameSite=Strict. Every form carries a CSRF
+  token, plus an Origin check. A strict Content-Security-Policy allows no
+  inline scripts and no external resources.
+- **No dependencies.** Templates, CSS and the small script are embedded in
+  the binary.
 
 ## Docker and Podman
 
@@ -172,6 +211,9 @@ internal/daemon     log watching and banning (the lfd equivalent)
 internal/tail       file follower (rotation-safe) and journald follower
 internal/panel      control panel detection
 internal/hostenv    Docker/Podman and SELinux detection
+internal/api        local JSON API on a Unix socket (served by the daemon)
+internal/auth       password hashing, TOTP 2FA, web users
+internal/web        web interface (templates and assets embedded)
 etc/                default configuration and rules
 dist/               systemd units, RPM spec, SELinux module
 test/e2e.sh         end-to-end test in a private network namespace
@@ -179,7 +221,7 @@ test/e2e.sh         end-to-end test in a private network namespace
 
 ## Roadmap
 
-- Web interface: standalone, TLS, TOTP 2FA, privilege-separated over a Unix socket
+- QR code for 2FA setup, web UI translations (Romanian first)
 - Country blocking (GeoLite2 / db-ip) and external blocklists (Spamhaus DROP, DShield…)
 - Advanced allow/deny filters (`tcp|in|d=22|s=1.2.3.4`)
 - Importer for existing CSF configuration and lists
