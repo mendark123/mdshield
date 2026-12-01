@@ -1,6 +1,6 @@
 # MDShield
 
-[![ci](https://github.com/mendark123/mdshield/actions/workflows/ci.yml/badge.svg)](https://github.com/mendark123/mdshield/actions/workflows/ci.yml)
+[![Build and release](https://github.com/mendark123/mdshield/actions/workflows/ci.yml/badge.svg)](https://github.com/mendark123/mdshield/actions/workflows/ci.yml)
 
 **MDShield** (MenDark Shield) is an nftables firewall and intrusion
 prevention system for Enterprise Linux 9 and 10 (RHEL, AlmaLinux, Rocky,
