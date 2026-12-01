@@ -382,7 +382,7 @@ func (s *Server) loginPost(w http.ResponseWriter, r *http.Request) {
 	} else {
 		auth.DummyCheck(pass)
 	}
-	if ok {
+	if ok && u.HasTOTP() {
 		step, totpOK := auth.CheckTOTP(u.TOTP, code, time.Now())
 		s.mu.Lock()
 		if totpOK && s.usedSteps[u.Name] >= step {
@@ -399,7 +399,7 @@ func (s *Server) loginPost(w http.ResponseWriter, r *http.Request) {
 		// "ip" is logged first so the detection rule can anchor on it.
 		slog.Warn("web login failed", "ip", ipStr, "user", name)
 		w.WriteHeader(http.StatusUnauthorized)
-		s.render(w, "login", page{Title: "Sign in", Error: "Wrong user name, password or code."})
+		s.render(w, "login", page{Title: "Sign in", Error: "Wrong user name, password or authentication code."})
 		return
 	}
 	tok := token(32)

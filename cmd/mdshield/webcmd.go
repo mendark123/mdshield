@@ -88,10 +88,14 @@ func saveUsers(path string, users []auth.User) error {
 }
 
 const webUserUsage = `usage:
-  mdshield web-user add <name>      create a user (password + authenticator app)
-  mdshield web-user reset <name>    new password and new authenticator secret
-  mdshield web-user del <name>      delete a user
-  mdshield web-user list            list users`
+  mdshield web-user add <name> [--no-2fa]     create a user
+  mdshield web-user reset <name> [--no-2fa]   set a new password (and 2FA key)
+  mdshield web-user 2fa <name> on|off         turn two-factor authentication on or off
+  mdshield web-user del <name>                delete a user
+  mdshield web-user list                      list users
+
+Two-factor authentication (an authenticator app code at sign-in) is on by
+default; --no-2fa creates the user with a password only.`
 
 func cmdWebUser(cfgPath string, args []string) error {
 	cfg, err := config.Load(cfgPath)
@@ -112,8 +116,38 @@ func cmdWebUser(cfgPath string, args []string) error {
 			fmt.Println("No web users. Create one with: mdshield web-user add admin")
 		}
 		for _, u := range users {
-			fmt.Println(u.Name)
+			mode := "password + 2FA"
+			if !u.HasTOTP() {
+				mode = "password only"
+			}
+			fmt.Printf("%-20s %s\n", u.Name, mode)
 		}
+		return nil
+	case "2fa":
+		if len(args) != 3 || (args[2] != "on" && args[2] != "off") {
+			return errors.New(webUserUsage)
+		}
+		u, ok := auth.Find(users, args[1])
+		if !ok {
+			return fmt.Errorf("no user %q", args[1])
+		}
+		if args[2] == "off" {
+			u.TOTP = ""
+			if err := saveUsers(path, replaceUser(users, u)); err != nil {
+				return err
+			}
+			fmt.Printf("Two-factor authentication is off for %s: password only.\n", u.Name)
+			return nil
+		}
+		secret, err := enrollTOTP(u.Name, bufio.NewReader(os.Stdin))
+		if err != nil {
+			return err
+		}
+		u.TOTP = secret
+		if err := saveUsers(path, replaceUser(users, u)); err != nil {
+			return err
+		}
+		fmt.Printf("Two-factor authentication is on for %s.\n", u.Name)
 		return nil
 	case "del", "delete":
 		if len(args) != 2 {
@@ -137,9 +171,19 @@ func cmdWebUser(cfgPath string, args []string) error {
 		fmt.Printf("Deleted %s. Their open sessions end within the session timeout.\n", args[1])
 		return nil
 	case "add", "reset":
-		if len(args) != 2 {
+		no2fa := false
+		var rest []string
+		for _, a := range args[1:] {
+			if a == "--no-2fa" {
+				no2fa = true
+			} else {
+				rest = append(rest, a)
+			}
+		}
+		if len(rest) != 1 {
 			return errors.New(webUserUsage)
 		}
+		args = append(args[:1], rest...)
 		name := strings.ToLower(args[1])
 		if !auth.ValidUserName(name) {
 			return errors.New("user names are 2-32 characters: lowercase letters, digits, '.', '_' or '-', starting with a letter")
@@ -151,12 +195,22 @@ func cmdWebUser(cfgPath string, args []string) error {
 		if args[0] == "reset" && !exists {
 			return fmt.Errorf("no user %q", name)
 		}
-		return setupUser(path, users, name)
+		return setupUser(path, users, name, !no2fa)
 	}
 	return errors.New(webUserUsage)
 }
 
-func setupUser(path string, users []auth.User, name string) error {
+func replaceUser(users []auth.User, u auth.User) []auth.User {
+	out := []auth.User{}
+	for _, x := range users {
+		if !strings.EqualFold(x.Name, u.Name) {
+			out = append(out, x)
+		}
+	}
+	return append(out, u)
+}
+
+func setupUser(path string, users []auth.User, name string, with2FA bool) error {
 	in := bufio.NewReader(os.Stdin)
 	pw, err := readSecret("Password (at least 10 characters): ", in)
 	if err != nil {
@@ -174,9 +228,29 @@ func setupUser(path string, users []auth.User, name string) error {
 	if err != nil {
 		return err
 	}
+	u := auth.User{Name: name, Password: hash}
+	if with2FA {
+		if u.TOTP, err = enrollTOTP(name, in); err != nil {
+			return err
+		}
+	}
+	if err := saveUsers(path, replaceUser(users, u)); err != nil {
+		return err
+	}
+	if with2FA {
+		fmt.Printf("Saved. %s signs in with password + authenticator code.\n", name)
+	} else {
+		fmt.Printf("Saved. %s signs in with a password only (turn on 2FA later: mdshield web-user 2fa %s on).\n", name, name)
+	}
+	return nil
+}
+
+// enrollTOTP shows a new secret and returns it once the user proves their
+// app produces matching codes.
+func enrollTOTP(name string, in *bufio.Reader) (string, error) {
 	secret, err := auth.NewTOTPSecret()
 	if err != nil {
-		return err
+		return "", err
 	}
 	host, _ := os.Hostname()
 	fmt.Printf(`
@@ -196,25 +270,14 @@ Or import this link:
 		fmt.Fprint(os.Stderr, "Enter the 6-digit code your app shows now: ")
 		line, err := in.ReadString('\n')
 		if err != nil && line == "" {
-			return err
+			return "", err
 		}
 		if _, ok := auth.CheckTOTP(secret, line, time.Now()); ok {
-			out := []auth.User{}
-			for _, u := range users {
-				if !strings.EqualFold(u.Name, name) {
-					out = append(out, u)
-				}
-			}
-			out = append(out, auth.User{Name: name, Password: hash, TOTP: secret})
-			if err := saveUsers(path, out); err != nil {
-				return err
-			}
-			fmt.Printf("Saved. %s can now sign in to the web interface.\n", name)
-			return nil
+			return secret, nil
 		}
 		fmt.Fprintln(os.Stderr, "That code does not match. Check the key and that the server clock is correct.")
 	}
-	return errors.New("not saved: the authenticator code could not be verified")
+	return "", errors.New("not saved: the authenticator code could not be verified")
 }
 
 // groupKey splits the secret in groups of four for easier typing.

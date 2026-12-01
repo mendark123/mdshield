@@ -124,12 +124,22 @@ socket      = "/run/mdshield/api.sock"
 [web]
 # Web interface, served by mdshield-web.service as an unprivileged user.
 # It talks to the daemon only through the local socket above.
-#   1. mdshield web-user add admin       (password + 2FA code)
-#   2. set enabled = true, choose listen, add the port to tcp_in
+#   1. mdshield web-user add admin        (add --no-2fa for password only)
+#   2. set enabled = true and listen below
 #   3. systemctl enable --now mdshield-web
 enabled = false
-# Use "0.0.0.0:8443" to listen on all addresses (and open 8443 in tcp_in),
-# or keep 127.0.0.1 and use an SSH tunnel: ssh -L 8443:127.0.0.1:8443 server
+#
+# Recommended access, as with CSF: listen on all addresses, do NOT add the
+# port to tcp_in, and put your own IP in allow.list (mdshield allow <ip>).
+# The port stays closed to everyone else at the firewall, and allow_from
+# below adds a second check inside the web server:
+#   listen     = "0.0.0.0:8443"
+#   allow_from = ["203.0.113.10"]
+# Note: allow.list opens every port for that IP, not just the web port. If
+# your IP changes, sign in over SSH and run: mdshield allow <new-ip>
+#
+# Alternative: keep 127.0.0.1 and use an SSH tunnel:
+#   ssh -L 8443:127.0.0.1:8443 root@server   then open https://127.0.0.1:8443
 listen = "127.0.0.1:8443"
 # Only these addresses/CIDRs may open the web interface (empty = any).
 allow_from = []

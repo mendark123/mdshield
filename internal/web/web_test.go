@@ -64,7 +64,7 @@ enabled = true
 	}
 	t.Cleanup(func() { ln.Close() })
 	hash, _ := auth.HashPassword("correct horse battery")
-	auth.SaveUsers(eng.Cfg.Paths.WebUsers, []auth.User{{Name: "admin", Password: hash, TOTP: secret}})
+	auth.SaveUsers(eng.Cfg.Paths.WebUsers, []auth.User{{Name: "admin", Password: hash, TOTP: secret}, {Name: "ops", Password: hash}})
 	s, err := New(eng.Cfg)
 	if err != nil {
 		t.Fatal(err)
@@ -188,5 +188,22 @@ func TestAllowFrom(t *testing.T) {
 	ts, _ := setup(t, `allow_from = ["10.0.0.0/8"]`)
 	if r, _ := get(client(), ts, "/login"); r.StatusCode != http.StatusForbidden {
 		t.Fatalf("request from outside allow_from: %d", r.StatusCode)
+	}
+}
+
+func TestPasswordOnlyUser(t *testing.T) {
+	ts, _ := setup(t, "")
+	c := client()
+	r, body := post(c, ts, "/login", url.Values{"user": {"ops"}, "password": {"correct horse battery"}})
+	if r.StatusCode != 200 || !strings.Contains(body, "Signed in as") {
+		t.Fatalf("password-only login failed: %d", r.StatusCode)
+	}
+	// a 2FA user still needs the code
+	if r, _ := post(client(), ts, "/login", url.Values{"user": {"admin"}, "password": {"correct horse battery"}}); r.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("2FA user signed in without code: %d", r.StatusCode)
+	}
+	// wrong password for the password-only user
+	if r, _ := post(client(), ts, "/login", url.Values{"user": {"ops"}, "password": {"wrong password!"}}); r.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("wrong password accepted: %d", r.StatusCode)
 	}
 }

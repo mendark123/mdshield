@@ -143,6 +143,7 @@ body.bare { display: grid; place-items: center; min-height: 100vh; }
 .login .card { background: var(--surface); border: 1px solid var(--line); border-top: 5px solid var(--ink); border-radius: var(--radius-m); padding: 1.6rem; display: grid; gap: 1rem; margin-top: 1.25rem; }
 .login h1 { margin: 0; font-size: 1.35rem; }
 .login .btn { padding: .7rem; }
+.field-help { margin: -.6rem 0 0; font-size: .82rem; color: var(--muted); }
 .hint { color: var(--muted); font-size: .88rem; text-align: center; }
 
 /* small screens */

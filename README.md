@@ -134,13 +134,19 @@ mode and a confirm button) and an activity log.
 
 ```sh
 mdshield web-user add admin          # password + authenticator app (2FA)
-vi /etc/mdshield/mdshield.toml       # [web] enabled = true, listen, allow_from
-mdshield restart                     # if you opened the web port in tcp_in
+                                     # or: mdshield web-user add admin --no-2fa
+mdshield allow 203.0.113.10 my-ip    # your own IP
+vi /etc/mdshield/mdshield.toml       # [web] enabled = true
+                                     #       listen = "0.0.0.0:8443"
+                                     #       allow_from = ["203.0.113.10"]
 systemctl enable --now mdshield-web
 ```
 
-Then open `https://<server>:8443`. The default `listen = "127.0.0.1:8443"`
-is reachable only through an SSH tunnel:
+Then open `https://<server>:8443`. As with CSF, the web port is **not**
+added to `tcp_in`: only addresses in the allow list get through the
+firewall, and `allow_from` checks again inside the web server. Remember that
+the allow list opens every port for that address. Without a fixed IP, keep
+`listen = "127.0.0.1:8443"` and use an SSH tunnel:
 `ssh -L 8443:127.0.0.1:8443 root@server`, then https://127.0.0.1:8443.
 
 Security design:
@@ -151,8 +157,10 @@ Security design:
   `/run/mdshield/api.sock`, which accepts root and `mdshield-web` only
   (checked with `SO_PEERCRED`). Every change goes through the same
   validation as the CLI and appears in the activity log with the user's name.
-- **Authentication.** Password (PBKDF2-SHA256, 600,000 iterations) plus a
-  TOTP code from an authenticator app, with code-reuse protection. After 5
+- **Authentication.** Password (PBKDF2-SHA256, 600,000 iterations) plus,
+  by default, a TOTP code from an authenticator app, with code-reuse
+  protection. 2FA can be turned off per user (`--no-2fa`,
+  `mdshield web-user 2fa <name> off`). After 5
   failures an address is locked out for 15 minutes. The bundled
   `mdshield-web` rule also bans brute-force attempts at the firewall.
 - **Browser protection.** HTTPS only (a self-signed certificate is created

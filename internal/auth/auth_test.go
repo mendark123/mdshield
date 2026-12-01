@@ -58,11 +58,11 @@ func TestUsersFile(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "web-users.toml")
 	h, _ := HashPassword("a very good password")
 	s, _ := NewTOTPSecret()
-	if err := SaveUsers(p, []User{{Name: "admin", Password: h, TOTP: s}}); err != nil {
+	if err := SaveUsers(p, []User{{Name: "admin", Password: h, TOTP: s}, {Name: "ops", Password: h}}); err != nil {
 		t.Fatal(err)
 	}
 	us, err := LoadUsers(p)
-	if err != nil || len(us) != 1 || us[0].TOTP != s {
+	if err != nil || len(us) != 2 || us[0].TOTP != s || us[1].HasTOTP() {
 		t.Fatalf("%v %v", us, err)
 	}
 	if _, ok := Find(us, "ADMIN"); !ok {
