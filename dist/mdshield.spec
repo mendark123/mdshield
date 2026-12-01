@@ -1,9 +1,15 @@
 # Build the optional SELinux subpackage unless --without selinux
 %bcond_without selinux
 
+# Version and release come from the release tag (set by the GitHub workflow):
+#   v0.1.0        -> 0.1.0-1
+#   v0.1.0-beta.1 -> 0.1.0-0.1.beta1  (sorts before 0.1.0-1, so upgrades work)
+%{!?md_version: %global md_version 0.1.0}
+%{!?md_release: %global md_release 1}
+
 Name:           mdshield
-Version:        0.1.0
-Release:        1%{?dist}
+Version:        %{md_version}
+Release:        %{md_release}%{?dist}
 Summary:        nftables firewall and intrusion prevention (CSF/LFD-style)
 License:        GPL-3.0-or-later
 URL:            https://github.com/mendark123/mdshield
@@ -51,7 +57,7 @@ The domain ships in permissive mode until the policy is validated.
 %build
 export CGO_ENABLED=0
 go build -trimpath -buildmode=pie -mod=readonly \
-  -ldflags "-s -w -X main.version=%{version}" -o mdshield ./cmd/mdshield
+  -ldflags "-s -w -X main.version=%{version}-%{md_release}" -o mdshield ./cmd/mdshield
 
 %if %{with selinux}
 make -C dist/selinux -f %{_datadir}/selinux/devel/Makefile mdshield.pp

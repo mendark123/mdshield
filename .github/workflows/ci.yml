@@ -47,12 +47,27 @@ jobs:
       - run: dnf install -y --setopt=timeout=30 --setopt=retries=5 --setopt=fastestmirror=True git golang make rpm-build systemd-rpm-macros selinux-policy-devel tar
       - uses: actions/checkout@v4
       - name: build RPMs (including the SELinux module)
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
         run: |
-          VERSION=$(awk '/^Version:/ {print $2}' dist/mdshield.spec)
+          # The tag decides the package version: v0.1.0 -> 0.1.0-1,
+          # v0.1.0-beta.1 -> 0.1.0-0.1.beta1 (a pre-release sorts before the final).
+          TAG="$RELEASE_TAG"
+          if [ -z "$TAG" ] && [ "${GITHUB_REF#refs/tags/}" != "$GITHUB_REF" ]; then TAG="$GITHUB_REF_NAME"; fi
+          VERSION=$(awk '/^%{!\?md_version:/ {print $4; exit}' dist/mdshield.spec | tr -d '}')
+          RELEASE=1
+          if [ -n "$TAG" ]; then
+            if ! echo "$TAG" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.]+)?$'; then
+              echo "::error::release tag must look like v1.2.3 or v1.2.3-beta.1, got '$TAG'"; exit 1
+            fi
+            V="${TAG#v}"; VERSION="${V%%-*}"; PRE="${V#"$VERSION"}"; PRE="${PRE#-}"
+            if [ -n "$PRE" ]; then RELEASE="0.1.$(echo "$PRE" | tr -d '.-')"; fi
+          fi
+          echo "Building mdshield $VERSION-$RELEASE"
           mkdir -p ~/rpmbuild/SOURCES /tmp/src
           cp -a . /tmp/src/mdshield-$VERSION
           tar -C /tmp/src --exclude=.git -czf ~/rpmbuild/SOURCES/mdshield-$VERSION.tar.gz mdshield-$VERSION
-          rpmbuild -ba dist/mdshield.spec
+          rpmbuild -ba --define "md_version $VERSION" --define "md_release $RELEASE" dist/mdshield.spec
           mkdir -p out && cp ~/rpmbuild/RPMS/*/*.rpm out/
           ls -la out
       - name: artifact name
