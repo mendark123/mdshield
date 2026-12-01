@@ -67,3 +67,5 @@ jobs:
         with:
           files: rpms/*.rpm
           generate_release_notes: true
+          # tags like v0.1.0-beta.1 are published as pre-releases
+          prerelease: ${{ contains(github.ref_name, '-') }}
