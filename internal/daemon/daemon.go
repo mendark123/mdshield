@@ -32,6 +32,7 @@ type Daemon struct {
 	bySource  map[string][]*rules.Rule
 	maxWindow time.Duration
 	reloadCh  chan struct{}
+	feedCh    chan bool // true = force download of every list
 	events    *EventLog
 	started   time.Time
 	version   string
@@ -42,8 +43,49 @@ func New(eng *engine.Engine, events *EventLog, version string) *Daemon {
 	if events == nil {
 		events = NewEventLog(200, nil)
 	}
+	eng.Version = version
 	return &Daemon{eng: eng, tracker: rules.NewTracker(), reloadCh: make(chan struct{}, 1),
-		events: events, started: time.Now(), version: version}
+		feedCh: make(chan bool, 1), events: events, started: time.Now(), version: version}
+}
+
+// UpdateFeeds asks the daemon to download every blocklist and the country
+// data now, in the background.
+func (d *Daemon) UpdateFeeds() {
+	select {
+	case d.feedCh <- true:
+	default:
+	}
+}
+
+// feedLoop keeps blocklists and country data current. It checks every 15
+// minutes; each list is downloaded only when its interval has passed.
+func (d *Daemon) feedLoop(ctx context.Context) {
+	tick := time.NewTicker(15 * time.Minute)
+	defer tick.Stop()
+	first := time.NewTimer(20 * time.Second)
+	defer first.Stop()
+	for {
+		force := false
+		select {
+		case <-ctx.Done():
+			return
+		case <-first.C:
+		case <-tick.C:
+		case force = <-d.feedCh:
+		}
+		eng := d.Engine()
+		if len(eng.Cfg.Blocklist) == 0 && !eng.Cfg.Countries.Active() {
+			continue
+		}
+		eng.Version = d.version
+		res := eng.UpdateFeeds(ctx, force)
+		if res.Changed() {
+			slog.Info("external lists updated", "lists", strings.Join(res.Updated, ","))
+		}
+		for _, err := range res.Errors {
+			slog.Warn("external list update failed", "err", err)
+		}
+	}
 }
 
 // Engine returns the current engine (it is replaced on reload).
@@ -82,6 +124,7 @@ func (d *Daemon) Run(ctx context.Context) error {
 	}
 	defer func() { ln.Close(); os.Remove(sock) }()
 	slog.Info("api listening", "socket", sock)
+	go d.feedLoop(ctx)
 
 	for {
 		runCtx, cancel := context.WithCancel(ctx)
@@ -131,9 +174,14 @@ func (d *Daemon) reloadEngine() bool {
 		slog.Error("reload failed: rules do not load, keeping old configuration", "err", err)
 		return false
 	}
+	eng.Version = d.version
 	d.mu.Lock()
 	d.eng = eng
 	d.mu.Unlock()
+	select { // new lists or countries in the config are fetched right away
+	case d.feedCh <- false:
+	default:
+	}
 	return true
 }
 

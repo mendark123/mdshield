@@ -30,6 +30,7 @@ func (h host) Engine() *engine.Engine { return h.e }
 func (h host) Reload() error          { return nil }
 func (h host) Events() []api.Event    { return nil }
 func (h host) Started() time.Time     { return time.Now() }
+func (h host) UpdateFeeds()           {}
 
 // setup runs a real API server (backed by an engine on temp files) and the
 // web handler. The firewall table is never loaded, so nothing touches nft.

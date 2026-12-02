@@ -4,6 +4,7 @@
 package engine
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
@@ -20,6 +21,7 @@ import (
 	"time"
 
 	"github.com/mendark123/mdshield/internal/config"
+	"github.com/mendark123/mdshield/internal/feeds"
 	"github.com/mendark123/mdshield/internal/hostenv"
 	"github.com/mendark123/mdshield/internal/lists"
 	"github.com/mendark123/mdshield/internal/nft"
@@ -30,6 +32,43 @@ type Engine struct {
 	Cfg     *config.Config
 	CfgPath string
 	Now     func() time.Time
+	Version string
+}
+
+// Feeds returns the store for blocklists and country data.
+func (e *Engine) Feeds() *feeds.Store {
+	st := feeds.NewStore(e.Cfg, e.Version)
+	st.Now = e.Now
+	return st
+}
+
+// Warnings lists configuration that is not (yet) in effect.
+func (e *Engine) Warnings() []string {
+	var w []string
+	c := e.Cfg.Countries
+	if !c.Active() {
+		return nil
+	}
+	d := e.Feeds().Load(e.Cfg)
+	if len(d.Missing) > 0 {
+		w = append(w, fmt.Sprintf("no country data yet for %s: run 'mdshield update-lists' (the daemon also downloads it)", strings.Join(d.Missing, ", ")))
+	}
+	if len(c.AllowOnly) > 0 && len(d.Allow) == 0 {
+		w = append(w, "countries.allow_only is NOT enforced until country data is downloaded")
+	}
+	return w
+}
+
+// UpdateFeeds downloads due lists (all with force) and reloads the firewall
+// when something changed.
+func (e *Engine) UpdateFeeds(ctx context.Context, force bool) feeds.Result {
+	res := e.Feeds().Update(ctx, e.Cfg, force)
+	if res.Changed() && live() {
+		if err := e.reapply(); err != nil {
+			res.Errors = append(res.Errors, fmt.Errorf("reloading the firewall: %w", err))
+		}
+	}
+	return res
 }
 
 func Load(path string) (*Engine, error) {
@@ -37,7 +76,7 @@ func Load(path string) (*Engine, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Engine{Cfg: c, CfgPath: path, Now: time.Now}, nil
+	return &Engine{Cfg: c, CfgPath: path, Now: time.Now, Version: "dev"}, nil
 }
 
 func (e *Engine) stateFile(name string) string { return filepath.Join(e.Cfg.Paths.StateDir, name) }
@@ -92,6 +131,13 @@ func (e *Engine) BuildInput() (nft.Input, error) {
 
 	in.Docker, _ = hostenv.Docker(e.Cfg)
 
+	fd := e.Feeds().Load(e.Cfg)
+	in.Blocklist, in.CCDeny = fd.Blocklist, fd.Deny
+	if len(e.Cfg.Countries.AllowOnly) > 0 && len(fd.Allow) > 0 {
+		in.AllowOnly = true
+		in.CCAllow = append(fd.Allow, feeds.Reserved()...)
+	}
+
 	if e.Cfg.Protection.SMTPBlock {
 		for _, name := range e.Cfg.Protection.SMTPAllowUsers {
 			if u, err := user.Lookup(name); err == nil {
@@ -129,6 +175,7 @@ func (e *Engine) reapply() error {
 type StartResult struct {
 	Testing  bool
 	Deadline time.Time
+	Warnings []string
 }
 
 const emptyRollback = "table inet mdshield\ndelete table inet mdshield\n"
@@ -137,7 +184,7 @@ const emptyRollback = "table inet mdshield\ndelete table inet mdshield\n"
 // restored automatically unless Confirm is called before the deadline.
 // boot skips testing mode (used at system startup, when nobody can confirm).
 func (e *Engine) Start(boot bool) (StartResult, error) {
-	var res StartResult
+	res := StartResult{Warnings: e.Warnings()}
 	if err := os.MkdirAll(e.Cfg.Paths.StateDir, 0o700); err != nil {
 		return res, err
 	}
@@ -514,12 +561,15 @@ func (e *Engine) Grep(a netip.Addr) ([]Finding, error) {
 		}
 	}
 	st.Close()
+	for _, f := range e.Feeds().Lookup(e.Cfg, a) {
+		out = append(out, Finding{"external list", f})
+	}
 	if live() {
 		v := "4"
 		if a.Is6() {
 			v = "6"
 		}
-		for _, base := range []string{"allow", "deny", "tempallow", "tempdeny"} {
+		for _, base := range []string{"allow", "deny", "tempallow", "tempdeny", "blocklist", "ccdeny", "ccallow"} {
 			if nft.GetElement(base+v, a) {
 				out = append(out, Finding{"live nftables set", base + v})
 			}

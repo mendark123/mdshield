@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
+	"net/url"
 	"regexp"
 	"strconv"
 	"strings"
@@ -92,15 +93,45 @@ func ParseDuration(s string) (time.Duration, error) {
 }
 
 type Config struct {
-	General    General    `toml:"general"`
-	Ports      Ports      `toml:"ports"`
-	Protection Protection `toml:"protection"`
-	Ban        Ban        `toml:"ban"`
-	Alerts     Alerts     `toml:"alerts"`
-	Docker     Docker     `toml:"docker"`
-	Paths      Paths      `toml:"paths"`
-	Web        Web        `toml:"web"`
+	General    General     `toml:"general"`
+	Ports      Ports       `toml:"ports"`
+	Protection Protection  `toml:"protection"`
+	Ban        Ban         `toml:"ban"`
+	Alerts     Alerts      `toml:"alerts"`
+	Docker     Docker      `toml:"docker"`
+	Blocklist  []Blocklist `toml:"blocklist"`
+	Countries  Countries   `toml:"countries"`
+	Paths      Paths       `toml:"paths"`
+	Web        Web         `toml:"web"`
 }
+
+// Blocklist is an external list of addresses to block (CSF csf.blocklists).
+type Blocklist struct {
+	Name       string   `toml:"name"`
+	URL        string   `toml:"url"`
+	Format     string   `toml:"format"` // auto | dshield
+	Interval   Duration `toml:"interval"`
+	MaxEntries int      `toml:"max_entries"`
+	Enabled    *bool    `toml:"enabled"`
+}
+
+// IsEnabled reports whether the list is enabled (default true).
+func (b Blocklist) IsEnabled() bool { return b.Enabled == nil || *b.Enabled }
+
+// Countries configures country blocking (CSF CC_DENY / CC_ALLOW_FILTER).
+// Data: DB-IP IP to Country Lite (CC BY 4.0), https://db-ip.com
+type Countries struct {
+	Deny           []string `toml:"deny"`
+	AllowOnly      []string `toml:"allow_only"`
+	AllowOnlyPorts []string `toml:"allow_only_ports"`
+	Interval       Duration `toml:"interval"`
+	// URL overrides the data source (a mirror of the DB-IP CSV, gzipped);
+	// "%s" is replaced by the month (YYYY-MM). Empty = DB-IP.
+	URL string `toml:"url"`
+}
+
+// Active reports whether any country rule is configured.
+func (c Countries) Active() bool { return len(c.Deny) > 0 || len(c.AllowOnly) > 0 }
 
 // Docker controls forwarded (container) traffic. Docker publishes ports with
 // DNAT, so that traffic never reaches the input chain: without these rules
@@ -235,6 +266,8 @@ func Default() *Config {
 			PublishedUDP: []string{},
 			Interfaces:   []string{"docker0", "br-*", "podman*", "cni-*"},
 		},
+		Countries: Countries{Deny: []string{}, AllowOnly: []string{}, AllowOnlyPorts: []string{},
+			Interval: Duration{7 * 24 * time.Hour}},
 		Paths: Paths{
 			RulesDir:   "/etc/mdshield/rules.d",
 			AllowList:  "/etc/mdshield/allow.list",
@@ -275,6 +308,9 @@ func Load(path string) (*Config, error) {
 	}
 	return c, nil
 }
+
+var feedNameRe = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,40}$`)
+var ccRe = regexp.MustCompile(`^[A-Z]{2}$`)
 
 var ifaceRe = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,15}\*?$`)
 
@@ -348,6 +384,7 @@ func (c *Config) Validate() error {
 		"ports.udp_in": c.Ports.UDPIn, "ports.udp_out": c.Ports.UDPOut,
 		"protection.smtp_ports": c.Protection.SMTPPorts,
 		"docker.published_tcp":  c.Docker.PublishedTCP, "docker.published_udp": c.Docker.PublishedUDP,
+		"countries.allow_only_ports": c.Countries.AllowOnlyPorts,
 	} {
 		if _, err := ParsePorts(list); err != nil {
 			add("%s: %v", name, err)
@@ -409,6 +446,65 @@ func (c *Config) Validate() error {
 		if !ifaceRe.MatchString(i) {
 			add("docker.interfaces: invalid interface name %q (letters, digits, - _ . and an optional trailing *)", i)
 		}
+	}
+	seen := map[string]bool{}
+	for i := range c.Blocklist {
+		b := &c.Blocklist[i]
+		if !feedNameRe.MatchString(b.Name) {
+			add("blocklist[%d]: name must be lowercase letters, digits, '-' or '_'", i)
+		}
+		if seen[b.Name] {
+			add("blocklist %q is defined twice", b.Name)
+		}
+		seen[b.Name] = true
+		if u, err := url.Parse(b.URL); err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
+			add("blocklist %q: url must be an http(s) URL", b.Name)
+		}
+		if b.Format == "" {
+			b.Format = "auto"
+		}
+		if b.Format != "auto" && b.Format != "dshield" {
+			add("blocklist %q: format must be auto or dshield", b.Name)
+		}
+		if b.Interval.Duration == 0 {
+			b.Interval.Duration = 24 * time.Hour
+		}
+		if b.Interval.Duration < time.Hour {
+			add("blocklist %q: interval must be at least 1h (list providers ask for this)", b.Name)
+		}
+		if b.MaxEntries == 0 {
+			b.MaxEntries = 200000
+		}
+		if b.MaxEntries < 0 || b.MaxEntries > 2000000 {
+			add("blocklist %q: max_entries must be between 1 and 2000000", b.Name)
+		}
+	}
+	for _, list := range []*[]string{&c.Countries.Deny, &c.Countries.AllowOnly} {
+		for i, cc := range *list {
+			cc = strings.ToUpper(strings.TrimSpace(cc))
+			(*list)[i] = cc
+			if !ccRe.MatchString(cc) {
+				add("countries: %q is not a two-letter country code (ISO 3166, e.g. RO, DE, US)", cc)
+			}
+		}
+	}
+	for _, d := range c.Countries.Deny {
+		for _, a := range c.Countries.AllowOnly {
+			if d == a {
+				add("countries: %s is in both deny and allow_only", d)
+			}
+		}
+	}
+	if len(c.Countries.AllowOnlyPorts) > 0 && len(c.Countries.AllowOnly) == 0 {
+		add("countries.allow_only_ports needs countries.allow_only")
+	}
+	if c.Countries.URL != "" {
+		if u, err := url.Parse(strings.ReplaceAll(c.Countries.URL, "%s", "2000-01")); err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
+			add("countries.url must be an http(s) URL")
+		}
+	}
+	if c.Countries.Interval.Duration < 24*time.Hour {
+		add("countries.interval must be at least 24h (the data changes monthly)")
 	}
 	if c.Ban.PermAfter < 0 {
 		add("ban.perm_after must be >= 0 (0 disables)")

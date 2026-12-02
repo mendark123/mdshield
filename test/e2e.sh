@@ -41,7 +41,11 @@ touch $T/secure
 c() { echo "\$ mdshield $*"; $S -c $T/mdshield.toml "$@"; echo "  [exit $?]"; }
 fail=0; check() { if eval "$2"; then echo "  PASS: $1"; else echo "  FAIL: $1"; fail=1; fi; }
 
-ip link set lo up 2>/dev/null || true
+ip link set lo up 2>/dev/null || python3 -c '
+import socket, fcntl, struct
+s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+flags = struct.unpack("16sh", fcntl.ioctl(s, 0x8913, struct.pack("16sh", b"lo", 0)))[1]
+fcntl.ioctl(s, 0x8914, struct.pack("16sh", b"lo", flags | 1))'
 echo "=== basics"
 c check
 c start
@@ -108,6 +112,52 @@ check "deny lists apply to containers" "nft list chain inet mdshield forward | g
 check "published ports allowed" "nft list chain inet mdshield forward | grep -q 'ct original proto-dst { 8080, 9000-9010 }'"
 check "other published ports dropped" "nft list chain inet mdshield forward | grep -q 'ct status dnat counter packets 0 bytes 0 drop'"
 c status | grep -E "Docker|SELinux"
+
+echo "=== blocklists and countries"
+FD=$T/feedsrv; mkdir -p $FD
+printf '{"cidr":"45.12.0.0/16","sblid":"SBL1"}\n{"cidr":"2a06:e480::/29","sblid":"SBL2"}\n{"type":"metadata","records":2}\n' > $FD/drop.json
+printf '#  DShield\n83.222.191.0\t83.222.191.255\t24\t10\tX\tBG\tx\n10.9.0.0\t10.9.0.255\t24\t1\tLAN\tXX\tx\n' > $FD/block.txt
+printf '2.16.0.0,2.16.255.255,RO\n5.2.0.0,5.2.0.255,CN\n2a02:2f00::,2a02:2f0f:ffff:ffff:ffff:ffff:ffff:ffff,RO\n' | gzip > $FD/dbip-$(date -u +%Y-%m).csv.gz
+python3 -m http.server 18080 --bind 127.0.0.1 --directory $FD >/dev/null 2>&1 &
+HP=$!
+sleep 1
+cat >> $T/mdshield.toml <<CFG
+
+[[blocklist]]
+name = "drop"
+url = "http://127.0.0.1:18080/drop.json"
+
+[[blocklist]]
+name = "dshield"
+url = "http://127.0.0.1:18080/block.txt"
+format = "dshield"
+interval = "6h"
+
+[countries]
+deny = ["CN"]
+allow_only = ["RO"]
+allow_only_ports = ["22"]
+url = "http://127.0.0.1:18080/dbip-%s.csv.gz"
+CFG
+c restart | grep -i warning
+check "allow_only NOT enforced before data exists" "! nft list chain inet mdshield input | grep -q ccallow4"
+c update-lists
+check "spamhaus json entry blocked"        "nft get element inet mdshield blocklist4 { 45.12.3.4 } >/dev/null 2>&1"
+check "spamhaus ipv6 entry blocked"        "nft get element inet mdshield blocklist6 { 2a06:e480::1 } >/dev/null 2>&1"
+check "dshield entry blocked"              "nft get element inet mdshield blocklist4 { 83.222.191.7 } >/dev/null 2>&1"
+check "private range from list ignored"    "! nft get element inet mdshield blocklist4 { 10.9.0.1 } >/dev/null 2>&1"
+check "denied country loaded"              "nft get element inet mdshield ccdeny4 { 5.2.0.9 } >/dev/null 2>&1"
+check "allowed country loaded"             "nft get element inet mdshield ccallow4 { 2.16.1.1 } >/dev/null 2>&1"
+check "LAN always allowed with allow_only" "nft get element inet mdshield ccallow4 { 192.168.90.2 } >/dev/null 2>&1"
+check "allow_only enforced on port 22"     "nft list chain inet mdshield input | grep -q 'th dport 22 ct state new ip saddr != @ccallow4'"
+check "grep names the blocklist"           "$S -c $T/mdshield.toml grep 45.12.3.4 | grep -q 'blocklist drop'"
+check "grep names the country"             "$S -c $T/mdshield.toml grep 2.16.1.1 | grep -q 'country RO (allowed)'"
+c lists
+c status | grep -E "Blocklists|Countries"
+rm -f $FD/drop.json
+c update-lists >/dev/null 2>&1
+check "failed download keeps old data"     "nft get element inet mdshield blocklist4 { 45.12.3.4 } >/dev/null 2>&1"
+kill $HP 2>/dev/null
 
 echo "=== testing mode + rollback"
 c stop

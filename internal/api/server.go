@@ -20,6 +20,7 @@ import (
 
 	"github.com/mendark123/mdshield/internal/config"
 	"github.com/mendark123/mdshield/internal/engine"
+	"github.com/mendark123/mdshield/internal/feeds"
 	"github.com/mendark123/mdshield/internal/hostenv"
 	"github.com/mendark123/mdshield/internal/lists"
 	"github.com/mendark123/mdshield/internal/panel"
@@ -35,6 +36,7 @@ type Host interface {
 	Reload() error
 	Events() []Event
 	Started() time.Time
+	UpdateFeeds()
 }
 
 type Server struct {
@@ -136,6 +138,8 @@ func (s *Server) routes() http.Handler {
 	m.HandleFunc("POST /v1/rules/file", s.saveRuleFile)
 	m.HandleFunc("POST /v1/rules/test", s.testRule)
 	m.HandleFunc("GET /v1/events", s.events)
+	m.HandleFunc("GET /v1/feeds", s.feeds)
+	m.HandleFunc("POST /v1/feeds/update", s.updateFeeds)
 	return m
 }
 
@@ -559,4 +563,18 @@ func (s *Server) testRule(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 	reply(w, s.host.Events())
+}
+
+func (s *Server) feeds(w http.ResponseWriter, r *http.Request) {
+	e := s.host.Engine()
+	c := e.Cfg.Countries
+	reply(w, FeedsResponse{Lists: e.Feeds().Statuses(e.Cfg), Deny: c.Deny, AllowOnly: c.AllowOnly,
+		AllowOnlyPorts: c.AllowOnlyPorts, Warnings: e.Warnings(), Attribution: feeds.Attribution})
+}
+
+func (s *Server) updateFeeds(w http.ResponseWriter, r *http.Request) {
+	s.host.UpdateFeeds()
+	audit(r, "external list update requested")
+	w.WriteHeader(http.StatusAccepted)
+	reply(w, struct{}{})
 }

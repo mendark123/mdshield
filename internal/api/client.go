@@ -160,3 +160,12 @@ func (c *Client) Events() ([]Event, error) {
 	var r []Event
 	return r, c.do("GET", "/v1/events", nil, &r)
 }
+
+func (c *Client) Feeds() (FeedsResponse, error) {
+	var r FeedsResponse
+	return r, c.do("GET", "/v1/feeds", nil, &r)
+}
+
+func (c *Client) UpdateFeeds() error {
+	return c.do("POST", "/v1/feeds/update", nil, nil)
+}

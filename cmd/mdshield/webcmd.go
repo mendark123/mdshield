@@ -18,6 +18,7 @@ import (
 	"github.com/mendark123/mdshield/internal/api"
 	"github.com/mendark123/mdshield/internal/auth"
 	"github.com/mendark123/mdshield/internal/config"
+	"github.com/mendark123/mdshield/internal/qr"
 	"github.com/mendark123/mdshield/internal/web"
 )
 
@@ -253,19 +254,21 @@ func enrollTOTP(name string, in *bufio.Reader) (string, error) {
 		return "", err
 	}
 	host, _ := os.Hostname()
+	uri := auth.OTPAuthURI(secret, name, host)
+	fmt.Print("\nTwo-factor authentication\n")
+	if code, err := qr.Encode([]byte(uri), qr.M); err == nil {
+		fmt.Print("Scan this code with your authenticator app (Google Authenticator,\nMicrosoft Authenticator, Aegis, 1Password, ...):\n\n")
+		fmt.Print(code.Terminal())
+		fmt.Print("\nIf the code does not scan, choose \"Enter a setup key\" in the app instead:\n")
+	} else {
+		fmt.Print("In your authenticator app choose \"Enter a setup key\":\n")
+	}
 	fmt.Printf(`
-Two-factor authentication
-In your authenticator app (Google Authenticator, Microsoft Authenticator,
-Aegis, 1Password, ...) choose "Enter a setup key" and type:
-
   Account:  MDShield %s (%s)
   Key:      %s
   Type:     time based
 
-Or import this link:
-  %s
-
-`, name, host, groupKey(secret), auth.OTPAuthURI(secret, name, host))
+`, name, host, groupKey(secret))
 	for attempt := 0; attempt < 3; attempt++ {
 		fmt.Fprint(os.Stderr, "Enter the 6-digit code your app shows now: ")
 		line, err := in.ReadString('\n')

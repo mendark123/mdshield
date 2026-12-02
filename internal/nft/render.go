@@ -52,6 +52,13 @@ type Input struct {
 	// Docker is true when container forwarding rules should be rendered
 	// (docker.mode = "on", or "auto" with Docker/Podman detected).
 	Docker bool
+	// External lists (already filtered of reserved ranges).
+	Blocklist []netip.Prefix
+	CCDeny    []netip.Prefix
+	// CCAllow is enforced only when AllowOnly is true; it must already
+	// include reserved ranges (LAN, loopback) so they are never cut off.
+	CCAllow   []netip.Prefix
+	AllowOnly bool
 }
 
 // SetFor returns the v4 or v6 variant of a set for an address.
@@ -151,6 +158,15 @@ func Render(in Input) (string, error) {
 	b.set(SetTempAllow6, "ipv6_addr", "interval, timeout", ta6)
 	b.set(SetTempDeny4, "ipv4_addr", "interval, timeout", td4)
 	b.set(SetTempDeny6, "ipv6_addr", "interval, timeout", td6)
+	bl4, bl6 := split(in.Blocklist)
+	cd4, cd6 := split(in.CCDeny)
+	ca4, ca6 := split(in.CCAllow)
+	b.set("blocklist4", "ipv4_addr", "interval", bl4, "auto-merge")
+	b.set("blocklist6", "ipv6_addr", "interval", bl6, "auto-merge")
+	b.set("ccdeny4", "ipv4_addr", "interval", cd4, "auto-merge")
+	b.set("ccdeny6", "ipv6_addr", "interval", cd6, "auto-merge")
+	b.set("ccallow4", "ipv4_addr", "interval", ca4, "auto-merge")
+	b.set("ccallow6", "ipv6_addr", "interval", ca6, "auto-merge")
 
 	p := c.Protection
 	for _, cl := range p.ConnLimit {
@@ -178,6 +194,10 @@ func Render(in Input) (string, error) {
 	b.line(2, "ip6 saddr @%s counter drop", SetDeny6)
 	b.line(2, "ip saddr @%s counter drop", SetTempDeny4)
 	b.line(2, "ip6 saddr @%s counter drop", SetTempDeny6)
+	b.line(2, `ip saddr @blocklist4 counter drop comment "blocklists"`)
+	b.line(2, `ip6 saddr @blocklist6 counter drop comment "blocklists"`)
+	b.line(2, `ip saddr @ccdeny4 counter drop comment "countries.deny"`)
+	b.line(2, `ip6 saddr @ccdeny6 counter drop comment "countries.deny"`)
 	b.line(2, "ct state established,related accept")
 	b.line(2, "ct state invalid counter drop")
 	b.line(2, "icmpv6 type { destination-unreachable, packet-too-big, time-exceeded, parameter-problem, nd-router-solicit, nd-router-advert, nd-neighbor-solicit, nd-neighbor-advert, mld-listener-query } accept")
@@ -188,6 +208,14 @@ func Render(in Input) (string, error) {
 	}
 	b.line(2, "udp sport 67 udp dport 68 accept comment \"DHCP client\"")
 	b.line(2, "udp sport 547 udp dport 546 accept comment \"DHCPv6 client\"")
+	if in.AllowOnly {
+		match := "ct state new"
+		if len(c.Countries.AllowOnlyPorts) > 0 {
+			match = fmt.Sprintf("meta l4proto { tcp, udp } th dport { %s } ct state new", portList(c.Countries.AllowOnlyPorts))
+		}
+		b.line(2, `%s ip saddr != @ccallow4 counter drop comment "countries.allow_only"`, match)
+		b.line(2, `%s ip6 saddr != @ccallow6 counter drop comment "countries.allow_only"`, match)
+	}
 	if p.SYNFlood {
 		b.line(2, "tcp flags & (fin|syn|rst|ack) == syn limit rate over %s counter drop comment \"syn_flood\"",
 			rateBurst(p.SYNFloodRate, p.SYNFloodBurst))
@@ -288,6 +316,10 @@ func renderForward(b *builder, c *config.Config) {
 		b.line(2, "ip6 saddr @%s counter drop", SetTempDeny6)
 		b.line(2, "ip daddr @%s counter drop", SetDeny4)
 		b.line(2, "ip6 daddr @%s counter drop", SetDeny6)
+		b.line(2, "ip saddr @blocklist4 counter drop")
+		b.line(2, "ip6 saddr @blocklist6 counter drop")
+		b.line(2, "ip saddr @ccdeny4 counter drop")
+		b.line(2, "ip6 saddr @ccdeny6 counter drop")
 	}
 	if d.RestrictPublished {
 		b.line(2, "ct state established,related accept")

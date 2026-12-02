@@ -7,7 +7,18 @@ import (
 	"time"
 
 	"github.com/mendark123/mdshield/internal/engine"
+	"github.com/mendark123/mdshield/internal/feeds"
 )
+
+// FeedsResponse describes blocklists and country blocking.
+type FeedsResponse struct {
+	Lists          []feeds.Status `json:"lists"`
+	Deny           []string       `json:"deny"`
+	AllowOnly      []string       `json:"allow_only"`
+	AllowOnlyPorts []string       `json:"allow_only_ports"`
+	Warnings       []string       `json:"warnings"`
+	Attribution    string         `json:"attribution"`
+}
 
 // UserHeader carries the web user name for the audit log.
 const UserHeader = "X-MDShield-User"

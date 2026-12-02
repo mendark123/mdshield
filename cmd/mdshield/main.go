@@ -20,6 +20,7 @@ import (
 	"github.com/mendark123/mdshield/internal/config"
 	"github.com/mendark123/mdshield/internal/daemon"
 	"github.com/mendark123/mdshield/internal/engine"
+	"github.com/mendark123/mdshield/internal/feeds"
 	"github.com/mendark123/mdshield/internal/hostenv"
 	"github.com/mendark123/mdshield/internal/lists"
 	"github.com/mendark123/mdshield/internal/nft"
@@ -50,6 +51,10 @@ Addresses (IP or CIDR):
   remove <ip>                    remove from allow, deny and temporary lists
   grep <ip>                      show every place an address appears
   bans                           list temporary bans
+
+Blocklists and countries:
+  update-lists                   download blocklists and country data now
+  lists                          show blocklists and country blocking
 
 Detection:
   daemon                         run the log-watching daemon
@@ -104,7 +109,12 @@ func run(cfgPath, cmd string, args []string) error {
 	if err != nil {
 		return err
 	}
+	eng.Version = version
 	switch cmd {
+	case "update-lists":
+		return cmdUpdateLists(eng)
+	case "lists":
+		return cmdLists(eng)
 	case "start", "restart", "reload":
 		return cmdStart(eng, len(args) > 0 && args[0] == "--boot")
 	case "stop":
@@ -177,6 +187,9 @@ func cmdStart(eng *engine.Engine, boot bool) error {
 	if err != nil {
 		return err
 	}
+	for _, w := range res.Warnings {
+		fmt.Println("Warning:", w)
+	}
 	if res.Testing {
 		fmt.Printf("Firewall loaded in TESTING mode.\n"+
 			"Run 'mdshield confirm' before %s (in %s) or the previous rules are restored automatically.\n"+
@@ -238,6 +251,31 @@ func cmdStatus(eng *engine.Engine) error {
 		fmt.Printf("Docker:    %s\n", why)
 	}
 	fmt.Printf("SELinux:   %s\n", hostenv.SELinuxSummary())
+	if len(c.Blocklist) > 0 || c.Countries.Active() {
+		total, lists := 0, 0
+		for _, st := range eng.Feeds().Statuses(c) {
+			if st.Kind == "blocklist" && st.Enabled {
+				lists++
+				total += st.Entries
+			}
+		}
+		if lists > 0 {
+			fmt.Printf("Blocklists: %d %s, %d networks (details: mdshield lists)\n", lists, plural(lists, "list", "lists"), total)
+		}
+		if len(c.Countries.Deny) > 0 {
+			fmt.Printf("Countries: blocking %s\n", strings.Join(c.Countries.Deny, ", "))
+		}
+		if len(c.Countries.AllowOnly) > 0 {
+			ports := "all ports"
+			if len(c.Countries.AllowOnlyPorts) > 0 {
+				ports = "ports " + strings.Join(c.Countries.AllowOnlyPorts, ", ")
+			}
+			fmt.Printf("Countries: only %s may connect (%s)\n", strings.Join(c.Countries.AllowOnly, ", "), ports)
+		}
+		for _, w := range eng.Warnings() {
+			fmt.Println("Warning:  ", w)
+		}
+	}
 	return cmdBans(eng)
 }
 
@@ -559,6 +597,92 @@ func cmdTestRule(eng *engine.Engine, args []string) error {
 		for _, s := range x.samples {
 			fmt.Printf("  sample: %s\n", s)
 		}
+	}
+	return nil
+}
+
+func plural(n int, one, many string) string {
+	if n == 1 {
+		return one
+	}
+	return many
+}
+
+func cmdUpdateLists(eng *engine.Engine) error {
+	c := eng.Cfg
+	if len(c.Blocklist) == 0 && !c.Countries.Active() {
+		fmt.Println("No blocklists or countries configured (see [[blocklist]] and [countries] in the configuration).")
+		return nil
+	}
+	fmt.Println("Downloading...")
+	res := eng.UpdateFeeds(context.Background(), true)
+	for _, st := range eng.Feeds().Statuses(c) {
+		if !st.Enabled {
+			continue
+		}
+		switch {
+		case st.Error != "":
+			fmt.Printf("  %-16s failed: %s\n", st.Name, st.Error)
+		case st.Kind == "countries":
+			fmt.Printf("  %-16s %d networks for %s\n", st.Name, st.Entries, strings.Join(append(append([]string{}, c.Countries.Deny...), c.Countries.AllowOnly...), ", "))
+		default:
+			extra := ""
+			if st.Skipped > 0 {
+				extra = fmt.Sprintf(" (%d private/reserved ranges ignored)", st.Skipped)
+			}
+			fmt.Printf("  %-16s %d %s%s\n", st.Name, st.Entries, plural(st.Entries, "network", "networks"), extra)
+		}
+	}
+	if c.Countries.Active() {
+		fmt.Println("Country data:", feeds.Attribution)
+	}
+	if res.Changed() {
+		if nft.Exists() {
+			fmt.Println("Firewall reloaded with the new lists.")
+		} else {
+			fmt.Println("Saved. The lists are loaded when the firewall starts.")
+		}
+	}
+	if len(res.Errors) > 0 {
+		return fmt.Errorf("%d download(s) failed; previous data is kept", len(res.Errors))
+	}
+	return nil
+}
+
+func cmdLists(eng *engine.Engine) error {
+	c := eng.Cfg
+	sts := eng.Feeds().Statuses(c)
+	if len(sts) == 0 {
+		fmt.Println("No blocklists or countries configured.")
+		return nil
+	}
+	w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
+	fmt.Fprintln(w, "LIST\tNETWORKS\tUPDATED\tSTATUS\tSOURCE")
+	for _, st := range sts {
+		updated := "never"
+		if !st.LastSuccess.IsZero() {
+			updated = config.FormatDuration(time.Since(st.LastSuccess).Truncate(time.Minute)) + " ago"
+			if time.Since(st.LastSuccess) < time.Minute {
+				updated = "just now"
+			}
+		}
+		status := "ok"
+		switch {
+		case !st.Enabled:
+			status = "disabled"
+		case st.Error != "":
+			status = "error: " + st.Error
+		case st.LastSuccess.IsZero():
+			status = "waiting for first download"
+		}
+		fmt.Fprintf(w, "%s\t%d\t%s\t%s\t%s\n", st.Name, st.Entries, updated, status, st.Source)
+	}
+	w.Flush()
+	for _, x := range eng.Warnings() {
+		fmt.Println("Warning:", x)
+	}
+	if c.Countries.Active() {
+		fmt.Println("Country data:", feeds.Attribution)
 	}
 	return nil
 }

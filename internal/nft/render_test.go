@@ -22,6 +22,8 @@ func fullInput() Input {
 	c.Protection.PortFlood = []config.PortFlood{{Port: 22, Proto: "tcp", Rate: "5/minute", Burst: 5}}
 	c.Protection.SMTPBlock = true
 	c.Docker.RestrictPublished = true
+	c.Countries.AllowOnly = []string{"RO"}
+	c.Countries.AllowOnlyPorts = []string{"22"}
 	c.Docker.PublishedTCP = []string{"8080", "3000-3010"}
 	return Input{
 		Docker:    true,
@@ -31,6 +33,10 @@ func fullInput() Input {
 		TempDeny:  []Timed{{netip.MustParsePrefix("203.0.113.5/32"), time.Hour}, {netip.MustParsePrefix("203.0.113.6/32"), 0}},
 		TempAllow: []Timed{{netip.MustParsePrefix("2001:db8::1/128"), time.Minute}},
 		SMTPUIDs:  []uint32{0, 89},
+		Blocklist: []netip.Prefix{netip.MustParsePrefix("45.12.0.0/16"), netip.MustParsePrefix("45.12.4.0/24"), netip.MustParsePrefix("2a06:e480::/29")},
+		CCDeny:    []netip.Prefix{netip.MustParsePrefix("5.2.0.0/24")},
+		CCAllow:   []netip.Prefix{netip.MustParsePrefix("2.16.0.0/16"), netip.MustParsePrefix("192.168.0.0/16"), netip.MustParsePrefix("2a02:2f00::/28")},
+		AllowOnly: true,
 	}
 }
 
@@ -51,6 +57,8 @@ func TestRender(t *testing.T) {
 		"meta skuid != { 0, 89 }",
 		"policy drop;",
 		"chain forward {",
+		`ip saddr @blocklist4 counter drop comment "blocklists"`,
+		"meta l4proto { tcp, udp } th dport { 22 } ct state new ip saddr != @ccallow4 counter drop",
 		"ip daddr @deny4 counter drop",
 		`iifname "br-*" accept`,
 		"ct status dnat meta l4proto tcp ct original proto-dst { 3000-3010, 8080 } accept",
@@ -59,6 +67,11 @@ func TestRender(t *testing.T) {
 		if !strings.Contains(out, want) {
 			t.Errorf("missing %q in:\n%s", want, out)
 		}
+	}
+	in2 := fullInput()
+	in2.AllowOnly = false
+	if o2, _ := Render(in2); strings.Contains(o2, "!= @ccallow4") {
+		t.Error("allow_only rule rendered although AllowOnly is false")
 	}
 	if strings.Contains(out, "203.0.113.6") {
 		t.Error("expired temp entry must not be rendered")
