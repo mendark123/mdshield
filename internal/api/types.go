@@ -37,6 +37,7 @@ type StatusResponse struct {
 	DirWatch     bool      `json:"dir_watch"`
 	Quarantine   bool      `json:"quarantine"`
 	DaemonSince  time.Time `json:"daemon_since"`
+	Conflicts    []string  `json:"conflicts,omitempty"` // other firewalls running or enabled
 }
 
 type ListEntry struct {

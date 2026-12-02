@@ -77,6 +77,16 @@ dnf install ./mdshield-0.1.0-0.1.beta2.el9.x86_64.rpm    # use the file name you
 Optional: also install the matching `mdshield-selinux-….noarch.rpm` to
 confine the daemon in its own SELinux domain (see [SELinux](#selinux)).
 
+**firewalld.** MDShield replaces it. Installing the package disables and
+masks firewalld, so it cannot start again at boot next to MDShield (with two
+firewalls, a packet must pass both and ports open in MDShield would stay
+closed). firewalld keeps running until `mdshield start` loads MDShield's
+rules, so the server is never left unfiltered; then MDShield stops it (in
+testing mode, at `mdshield confirm`). ufw is handled the same way. If
+another firewall is running or enabled anyway, `mdshield status`,
+`mdshield check`, the web interface and the central panel say so. To go
+back: `systemctl unmask firewalld && systemctl enable --now firewalld`.
+
 ### Updates
 
 The package adds the signed MDShield dnf repository

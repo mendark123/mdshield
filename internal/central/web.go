@@ -329,6 +329,7 @@ type overviewData struct {
 	Counts     map[string]int
 	TempBans   int
 	Bans24h    int
+	Conflicts  int
 	RecentBans []FleetEvent
 	Names      map[string]string
 }
@@ -352,6 +353,9 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request, sess *webauth.
 		if n.Status != nil {
 			d.TempBans += len(n.Status.TempDeny)
 			d.Bans24h += n.Status.BansLast24h
+			if len(n.Status.Conflicts) > 0 {
+				d.Conflicts++
+			}
 		}
 	}
 	d.RecentBans = s.hub.Store.Events("", 12, func(e FleetEvent) bool { return IsBan(e.Event) })

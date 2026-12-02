@@ -196,3 +196,5 @@ body.viewer main form[method="post"], body.viewer .needs-admin { display: none; 
 label.check { display: flex; align-items: center; gap: .45rem; color: var(--ink); padding-bottom: .55rem; }
 label.check input { width: 1.05rem; height: 1.05rem; }
 .strip code { color: inherit; }
+.strip.conflict { background: var(--bad-bg); color: #7d1a14; border-color: #efbdb8; }
+.tile-warn { font-size: .88rem; font-weight: 700; background: rgba(0,0,0,.22); border-radius: var(--radius-s); padding: .05rem .4rem; justify-self: start; margin: .15rem 0; }

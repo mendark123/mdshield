@@ -101,9 +101,22 @@ exit 0
 if [ -x /usr/sbin/restorecon ]; then
   /usr/sbin/restorecon -R %{_sbindir}/mdshield %{_sysconfdir}/mdshield %{_sysconfdir}/mdshield-central %{_sharedstatedir}/mdshield >/dev/null 2>&1 || :
 fi
+# MDShield replaces firewalld: disable and mask it so it cannot start next
+# to MDShield (at boot two firewalls would both filter, and ports open in
+# MDShield would stay closed). It keeps running until MDShield's rules are
+# loaded, so the server is never left unfiltered; 'mdshield start' stops it.
+if systemctl is-enabled firewalld.service >/dev/null 2>&1 || systemctl is-active firewalld.service >/dev/null 2>&1; then
+  systemctl disable firewalld.service >/dev/null 2>&1 || :
+  systemctl mask firewalld.service >/dev/null 2>&1 || :
+  if systemctl is-active mdshield.service >/dev/null 2>&1; then
+    systemctl stop firewalld.service >/dev/null 2>&1 || :
+    echo "mdshield: firewalld stopped, disabled and masked (MDShield replaces it; undo: systemctl unmask firewalld)."
+  else
+    echo "mdshield: firewalld disabled and masked; it keeps running until 'mdshield start' loads MDShield's rules (undo: systemctl unmask firewalld)."
+  fi
+fi
 if [ $1 -eq 1 ]; then
   echo "mdshield installed. Review /etc/mdshield/mdshield.toml (open ports!), then:"
-  echo "  systemctl disable --now firewalld   # if present"
   echo "  mdshield check && mdshield start && mdshield confirm"
   echo "  systemctl enable --now mdshield mdshield-daemon"
   echo "Web interface: mdshield web-user add admin, set [web] enabled = true,"
@@ -115,6 +128,9 @@ fi
 %systemd_preun mdshield.service mdshield-daemon.service mdshield-web.service mdshield-central.service
 
 %postun
+if [ $1 -eq 0 ] && systemctl is-enabled firewalld.service 2>/dev/null | grep -q masked; then
+  echo "mdshield removed. To use firewalld again: systemctl unmask firewalld && systemctl enable --now firewalld"
+fi
 %systemd_postun_with_restart mdshield-daemon.service mdshield-web.service mdshield-central.service
 
 %if %{with selinux}

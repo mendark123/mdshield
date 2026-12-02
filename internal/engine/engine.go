@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net"
 	"net/netip"
 	"os"
@@ -42,8 +43,25 @@ func (e *Engine) Feeds() *feeds.Store {
 	return st
 }
 
-// Warnings lists configuration that is not (yet) in effect.
+// Warnings lists other firewalls running next to MDShield and
+// configuration that is not (yet) in effect.
 func (e *Engine) Warnings() []string {
+	return append(hostenv.Conflicts(), e.FeedWarnings()...)
+}
+
+// TakeOver turns off other firewall managers (firewalld, ufw) once the
+// MDShield rules are in place for good: after a start outside testing mode,
+// or a confirm. Each action is logged and returned.
+func (e *Engine) TakeOver() []string {
+	done := hostenv.TakeOver()
+	for _, d := range done {
+		slog.Warn("other firewall turned off", "detail", d)
+	}
+	return done
+}
+
+// FeedWarnings lists blocklists and country data not loaded yet.
+func (e *Engine) FeedWarnings() []string {
 	var w []string
 	if nd := e.Feeds().NotDownloaded(e.Cfg); len(nd) > 0 {
 		w = append(w, fmt.Sprintf("not downloaded yet: %s (the daemon downloads them now, or run 'mdshield update-lists')", strings.Join(nd, ", ")))

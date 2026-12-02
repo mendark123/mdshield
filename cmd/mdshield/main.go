@@ -215,6 +215,9 @@ func run(cfgPath, cmd string, args []string) error {
 			return err
 		}
 		fmt.Println("Confirmed. The new rules stay in place.")
+		for _, d := range eng.TakeOver() {
+			fmt.Println("Note:", d)
+		}
 		return nil
 	case "rollback":
 		return cmdRollback(eng, args)
@@ -287,6 +290,11 @@ func cmdStart(eng *engine.Engine, boot bool) error {
 			res.Deadline.Format("15:04:05"), eng.Cfg.General.TestingTimeout, eng.CfgPath)
 	} else {
 		fmt.Println("Firewall loaded.")
+		if !boot { // at boot, systemd keeps them apart (Conflicts= in mdshield.service)
+			for _, d := range eng.TakeOver() {
+				fmt.Println("Note:", d)
+			}
+		}
 	}
 	return nil
 }
@@ -396,6 +404,9 @@ func cmdStatus(eng *engine.Engine) error {
 		fmt.Printf("Docker:    %s\n", why)
 	}
 	fmt.Printf("SELinux:   %s\n", hostenv.SELinuxSummary())
+	for _, w := range hostenv.Conflicts() {
+		fmt.Println("WARNING:  ", w)
+	}
 	if len(c.Blocklist) > 0 || c.Countries.Active() {
 		total, lists := 0, 0
 		for _, st := range eng.Feeds().Statuses(c) {
@@ -417,7 +428,7 @@ func cmdStatus(eng *engine.Engine) error {
 			}
 			fmt.Printf("Countries: only %s may connect (%s)\n", strings.Join(c.Countries.AllowOnly, ", "), ports)
 		}
-		for _, w := range eng.Warnings() {
+		for _, w := range eng.FeedWarnings() {
 			fmt.Println("Warning:  ", w)
 		}
 	}
@@ -453,6 +464,9 @@ func cmdCheck(eng *engine.Engine) error {
 		return err
 	}
 	fmt.Println("ruleset    accepted by nftables")
+	for _, w := range hostenv.Conflicts() {
+		fmt.Println("WARNING   ", w)
+	}
 	return nil
 }
 
@@ -833,7 +847,7 @@ func cmdLists(eng *engine.Engine) error {
 		fmt.Fprintf(w, "%s\t%d\t%s\t%s\t%s\n", st.Name, st.Entries, updated, status, st.Source)
 	}
 	w.Flush()
-	for _, x := range eng.Warnings() {
+	for _, x := range eng.FeedWarnings() {
 		fmt.Println("Warning:", x)
 	}
 	if c.Countries.Active() {

@@ -20,6 +20,7 @@ import (
 	"github.com/mendark123/mdshield/internal/central"
 	"github.com/mendark123/mdshield/internal/config"
 	"github.com/mendark123/mdshield/internal/engine"
+	"github.com/mendark123/mdshield/internal/hostenv"
 	"github.com/mendark123/mdshield/internal/lists"
 	"github.com/mendark123/mdshield/internal/panel"
 	"github.com/mendark123/mdshield/internal/rules"
@@ -205,6 +206,9 @@ func (d *Daemon) start(ctx context.Context, lines chan tail.Line) (int, error) {
 	}
 	pn := panel.Detect(cfg.General.Panel)
 	slog.Info("environment", "panel", orNone(pn), "rules", len(rs))
+	for _, w := range hostenv.Conflicts() {
+		slog.Warn("another firewall is active", "detail", w)
+	}
 	srcs, skipped := rules.Plan(rs, pn)
 	for name, why := range skipped {
 		slog.Debug("rule inactive", "rule", name, "reason", why)

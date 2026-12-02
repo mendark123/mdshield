@@ -4,7 +4,7 @@ Documentation=https://github.com/mendark123/mdshield
 Wants=network-pre.target
 Before=network-pre.target
 After=local-fs.target
-Conflicts=firewalld.service iptables.service ip6tables.service nftables.service
+Conflicts=firewalld.service ufw.service iptables.service ip6tables.service nftables.service
 
 [Service]
 Type=oneshot

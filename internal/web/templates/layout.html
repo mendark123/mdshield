@@ -42,6 +42,7 @@
       <form method="post" action="/firewall/confirm"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="back" value=""><button class="btn small">Keep new rules</button></form>
     </div>
     {{end}}
+    {{with .Status}}{{range .Conflicts}}<div class="strip conflict" role="alert"><strong>Another firewall:</strong> {{.}}</div>{{end}}{{end}}
     {{if .Flash}}<div class="flash {{if .FlashOK}}good{{else}}bad{{end}}" role="status">{{.Flash}}</div>{{end}}
     {{if .Error}}<div class="flash bad" role="alert"><pre>{{.Error}}</pre></div>{{end}}
     {{template "content" .}}

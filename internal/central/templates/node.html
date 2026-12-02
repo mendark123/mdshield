@@ -17,6 +17,7 @@
   <form method="post" action="/server/{{.ID}}/firewall/start"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="btn on-band">Start firewall</button></form>
   {{end}}{{end}}
 </section>
+{{with .Status}}{{range .Conflicts}}<div class="strip conflict" role="alert"><strong>Another firewall:</strong> {{.}}</div>{{end}}{{end}}
 {{if .Policy.ReadOnly}}<div class="strip">This server lets the panel view only (<code>read_only = true</code> in its <code>[central]</code> section). Changes from here are refused.</div>{{end}}
 {{end}}
 

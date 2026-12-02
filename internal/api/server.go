@@ -195,7 +195,7 @@ func (s *Server) status(w http.ResponseWriter, r *http.Request) {
 		Panel: panel.Detect(e.Cfg.General.Panel), Docker: d, DockerReason: why,
 		SELinux: hostenv.SELinuxSummary(), ConfigPath: e.CfgPath, DaemonSince: s.host.Started(),
 		ProcTracking: e.Cfg.Process.Enabled, ProcKill: e.Cfg.Process.Kill,
-		DirWatch: e.Cfg.DirWatch.Enabled, Quarantine: e.Cfg.DirWatch.Quarantine})
+		DirWatch: e.Cfg.DirWatch.Enabled, Quarantine: e.Cfg.DirWatch.Quarantine, Conflicts: hostenv.Conflicts()})
 }
 
 func listPath(c *config.Config, name string) (string, bool) {
@@ -451,6 +451,9 @@ func (s *Server) firewall(w http.ResponseWriter, r *http.Request) {
 	}
 	audit(r, map[string]string{"start": "firewall started", "restart": "firewall reloaded", "stop": "firewall stopped",
 		"confirm": "new rules confirmed"}[r.PathValue("action")])
+	if a := r.PathValue("action"); a == "confirm" || (a != "stop" && !res.Testing) {
+		e.TakeOver()
+	}
 	reply(w, res)
 }
 
