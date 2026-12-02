@@ -94,7 +94,10 @@ c status
 echo "=== daemon: temp ban, then escalation to permanent"
 $S -c $T/mdshield.toml daemon > $T/daemon.log 2>&1 &
 DP=$!
-cp "$(readlink -f /bin/sleep)" $T/kworker && (exec -a sleep $T/kworker 120) &
+# a long-running program started from a temp dir: a copy of mdshield that
+# only waits (rollback with an unknown token does nothing after the wait)
+cp $S $T/kworker
+$T/kworker -c $T/mdshield.toml rollback --wait 120 no-such-token >/dev/null 2>&1 &
 KW=$!
 mkdir -p $T/watch && printf '#!/bin/sh\necho pwned\n' > $T/watch/evil.sh && chmod +x $T/watch/evil.sh
 printf 'just text\n' > $T/watch/notes.txt
