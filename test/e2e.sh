@@ -60,7 +60,7 @@ RULE
 printf '#!/bin/sh\ncat >> %s/mail.out\n' "$T" > $T/sendmail; chmod +x $T/sendmail
 touch $T/secure
 c() { echo "\$ mdshield $*"; $S -c $T/mdshield.toml "$@"; echo "  [exit $?]"; }
-fail=0; FAILED=""; check() { if eval "$2"; then echo "  PASS: $1"; else echo "  FAIL: $1"; fail=1; FAILED="$FAILED|$1"; fi; }
+fail=0; FAILED=""; check() { if eval "$2"; then echo "  PASS: $1"; else echo "  FAIL: $1"; fail=1; FAILED="$FAILED|$1"; return 1; fi; }
 
 ip link set lo up 2>/dev/null || python3 -c '
 import socket, fcntl, struct
