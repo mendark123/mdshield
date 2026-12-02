@@ -53,9 +53,9 @@
 
   <section class="panel">
     <h2>Recent activity</h2>
-    {{if $.Data}}
+    {{if $.Data.Events}}
     <ol class="events">
-      {{range $.Data}}<li class="lvl-{{.Level}}"><time>{{clock .Time}}</time> <span>{{.Msg}}</span>{{with .Attrs.ip}} <code>{{.}}</code>{{end}}{{with .Attrs.rule}} <em>{{.}}</em>{{end}}{{with .Attrs.user}} <em>by {{.}}</em>{{end}}</li>{{end}}
+      {{range $.Data.Events}}<li class="lvl-{{.Level}}"><time>{{clock .Time}}</time> <span>{{.Msg}}</span>{{with .Attrs.ip}} <code>{{.}}</code>{{end}}{{with .Attrs.rule}} <em>{{.}}</em>{{end}}{{with .Attrs.user}} <em>by {{.}}</em>{{end}}</li>{{end}}
     </ol>
     <a href="/activity">All activity</a>
     {{else}}<p class="empty">No activity recorded since the daemon started.</p>{{end}}
@@ -67,6 +67,8 @@
       <dt>Panel</dt><dd>{{panelName .Panel}}</dd>
       <dt>Docker</dt><dd>{{if .Docker}}Containers protected ({{.DockerReason}}){{else}}{{.DockerReason}}{{end}}</dd>
       <dt>SELinux</dt><dd>{{.SELinux}}</dd>
+      <dt>Blocklists</dt><dd>{{with $.Data}}{{if .ListCount}}{{.ListNetworks}} networks from {{.ListCount}} {{if eq .ListCount 1}}list{{else}}lists{{end}}{{else}}<a href="/feeds">none configured</a>{{end}}{{end}}</dd>
+      <dt>Countries</dt><dd>{{with $.Data.Feeds}}{{if .Deny}}blocking {{join .Deny ", "}}{{end}}{{if and .Deny .AllowOnly}}; {{end}}{{if .AllowOnly}}only {{join .AllowOnly ", "}}{{if .AllowOnlyPorts}} on port {{join .AllowOnlyPorts ", "}}{{end}}{{end}}{{if not (or .Deny .AllowOnly)}}<span class="muted">not limited</span>{{end}}{{end}}</dd>
       <dt>Allowed</dt><dd>{{.Allow}} {{if eq .Allow 1}}address{{else}}addresses{{end}}, {{.Ignore}} ignored</dd>
       <dt>Daemon</dt><dd>running for {{since .DaemonSince}}</dd>
       <dt>Testing mode</dt><dd>{{if .Testing}}on: every reload must be confirmed{{else}}off{{end}}</dd>

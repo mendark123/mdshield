@@ -50,6 +50,8 @@ Plesk, CyberPanel, CWP, InterWorx, Hestia).
 | `CONNLIMIT`, `PORTFLOOD`, `SYNFLOOD` | `[protection]` |
 | `SMTP_BLOCK` | `protection.smtp_block` |
 | `LF_PERMBLOCK` | `[ban] perm_after`, `perm_window` |
+| `csf.blocklists` | `[[blocklist]]` |
+| `CC_DENY`, `CC_ALLOW_FILTER`, `CC_ALLOW_PORTS` | `[countries] deny`, `allow_only`, `allow_only_ports` |
 | lfd + `regex.custom.pm` / `CUSTOM*_LOG` | `mdshield daemon` + `/etc/mdshield/rules.d/*.toml` |
 | `PS_*` port scan tracking | `portscan` rule + `log_dropped = true` |
 
@@ -183,8 +185,8 @@ Security design:
   (checked with `SO_PEERCRED`). Every change goes through the same
   validation as the CLI and appears in the activity log with the user's name.
 - **Authentication.** Password (PBKDF2-SHA256, 600,000 iterations) plus,
-  by default, a TOTP code from an authenticator app, with code-reuse
-  protection. 2FA can be turned off per user (`--no-2fa`,
+  by default, a TOTP code from an authenticator app (`web-user add` shows
+  a QR code to scan), with code-reuse protection. 2FA can be turned off per user (`--no-2fa`,
   `mdshield web-user 2fa <name> off`). After 5
   failures an address is locked out for 15 minutes. The bundled
   `mdshield-web` rule also bans brute-force attempts at the firewall.
@@ -195,6 +197,57 @@ Security design:
   inline scripts and no external resources.
 - **No dependencies.** Templates, CSS and the small script are embedded in
   the binary.
+
+## Blocklists and country blocking
+
+**Blocklists** (the CSF `csf.blocklists` equivalent) are external lists of
+known attackers, such as Spamhaus DROP or DShield, blocked in full:
+
+```toml
+[[blocklist]]
+name     = "spamhaus-drop"
+url      = "https://www.spamhaus.org/drop/drop_v4.json"
+interval = "24h"
+```
+
+**Countries** (CSF `CC_DENY`, `CC_ALLOW_FILTER`, `CC_ALLOW_PORTS`):
+
+```toml
+[countries]
+deny             = ["CN", "RU"]     # block these countries completely
+allow_only       = ["RO"]           # or: only these countries may connect...
+allow_only_ports = ["22"]           # ...to these ports (empty = every port)
+```
+
+```sh
+mdshield update-lists     # download now (the daemon also does it on schedule)
+mdshield lists            # what is loaded, when, and any errors
+mdshield grep 45.12.3.4   # shows the list or country that matches
+```
+
+How it stays safe:
+
+- **Downloads are cached on disk.** The firewall loads the lists at boot
+  without network access. A failed download keeps the previous data and
+  is retried after an hour.
+- **Private and reserved ranges are always ignored.** If a list contains
+  10.0.0.0/8 or 192.168.0.0/16, it can't cut off your LAN, and the allow
+  list always wins.
+- **`allow_only` takes effect only once the country data exists.** Until
+  then you get a warning instead of a firewall that drops everyone. The
+  local network always stays allowed.
+- **Downloads have size limits, timeouts and per-list intervals.** Spamhaus
+  and DShield ask for at most one download an hour.
+
+Sizes, for reference (December 2026): Spamhaus DROP has about 1,800 IPv4
+and 90 IPv6 networks, and DShield 20. Romania is about 4,800 networks,
+China 15,000 and the United States 270,000. A set of 270,000 entries loads
+in about 3 seconds and uses about 75 MB of kernel memory. Lookups during
+filtering stay instant at any size.
+
+The web interface has a **Blocklists & countries** page with the state of
+every list and a button to download them now. Country data:
+[IP Geolocation by DB-IP](https://db-ip.com) (CC BY 4.0).
 
 ## Docker and Podman
 
@@ -244,6 +297,8 @@ internal/daemon     log watching and banning (the lfd equivalent)
 internal/tail       file follower (rotation-safe) and journald follower
 internal/panel      control panel detection
 internal/hostenv    Docker/Podman and SELinux detection
+internal/feeds      blocklists and country data (download, parse, cache)
+internal/qr         QR code generator for 2FA setup
 internal/api        local JSON API on a Unix socket (served by the daemon)
 internal/auth       password hashing, TOTP 2FA, web users
 internal/web        web interface (templates and assets embedded)
@@ -254,8 +309,7 @@ test/e2e.sh         end-to-end test in a private network namespace
 
 ## Roadmap
 
-- QR code for 2FA setup, web UI translations (Romanian first)
-- Country blocking (GeoLite2 / db-ip) and external blocklists (Spamhaus DROP, DShield…)
+- Web UI translations
 - Advanced allow/deny filters (`tcp|in|d=22|s=1.2.3.4`)
 - Importer for existing CSF configuration and lists
 - Cluster synchronization, process tracking, directory watching

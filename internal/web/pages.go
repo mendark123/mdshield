@@ -68,7 +68,7 @@ func human(d time.Duration) string {
 
 func (s *Server) loadTemplates() error {
 	s.pages = map[string]*template.Template{}
-	names := []string{"login", "dashboard", "lists", "search", "rules", "rulefile", "config", "activity"}
+	names := []string{"login", "dashboard", "lists", "search", "rules", "rulefile", "config", "activity", "feeds"}
 	for _, n := range names {
 		base := "templates/layout.html"
 		if n == "login" {
@@ -118,11 +118,37 @@ func back(w http.ResponseWriter, r *http.Request, fallback string) {
 
 // ---- dashboard ----
 
+type dashData struct {
+	Events []api.Event
+	Feeds  api.FeedsResponse
+}
+
+// ListNetworks totals the networks loaded from enabled blocklists.
+func (d dashData) ListNetworks() (n int) {
+	for _, l := range d.Feeds.Lists {
+		if l.Kind == "blocklist" && l.Enabled {
+			n += l.Entries
+		}
+	}
+	return n
+}
+
+// ListCount is the number of enabled blocklists.
+func (d dashData) ListCount() (n int) {
+	for _, l := range d.Feeds.Lists {
+		if l.Kind == "blocklist" && l.Enabled {
+			n++
+		}
+	}
+	return n
+}
+
 // noise are routine daemon messages kept off the dashboard (still on Activity).
 var noise = map[string]bool{"watching": true, "environment": true, "api listening": true,
 	"mdshield daemon running": true, "reloading configuration, rules and lists": true}
 
 func (s *Server) dashboard(w http.ResponseWriter, r *http.Request, sess *session) {
+	feedInfo, _ := s.client.Feeds()
 	all, _ := s.client.Events()
 	var events []api.Event
 	for _, e := range all {
@@ -134,7 +160,7 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request, sess *session
 			break
 		}
 	}
-	s.view(w, sess, "dashboard", "dashboard", "Overview", events, "")
+	s.view(w, sess, "dashboard", "dashboard", "Overview", dashData{Events: events, Feeds: feedInfo}, "")
 }
 
 // ---- lists ----
@@ -391,6 +417,26 @@ func (s *Server) configSave(w http.ResponseWriter, r *http.Request, sess *sessio
 		}
 		http.Redirect(w, r, "/config", http.StatusSeeOther)
 	}
+}
+
+// ---- blocklists and countries ----
+
+func (s *Server) feedsPage(w http.ResponseWriter, r *http.Request, sess *session) {
+	f, err := s.client.Feeds()
+	msg := ""
+	if err != nil {
+		msg = err.Error()
+	}
+	s.view(w, sess, "feeds", "feeds", "Blocklists and countries", f, msg)
+}
+
+func (s *Server) feedsUpdate(w http.ResponseWriter, r *http.Request, sess *session) {
+	if err := s.api(sess).UpdateFeeds(); err != nil {
+		s.setFlash(sess, false, "%s", err.Error())
+	} else {
+		s.setFlash(sess, true, "Download started in the background. Reload this page in a minute to see the result.")
+	}
+	http.Redirect(w, r, "/feeds", http.StatusSeeOther)
 }
 
 // ---- activity ----

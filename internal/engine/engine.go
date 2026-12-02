@@ -569,7 +569,9 @@ func (e *Engine) Grep(a netip.Addr) ([]Finding, error) {
 		if a.Is6() {
 			v = "6"
 		}
-		for _, base := range []string{"allow", "deny", "tempallow", "tempdeny", "blocklist", "ccdeny", "ccallow"} {
+		// Blocklists and countries are answered from the cache above: asking
+		// nft about sets with hundreds of thousands of entries takes seconds.
+		for _, base := range []string{"allow", "deny", "tempallow", "tempdeny"} {
 			if nft.GetElement(base+v, a) {
 				out = append(out, Finding{"live nftables set", base + v})
 			}

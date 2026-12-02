@@ -112,6 +112,54 @@ published_udp      = []
 # Container bridge interfaces (traffic from containers is never restricted).
 interfaces         = ["docker0", "br-*", "podman*", "cni-*"]
 
+# ---------------------------------------------------------------------------
+# Blocklists (CSF csf.blocklists): external lists of known attackers, blocked
+# in full. Downloaded by the daemon on each interval and kept on disk; a
+# failed download keeps the previous data. Private and reserved ranges in a
+# list are always ignored, and the allow list always wins.
+#   format = "auto"     one address or CIDR per line, CSV, or JSON lines
+#   format = "dshield"  DShield block.txt (start, end, prefix length)
+# Check them with: mdshield update-lists && mdshield lists
+#
+# Spamhaus DROP: hijacked and criminal networks, very few false positives.
+# Spamhaus asks for downloads at most once per hour; daily is plenty.
+# [[blocklist]]
+# name     = "spamhaus-drop"
+# url      = "https://www.spamhaus.org/drop/drop_v4.json"
+# interval = "24h"
+#
+# [[blocklist]]
+# name     = "spamhaus-drop-v6"
+# url      = "https://www.spamhaus.org/drop/drop_v6.json"
+# interval = "24h"
+#
+# DShield: the top 20 attacking /24 networks of the last three days.
+# [[blocklist]]
+# name     = "dshield"
+# url      = "https://feeds.dshield.org/block.txt"
+# format   = "dshield"
+# interval = "6h"
+
+# ---------------------------------------------------------------------------
+# Country blocking (CSF CC_DENY / CC_ALLOW_FILTER), two-letter ISO codes.
+# Country data: IP Geolocation by DB-IP (https://db-ip.com), CC BY 4.0,
+# DB-IP updates it monthly; MDShield refreshes it on the interval below.
+[countries]
+# Block all traffic from these countries:
+deny = []
+# Large countries mean large sets (US: ~270,000 networks, ~75 MB of kernel
+# memory, ~3 s to load); small ones are negligible (RO: ~4,800).
+# If set, ONLY these countries may connect (on allow_only_ports, or on every
+# port when that is empty). Allow-listed addresses and the local network
+# always get through. Not enforced until the data has been downloaded.
+#   allow_only = ["RO"]
+#   allow_only_ports = ["22"]     # e.g. SSH only from Romania
+allow_only = []
+allow_only_ports = []
+interval = "7d"
+# Mirror of the DB-IP CSV (gzipped); %s is replaced by the month (YYYY-MM).
+# url = "https://mirror.example/dbip-country-lite-%s.csv.gz"
+
 [paths]
 rules_dir   = "/etc/mdshield/rules.d"
 allow_list  = "/etc/mdshield/allow.list"

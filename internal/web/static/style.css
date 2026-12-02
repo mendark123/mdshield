@@ -75,6 +75,9 @@ body[data-state="unknown"] .band { background: #4a5563; }
 /* panels */
 .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.25rem; }
 .grid > .panel:first-child { grid-column: 1 / -1; }
+.grid.two > .panel:first-child { grid-column: auto; }
+.grid.two { margin-bottom: 1.25rem; }
+.btn:disabled { opacity: .5; cursor: not-allowed; }
 .panel { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-m); padding: 1.25rem 1.4rem; margin-bottom: 1.25rem; }
 .grid .panel { margin-bottom: 0; }
 .panel h2 { margin: 0 0 .9rem; font-size: 1.08rem; }
