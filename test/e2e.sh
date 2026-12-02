@@ -18,6 +18,8 @@ smtp_block = true
 [[protection.conn_limit]]
 port = 80
 limit = 20
+[docker]
+mode = "off"
 [ban]
 perm_after = 2
 perm_window = "1h"
@@ -58,7 +60,7 @@ RULE
 printf '#!/bin/sh\ncat >> %s/mail.out\n' "$T" > $T/sendmail; chmod +x $T/sendmail
 touch $T/secure
 c() { echo "\$ mdshield $*"; $S -c $T/mdshield.toml "$@"; echo "  [exit $?]"; }
-fail=0; check() { if eval "$2"; then echo "  PASS: $1"; else echo "  FAIL: $1"; fail=1; fi; }
+fail=0; check() { if eval "$2"; then echo "  PASS: $1"; else echo "  FAIL: $1"; fail=1; FAILED="$FAILED|$1"; fi; }
 
 ip link set lo up 2>/dev/null || python3 -c '
 import socket, fcntl, struct
@@ -92,7 +94,7 @@ c status
 echo "=== daemon: temp ban, then escalation to permanent"
 $S -c $T/mdshield.toml daemon > $T/daemon.log 2>&1 &
 DP=$!
-cp /bin/sleep $T/kworker && $T/kworker 120 &
+cp "$(readlink -f /bin/sleep)" $T/kworker && (exec -a sleep $T/kworker 120) &
 KW=$!
 mkdir -p $T/watch && printf '#!/bin/sh\necho pwned\n' > $T/watch/evil.sh && chmod +x $T/watch/evil.sh
 printf 'just text\n' > $T/watch/notes.txt
@@ -138,12 +140,7 @@ echo "--- daemon log:"; sed 's/^/  /' $T/daemon.log
 
 echo "=== docker / podman forwarding rules"
 check "no forward chain without docker" "! nft list chain inet mdshield forward >/dev/null 2>&1"
-cat >> $T/mdshield.toml <<CFG
-[docker]
-mode = "on"
-restrict_published = true
-published_tcp = ["8080", "9000-9010"]
-CFG
+sed -i 's/^mode = "off"$/mode = "on"\nrestrict_published = true\npublished_tcp = ["8080", "9000-9010"]/' $T/mdshield.toml
 c restart
 check "forward chain loaded" "nft list chain inet mdshield forward >/dev/null 2>&1"
 check "deny lists apply to containers" "nft list chain inet mdshield forward | grep -q 'ip saddr @deny4'"
@@ -291,5 +288,12 @@ c restart
 check "bad config rejected, old rules kept" "nft list table inet mdshield >/dev/null 2>&1"
 cp $T/good.toml $T/mdshield.toml
 c stop
-echo; [ $fail = 0 ] && echo "ALL E2E CHECKS PASSED" || echo "SOME CHECKS FAILED"
-rm -rf $T
+echo
+if [ $fail = 0 ]; then
+  echo "ALL E2E CHECKS PASSED"
+  rm -rf $T
+  exit 0
+fi
+echo "SOME CHECKS FAILED:$FAILED" | tr '|' '\n'
+echo "--- daemon log (last 40 lines):"; tail -40 $T/daemon.log 2>/dev/null
+exit 1
