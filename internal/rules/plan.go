@@ -63,6 +63,9 @@ func Plan(rs []*Rule, panelName string) (srcs []*Source, skipped map[string]stri
 		case !r.AppliesTo(panelName):
 			skipped[r.Name] = "not for this panel (" + strings.Join(r.Panels, ", ") + ")"
 			continue
+		case !r.Installed():
+			skipped[r.Name] = "not installed (" + strings.Join(r.Requires, ", ") + ")"
+			continue
 		}
 		files := r.ExistingFiles()
 		if len(files) > 0 {

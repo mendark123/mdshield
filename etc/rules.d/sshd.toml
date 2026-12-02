@@ -6,6 +6,8 @@
 #   enabled     default true
 #   panels      only run on these panels: cpanel, directadmin, plesk, cyberpanel,
 #               cwp, interworx, hestia, none (= no panel). Empty = everywhere.
+#   requires    only run if one of these paths exists (the program the rule
+#               protects). Use it for rules on shared logs like /var/log/messages.
 #   files       log files to follow (globs allowed). Every existing file is used.
 #   journal     systemd units to follow when none of the files exist
 #               ("kernel" follows the kernel log).
@@ -27,6 +29,7 @@
 [[rule]]
 name        = "sshd"
 description = "SSH authentication failures"
+requires    = ["/usr/sbin/sshd"]
 files       = ["/var/log/secure", "/var/log/auth.log"]
 journal     = ["sshd.service"]
 patterns    = [
@@ -44,6 +47,7 @@ ban         = "1h"
 [[rule]]
 name        = "sshd-preauth"
 description = "SSH scanners and protocol probes"
+requires    = ["/usr/sbin/sshd"]
 files       = ["/var/log/secure", "/var/log/auth.log"]
 journal     = ["sshd.service"]
 patterns    = [

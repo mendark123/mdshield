@@ -49,6 +49,7 @@ type Rule struct {
 	Description string          `toml:"description"`
 	Enabled     *bool           `toml:"enabled"`
 	Panels      []string        `toml:"panels"`
+	Requires    []string        `toml:"requires"`
 	Files       []string        `toml:"files"`
 	Journal     []string        `toml:"journal"`
 	Patterns    []string        `toml:"patterns"`
@@ -102,6 +103,11 @@ func (r *Rule) Compile() error {
 			add("file %q must be an absolute path", f)
 		} else if _, err := filepath.Match(f, ""); err != nil {
 			add("file %q: bad glob pattern", f)
+		}
+	}
+	for _, f := range r.Requires {
+		if !filepath.IsAbs(f) {
+			add("requires %q must be an absolute path", f)
 		}
 	}
 	for _, u := range r.Journal {
@@ -218,6 +224,22 @@ func LoadFile(path string) ([]*Rule, error) {
 		return nil, errors.Join(errs...)
 	}
 	return f.Rule, nil
+}
+
+// Installed reports whether the program the rule protects is present: true
+// when requires is empty or at least one listed path exists. This keeps
+// rules off shared logs (/var/log/messages, /var/log/maillog) when their
+// service is not installed.
+func (r *Rule) Installed() bool {
+	if len(r.Requires) == 0 {
+		return true
+	}
+	for _, p := range r.Requires {
+		if _, err := os.Stat(p); err == nil {
+			return true
+		}
+	}
+	return false
 }
 
 // MaxGlobFiles caps how many files one glob may expand to.

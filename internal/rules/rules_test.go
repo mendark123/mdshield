@@ -2,6 +2,8 @@ package rules
 
 import (
 	"net/netip"
+
+	"github.com/mendark123/mdshield/internal/config"
 	"os"
 	"path/filepath"
 	"strings"
@@ -123,5 +125,28 @@ func TestShippedRules(t *testing.T) {
 	}
 	if len(rs) == 0 {
 		t.Fatal("no rules loaded")
+	}
+}
+
+func TestRequires(t *testing.T) {
+	dir := t.TempDir()
+	present := filepath.Join(dir, "present")
+	os.WriteFile(present, nil, 0o600)
+	logf := filepath.Join(dir, "shared.log")
+	os.WriteFile(logf, nil, 0o600)
+	mk := func(name, req string) *Rule {
+		r := &Rule{Name: name, Files: []string{logf}, Patterns: []string{"x %IP%"}, Threshold: 1,
+			Window: config.Duration{Duration: time.Minute}, Ban: config.Duration{Duration: time.Hour}, Requires: []string{req}}
+		if err := r.Compile(); err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	srcs, skipped := Plan([]*Rule{mk("installed", present), mk("missing", filepath.Join(dir, "nope"))}, "")
+	if len(srcs) != 1 || len(srcs[0].Rules) != 1 || srcs[0].Rules[0].Name != "installed" {
+		t.Fatalf("wrong plan: %+v", srcs)
+	}
+	if !strings.HasPrefix(skipped["missing"], "not installed") {
+		t.Fatalf("skip reason: %q", skipped["missing"])
 	}
 }

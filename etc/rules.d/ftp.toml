@@ -3,6 +3,7 @@
 [[rule]]
 name        = "pure-ftpd"
 description = "Pure-FTPd login failures (cPanel default)"
+requires    = ["/usr/sbin/pure-ftpd", "/usr/local/sbin/pure-ftpd"]
 files       = ["/var/log/messages", "/var/log/syslog"]
 journal     = ["pure-ftpd.service"]
 patterns    = [
@@ -15,6 +16,7 @@ ban         = "1h"
 [[rule]]
 name        = "vsftpd"
 description = "vsftpd login failures"
+requires    = ["/usr/sbin/vsftpd"]
 files       = ["/var/log/vsftpd.log"]
 journal     = ["vsftpd.service"]
 patterns    = [
@@ -27,6 +29,7 @@ ban         = "1h"
 [[rule]]
 name        = "proftpd"
 description = "ProFTPD login failures (DirectAdmin default)"
+requires    = ["/usr/sbin/proftpd", "/usr/local/sbin/proftpd"]
 files       = ["/var/log/proftpd/auth.log", "/var/log/secure", "/var/log/messages"]
 journal     = ["proftpd.service"]
 patterns    = [
