@@ -1,0 +1,19 @@
+# MDShield packages, signed with the MDShield release key.
+# Updates: dnf upgrade mdshield   (automatic: dnf install dnf-automatic)
+
+[mdshield]
+name=MDShield - EL$releasever
+baseurl=https://mendark123.github.io/mdshield/stable/el$releasever/
+enabled=1
+gpgcheck=1
+gpgkey=https://mendark123.github.io/mdshield/RPM-GPG-KEY-mdshield
+metadata_expire=6h
+
+# Pre-releases (betas). Enable with: dnf config-manager --set-enabled mdshield-testing
+[mdshield-testing]
+name=MDShield testing (betas) - EL$releasever
+baseurl=https://mendark123.github.io/mdshield/testing/el$releasever/
+enabled=0
+gpgcheck=1
+gpgkey=https://mendark123.github.io/mdshield/RPM-GPG-KEY-mdshield
+metadata_expire=6h

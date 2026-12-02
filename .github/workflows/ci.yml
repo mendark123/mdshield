@@ -32,6 +32,18 @@ jobs:
         run: |
           sudo env "PATH=$PATH" go test ./internal/nft/
           sudo unshare -n test/e2e.sh
+      # A throwaway key so every build tests signing and the dnf repository.
+      # It is never used for releases and never trusted anywhere.
+      - name: create CI test signing key
+        run: |
+          export GNUPGHOME=$(mktemp -d)
+          gpg --batch --passphrase '' --quick-gen-key "MDShield CI test key (untrusted)" rsa3072 sign 1d
+          mkdir -p ci-key && gpg --batch --armor --export-secret-keys > ci-key/key.asc
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ci-test-key
+          path: ci-key/key.asc
+          retention-days: 1
 
   rpm:
     needs: test
@@ -44,8 +56,12 @@ jobs:
     timeout-minutes: 20
     steps:
       # short mirror timeouts with retries: a slow mirror is skipped instead of hanging the job
-      - run: dnf install -y --setopt=timeout=30 --setopt=retries=5 --setopt=fastestmirror=True git golang make rpm-build systemd-rpm-macros selinux-policy-devel tar
+      - run: dnf install -y --setopt=timeout=30 --setopt=retries=5 --setopt=fastestmirror=True git golang make rpm-build rpm-sign gnupg2 systemd-rpm-macros selinux-policy-devel tar
       - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: ci-test-key
+          path: /tmp/ci-key
       - name: build RPMs (including the SELinux module)
         env:
           RELEASE_TAG: ${{ inputs.release_tag }}
@@ -70,6 +86,26 @@ jobs:
           rpmbuild -ba --define "md_version $VERSION" --define "md_release $RELEASE" dist/mdshield.spec
           mkdir -p out && cp ~/rpmbuild/RPMS/*/*.rpm out/
           ls -la out
+      - name: sign RPMs
+        env:
+          RPM_SIGNING_KEY: ${{ secrets.RPM_SIGNING_KEY }}
+          IS_RELEASE: ${{ startsWith(github.ref, 'refs/tags/v') || inputs.release_tag != '' }}
+        run: |
+          KEY="$RPM_SIGNING_KEY"
+          if [ -z "$KEY" ]; then
+            if [ "$IS_RELEASE" = "true" ]; then
+              echo "::error::releases must be signed: add the RPM_SIGNING_KEY secret (see RELEASING.md)"; exit 1
+            fi
+            echo "::notice::no RPM_SIGNING_KEY: signing with the throwaway CI test key"
+            KEY=$(cat /tmp/ci-key/key.asc)
+          fi
+          export GNUPGHOME=$(mktemp -d)
+          echo "$KEY" | gpg --batch --import
+          FPR=$(gpg --batch --list-secret-keys --with-colons | awk -F: '/^fpr/ {print $10; exit}')
+          rpmsign --define "_gpg_name $FPR" --addsign out/*.rpm
+          gpg --batch --armor --export "$FPR" > /tmp/key.asc
+          rpm --import /tmp/key.asc
+          rpm -K out/*.rpm
       - name: artifact name
         id: name
         run: echo "name=rpms-$(echo '${{ matrix.image }}' | tr ':' '-')" >> "$GITHUB_OUTPUT"
@@ -78,10 +114,51 @@ jobs:
           name: ${{ steps.name.outputs.name }}
           path: out/*.rpm
 
+  # Builds the dnf repository from this run's packages and installs MDShield
+  # from it on a clean system with signature checking, as a server would.
+  repo-test:
+    needs: rpm
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    container: almalinux:9
+    timeout-minutes: 15
+    steps:
+      - run: dnf install -y --setopt=timeout=30 --setopt=retries=5 createrepo_c gnupg2 rpm
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: rpms
+          merge-multiple: true
+      - uses: actions/download-artifact@v4
+        with:
+          name: ci-test-key
+          path: /tmp/ci-key
+      - name: build repository and install from it
+        env:
+          RPM_SIGNING_KEY: ${{ secrets.RPM_SIGNING_KEY }}
+          LOCAL_RPMS: rpms
+        run: |
+          [ -n "$RPM_SIGNING_KEY" ] || export RPM_SIGNING_KEY="$(cat /tmp/ci-key/key.asc)"
+          dist/build-repo.sh /srv/site
+          ls -R /srv/site | head -40
+          cat > /etc/yum.repos.d/mdshield-test.repo <<REPO
+          [mdshield-test]
+          name=MDShield CI test repository
+          baseurl=file:///srv/site/testing/el9/
+          gpgcheck=1
+          gpgkey=file:///srv/site/RPM-GPG-KEY-mdshield
+          REPO
+          dnf install -y mdshield mdshield-selinux
+          rpm -q mdshield mdshield-selinux
+          mdshield version
+          test -f /etc/yum.repos.d/mdshield.repo
+          rpm -V mdshield
+          echo "installed from the signed repository: OK"
+
   release:
     timeout-minutes: 10
     if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.release_tag != '')
-    needs: rpm
+    needs: [rpm, repo-test]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -99,3 +176,35 @@ jobs:
           generate_release_notes: true
           # tags like v0.1.0-beta.1 are published as pre-releases
           prerelease: ${{ contains(inputs.release_tag || github.ref_name, '-') }}
+
+  # Publishes a signed dnf repository on GitHub Pages from all releases:
+  #   https://<owner>.github.io/mdshield/{stable,testing}/el{9,10}/
+  repo:
+    needs: release
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: check signing key
+        env:
+          RPM_SIGNING_KEY: ${{ secrets.RPM_SIGNING_KEY }}
+        run: |
+          test -n "$RPM_SIGNING_KEY" || { echo "::error::add the RPM_SIGNING_KEY secret to publish the dnf repository (see RELEASING.md)"; exit 1; }
+      - run: sudo apt-get update && sudo apt-get install -y createrepo-c rpm
+      - name: build repository from release packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RPM_SIGNING_KEY: ${{ secrets.RPM_SIGNING_KEY }}
+        run: dist/build-repo.sh site
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - id: deploy
+        uses: actions/deploy-pages@v4

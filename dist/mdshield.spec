@@ -76,6 +76,7 @@ install -D -m 0644 dist/mdshield.service %{buildroot}%{_unitdir}/mdshield.servic
 install -D -m 0644 dist/mdshield-daemon.service %{buildroot}%{_unitdir}/mdshield-daemon.service
 install -D -m 0644 dist/mdshield-web.service %{buildroot}%{_unitdir}/mdshield-web.service
 install -D -m 0644 dist/mdshield.sysusers %{buildroot}%{_sysusersdir}/mdshield.conf
+install -D -m 0644 dist/mdshield.repo %{buildroot}%{_sysconfdir}/yum.repos.d/mdshield.repo
 %if %{with selinux}
 install -D -m 0644 dist/selinux/mdshield.pp %{buildroot}%{_datadir}/selinux/packages/mdshield.pp
 %endif
@@ -131,6 +132,7 @@ fi
 %{_unitdir}/mdshield-daemon.service
 %{_unitdir}/mdshield-web.service
 %{_sysusersdir}/mdshield.conf
+%config(noreplace) %{_sysconfdir}/yum.repos.d/mdshield.repo
 %dir %attr(0750,root,mdshield-web) %{_sysconfdir}/mdshield
 %dir %attr(0750,root,root) %{_sysconfdir}/mdshield/rules.d
 %config(noreplace) %attr(0640,root,mdshield-web) %{_sysconfdir}/mdshield/mdshield.toml

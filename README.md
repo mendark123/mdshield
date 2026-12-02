@@ -60,11 +60,35 @@ Download the package for your system from
 EL9, `el10` for EL10) and install it:
 
 ```sh
-dnf install ./mdshield-0.1.0-0.1.beta1.el9.x86_64.rpm    # use the file name you downloaded
+dnf install ./mdshield-0.1.0-0.1.beta2.el9.x86_64.rpm    # use the file name you downloaded
 ```
 
 Optional: also install the matching `mdshield-selinux-….noarch.rpm` to
 confine the daemon in its own SELinux domain (see [SELinux](#selinux)).
+
+### Updates
+
+The package adds the signed MDShield dnf repository
+(`/etc/yum.repos.d/mdshield.repo`), so later versions come with:
+
+```sh
+dnf upgrade mdshield
+```
+
+Betas are published only to the `mdshield-testing` repository:
+`dnf config-manager --set-enabled mdshield-testing`.
+
+For automatic updates, use the standard EL tool:
+
+```sh
+dnf install dnf-automatic
+# /etc/dnf/automatic.conf: apply_updates = yes (install) or no (download and notify)
+systemctl enable --now dnf-automatic.timer
+```
+
+An update restarts the detection daemon and the web interface. The loaded
+firewall rules stay in the kernel the whole time, so the server is never
+left unprotected during an upgrade.
 
 ## Install (from source)
 
