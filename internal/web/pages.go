@@ -68,7 +68,7 @@ func human(d time.Duration) string {
 
 func (s *Server) loadTemplates() error {
 	s.pages = map[string]*template.Template{}
-	names := []string{"login", "dashboard", "lists", "search", "rules", "rulefile", "config", "activity", "feeds"}
+	names := []string{"login", "dashboard", "lists", "search", "rules", "rulefile", "config", "activity", "feeds", "blocklists"}
 	for _, n := range names {
 		base := "templates/layout.html"
 		if n == "login" {
@@ -436,6 +436,25 @@ func (s *Server) feedsUpdate(w http.ResponseWriter, r *http.Request, sess *sessi
 	} else {
 		s.setFlash(sess, true, "Download started in the background. Reload this page in a minute to see the result.")
 	}
+	http.Redirect(w, r, "/feeds", http.StatusSeeOther)
+}
+
+func (s *Server) blocklistsPage(w http.ResponseWriter, r *http.Request, sess *session) {
+	text, err := s.client.Blocklists()
+	msg := ""
+	if err != nil {
+		msg = err.Error()
+	}
+	s.view(w, sess, "blocklists", "feeds", "Edit blocklists", configView{Text: text}, msg)
+}
+
+func (s *Server) blocklistsSave(w http.ResponseWriter, r *http.Request, sess *session) {
+	text := strings.ReplaceAll(r.PostFormValue("text"), "\r\n", "\n")
+	if err := s.api(sess).SaveBlocklists(text); err != nil {
+		s.view(w, sess, "blocklists", "feeds", "Edit blocklists", configView{Text: text}, "Not saved:\n"+err.Error())
+		return
+	}
+	s.setFlash(sess, true, "Blocklists saved. Disabled lists stopped blocking; newly enabled lists are downloading now.")
 	http.Redirect(w, r, "/feeds", http.StatusSeeOther)
 }
 

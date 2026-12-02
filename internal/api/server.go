@@ -140,6 +140,8 @@ func (s *Server) routes() http.Handler {
 	m.HandleFunc("GET /v1/events", s.events)
 	m.HandleFunc("GET /v1/feeds", s.feeds)
 	m.HandleFunc("POST /v1/feeds/update", s.updateFeeds)
+	m.HandleFunc("GET /v1/blocklists", s.getBlocklists)
+	m.HandleFunc("POST /v1/blocklists", s.saveBlocklists)
 	return m
 }
 
@@ -576,5 +578,39 @@ func (s *Server) updateFeeds(w http.ResponseWriter, r *http.Request) {
 	s.host.UpdateFeeds()
 	audit(r, "external list update requested")
 	w.WriteHeader(http.StatusAccepted)
+	reply(w, struct{}{})
+}
+
+func (s *Server) getBlocklists(w http.ResponseWriter, r *http.Request) {
+	t, err := s.host.Engine().BlocklistsText()
+	if err != nil {
+		fail(w, http.StatusInternalServerError, err)
+		return
+	}
+	reply(w, TextResponse{Text: t})
+}
+
+// saveBlocklists writes the file, reloads the ruleset (so disabled lists
+// stop blocking at once) and lets the daemon download newly enabled lists.
+func (s *Server) saveBlocklists(w http.ResponseWriter, r *http.Request) {
+	var req TextRequest
+	if !decode(w, r, &req) {
+		return
+	}
+	cur := s.host.Engine()
+	if err := cur.SaveBlocklists(req.Text); err != nil {
+		fail(w, http.StatusUnprocessableEntity, err)
+		return
+	}
+	audit(r, "blocklists saved")
+	if e, err := engine.Load(cur.CfgPath); err == nil {
+		e.Version = cur.Version
+		if err := e.Reapply(); err != nil {
+			slog.Error("reloading the firewall after a blocklist change failed", "err", err)
+		}
+	}
+	if err := s.host.Reload(); err != nil {
+		slog.Error("daemon reload after blocklist change failed", "err", err)
+	}
 	reply(w, struct{}{})
 }

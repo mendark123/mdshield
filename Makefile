@@ -24,6 +24,7 @@ install: build
 	install -d -m 0700 $(DESTDIR)/var/lib/mdshield
 	install -m 0600 etc/mdshield.toml $(DESTDIR)/etc/mdshield/mdshield.toml
 	install -m 0600 etc/allow.list etc/deny.list etc/ignore.list $(DESTDIR)/etc/mdshield/
+	install -m 0644 etc/blocklists.toml $(DESTDIR)/etc/mdshield/
 	install -m 0644 etc/rules.d/*.toml $(DESTDIR)/etc/mdshield/rules.d/
 	install -D -m 0644 dist/mdshield.service $(DESTDIR)$(PREFIX)/lib/systemd/system/mdshield.service
 	install -D -m 0644 dist/mdshield-daemon.service $(DESTDIR)$(PREFIX)/lib/systemd/system/mdshield-daemon.service

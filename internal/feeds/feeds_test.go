@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/netip"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -170,29 +171,32 @@ func TestLiveFeeds(t *testing.T) {
 	}
 	fetch := HTTPFetcher("ci")
 	ctx := context.Background()
-	for _, c := range []struct {
-		url, format string
-		min         int
-	}{
-		{"https://www.spamhaus.org/drop/drop_v4.json", "auto", 100},
-		{"https://www.spamhaus.org/drop/drop_v6.json", "auto", 5},
-		{"https://feeds.dshield.org/block.txt", "dshield", 5},
-	} {
-		data, err := fetch(ctx, c.url)
+	shipped, err := os.ReadFile(filepath.Join("..", "..", "etc", "blocklists.toml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	lists, err := config.ParseBlocklists(shipped)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, b := range lists {
+		data, err := fetch(ctx, b.URL)
 		if err != nil {
-			t.Errorf("%s: %v", c.url, err)
+			t.Errorf("%s (%s): %v", b.Name, b.URL, err)
 			continue
 		}
-		ps, err := Parse(bytes.NewReader(data), c.format, 200000)
+		if len(data) > 2 && data[0] == 0x1f && data[1] == 0x8b {
+			data, _ = gunzip(data)
+		}
+		ps, err := Parse(bytes.NewReader(data), b.Format, b.MaxEntries)
 		kept, skipped := FilterReserved(ps)
-		t.Logf("%s: %d bytes, %d entries, %d reserved skipped, first %v", c.url, len(data), len(kept), skipped, kept[:min(3, len(kept))])
-		if err != nil || len(kept) < c.min {
-			t.Errorf("%s: parsed %d entries (want >= %d), err %v", c.url, len(kept), c.min, err)
+		t.Logf("%-18s %8d bytes %7d entries %4d reserved skipped  first %v", b.Name, len(data), len(kept), skipped, kept[:min(2, len(kept))])
+		if err != nil || len(kept) < 5 {
+			t.Errorf("%s: parsed %d entries, err %v", b.Name, len(kept), err)
 		}
 	}
 	now := time.Now().UTC()
 	var data []byte
-	var err error
 	for _, m := range []time.Time{now, now.AddDate(0, -1, 0)} {
 		u := fmt.Sprintf(DBIPURL, m.Format("2006-01"))
 		if data, err = fetch(ctx, u); err == nil {

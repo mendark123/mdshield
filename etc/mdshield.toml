@@ -113,32 +113,8 @@ published_udp      = []
 interfaces         = ["docker0", "br-*", "podman*", "cni-*"]
 
 # ---------------------------------------------------------------------------
-# Blocklists (CSF csf.blocklists): external lists of known attackers, blocked
-# in full. Downloaded by the daemon on each interval and kept on disk; a
-# failed download keeps the previous data. Private and reserved ranges in a
-# list are always ignored, and the allow list always wins.
-#   format = "auto"     one address or CIDR per line, CSV, or JSON lines
-#   format = "dshield"  DShield block.txt (start, end, prefix length)
-# Check them with: mdshield update-lists && mdshield lists
-#
-# Spamhaus DROP: hijacked and criminal networks, very few false positives.
-# Spamhaus asks for downloads at most once per hour; daily is plenty.
-# [[blocklist]]
-# name     = "spamhaus-drop"
-# url      = "https://www.spamhaus.org/drop/drop_v4.json"
-# interval = "24h"
-#
-# [[blocklist]]
-# name     = "spamhaus-drop-v6"
-# url      = "https://www.spamhaus.org/drop/drop_v6.json"
-# interval = "24h"
-#
-# DShield: the top 20 attacking /24 networks of the last three days.
-# [[blocklist]]
-# name     = "dshield"
-# url      = "https://feeds.dshield.org/block.txt"
-# format   = "dshield"
-# interval = "6h"
+# Blocklists (CSF csf.blocklists) live in their own file:
+#   /etc/mdshield/blocklists.toml   (see paths.blocklists)
 
 # ---------------------------------------------------------------------------
 # Country blocking (CSF CC_DENY / CC_ALLOW_FILTER), two-letter ISO codes.
@@ -168,6 +144,7 @@ ignore_list = "/etc/mdshield/ignore.list"
 state_dir   = "/var/lib/mdshield"
 web_users   = "/etc/mdshield/web-users.toml"
 socket      = "/run/mdshield/api.sock"
+blocklists  = "/etc/mdshield/blocklists.toml"
 
 [web]
 # Web interface, served by mdshield-web.service as an unprivileged user.

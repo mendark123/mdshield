@@ -713,3 +713,59 @@ func (e *Engine) GetStatus() (Status, error) {
 	}
 	return s, nil
 }
+
+// Reapply reloads the ruleset (without testing mode) if the firewall is
+// running; used after list changes that only add or remove external lists.
+func (e *Engine) Reapply() error {
+	if !live() {
+		return nil
+	}
+	return e.reapply()
+}
+
+// BlocklistsText returns the blocklists file.
+func (e *Engine) BlocklistsText() (string, error) {
+	b, err := os.ReadFile(e.Cfg.Paths.Blocklists)
+	if os.IsNotExist(err) {
+		return "", nil
+	}
+	return string(b), err
+}
+
+// SaveBlocklists validates text and replaces the blocklists file, keeping
+// its owner and mode. Names must not clash with [[blocklist]] entries that
+// are still in the main configuration.
+func (e *Engine) SaveBlocklists(text string) error {
+	bl, err := config.ParseBlocklists([]byte(text))
+	if err != nil {
+		return err
+	}
+	main, err := config.Parse(mustRead(e.CfgPath))
+	if err != nil {
+		return err
+	}
+	main.Blocklist = append(main.Blocklist, bl...)
+	if err := main.Validate(); err != nil {
+		return err
+	}
+	perm := os.FileMode(0o644)
+	uid, gid := -1, -1
+	if st, err := os.Stat(e.Cfg.Paths.Blocklists); err == nil {
+		perm = st.Mode().Perm()
+		if sys, ok := st.Sys().(*syscall.Stat_t); ok {
+			uid, gid = int(sys.Uid), int(sys.Gid)
+		}
+	}
+	if err := lists.WriteAtomic(e.Cfg.Paths.Blocklists, []byte(text), perm); err != nil {
+		return err
+	}
+	if uid >= 0 {
+		os.Chown(e.Cfg.Paths.Blocklists, uid, gid)
+	}
+	return nil
+}
+
+func mustRead(path string) []byte {
+	b, _ := os.ReadFile(path)
+	return b
+}

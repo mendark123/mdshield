@@ -169,3 +169,12 @@ func (c *Client) Feeds() (FeedsResponse, error) {
 func (c *Client) UpdateFeeds() error {
 	return c.do("POST", "/v1/feeds/update", nil, nil)
 }
+
+func (c *Client) Blocklists() (string, error) {
+	var r TextResponse
+	return r.Text, c.do("GET", "/v1/blocklists", nil, &r)
+}
+
+func (c *Client) SaveBlocklists(text string) error {
+	return c.do("POST", "/v1/blocklists", TextRequest{Text: text}, nil)
+}

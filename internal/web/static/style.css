@@ -95,6 +95,8 @@ textarea.code { width: 100%; line-height: 1.45; tab-size: 4; resize: vertical; }
 .inline .grow { flex: 1 1 14rem; }
 .stack { display: grid; gap: .9rem; }
 .buttons { display: flex; gap: .6rem; align-items: center; flex-wrap: wrap; }
+.buttons form { margin: 0; }
+a.btn { display: inline-block; text-decoration: none; }
 .btn { font: inherit; font-weight: 600; background: var(--ink); color: #fff; border: 0; border-radius: var(--radius-s); padding: .55rem 1.1rem; cursor: pointer; }
 .btn:hover { background: #2c3a4b; }
 .btn.danger { background: var(--bad); }

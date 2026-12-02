@@ -17,11 +17,14 @@
   </section>
   <section class="panel">
     <h2>Change these settings</h2>
-    <p>Lists go in <code>[[blocklist]]</code> sections and countries in <code>[countries]</code> in the <a href="/config">configuration</a>. Examples are in the file comments.</p>
-    <form method="post" action="/feeds/update">
-      <input type="hidden" name="csrf" value="{{.CSRF}}">
-      <button class="btn quiet" {{if not $v.Lists}}disabled{{end}}>Download all lists now</button>
-    </form>
+    <p>Turn lists on or off in the blocklists file. Countries are set in <code>[countries]</code> in the <a href="/config">configuration</a>.</p>
+    <div class="buttons">
+      <a class="btn" href="/feeds/edit">Edit blocklists</a>
+      <form method="post" action="/feeds/update">
+        <input type="hidden" name="csrf" value="{{.CSRF}}">
+        <button class="btn quiet" {{if not $v.Lists}}disabled{{end}}>Download enabled lists now</button>
+      </form>
+    </div>
   </section>
 </div>
 
@@ -40,7 +43,7 @@
       </tr>{{end}}
     </tbody>
   </table>
-  {{else}}<p class="empty">No lists configured. Add a <code>[[blocklist]]</code> section or a country in the configuration to start.</p>{{end}}
+  {{else}}<p class="empty">No lists configured. <a href="/feeds/edit">Edit blocklists</a> to add one.</p>{{end}}
   {{if or $v.Deny $v.AllowOnly}}<p class="files"><a href="https://db-ip.com" rel="noopener">IP Geolocation by DB-IP</a></p>{{end}}
 </section>
 {{end}}

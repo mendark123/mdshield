@@ -27,6 +27,7 @@ allow_list = "$T/allow.list"
 deny_list = "$T/deny.list"
 ignore_list = "$T/ignore.list"
 state_dir = "$T/state"
+blocklists = "$T/blocklists.toml"
 CFG
 cat > $T/rules.d/test.toml <<RULE
 [[rule]]
@@ -121,8 +122,7 @@ printf '2.16.0.0,2.16.255.255,RO\n5.2.0.0,5.2.0.255,CN\n2a02:2f00::,2a02:2f0f:ff
 python3 -m http.server 18080 --bind 127.0.0.1 --directory $FD >/dev/null 2>&1 &
 HP=$!
 sleep 1
-cat >> $T/mdshield.toml <<CFG
-
+cat > $T/blocklists.toml <<CFG
 [[blocklist]]
 name = "drop"
 url = "http://127.0.0.1:18080/drop.json"
@@ -132,6 +132,13 @@ name = "dshield"
 url = "http://127.0.0.1:18080/block.txt"
 format = "dshield"
 interval = "6h"
+
+[[blocklist]]
+name = "unused"
+url = "http://127.0.0.1:18080/none.txt"
+enabled = false
+CFG
+cat >> $T/mdshield.toml <<CFG
 
 [countries]
 deny = ["CN"]
@@ -154,9 +161,14 @@ check "grep names the blocklist"           "$S -c $T/mdshield.toml grep 45.12.3.
 check "grep names the country"             "$S -c $T/mdshield.toml grep 2.16.1.1 | grep -q 'country RO (allowed)'"
 c lists
 c status | grep -E "Blocklists|Countries"
+c lists | grep -q "unused.*disabled" && echo "  PASS: disabled list shown, not downloaded" || { echo "  FAIL: disabled list"; fail=1; }
 rm -f $FD/drop.json
 c update-lists >/dev/null 2>&1
 check "failed download keeps old data"     "nft get element inet mdshield blocklist4 { 45.12.3.4 } >/dev/null 2>&1"
+sed -i '0,/name = "drop"/s//name = "drop"\nenabled = false/' $T/blocklists.toml
+c restart >/dev/null
+check "disabled list stops blocking"       "! nft get element inet mdshield blocklist4 { 45.12.3.4 } >/dev/null 2>&1"
+check "other lists keep blocking"          "nft get element inet mdshield blocklist4 { 83.222.191.7 } >/dev/null 2>&1"
 kill $HP 2>/dev/null
 
 echo "=== testing mode + rollback"

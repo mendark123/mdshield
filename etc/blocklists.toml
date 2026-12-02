@@ -1,0 +1,76 @@
+# /etc/mdshield/blocklists.toml - external blocklists (like CSF csf.blocklists)
+#
+# Each [[blocklist]] is a list of known attackers that is blocked in full.
+# Set enabled = true to use one, then run: mdshield update-lists
+# The daemon keeps them current; the web interface shows their state.
+#
+#   name         unique id (lowercase letters, digits, - and _)
+#   url          http(s) address of the list
+#   format       "auto"    (default) one address or CIDR per line, CSV, JSON lines
+#                "dshield" DShield block.txt columns (start, end, prefix length)
+#   interval     how often to download (at least 1h; respect the provider)
+#   max_entries  refuse lists larger than this (default 200000)
+#   enabled      false = keep the entry but do not use it
+#
+# Always: private and reserved ranges in a list are ignored, the allow list
+# wins over every blocklist, and a failed download keeps the previous data.
+
+# Spamhaus DROP: hijacked and criminal networks. Very few false positives;
+# a good first list. Spamhaus: download at most once per hour, daily is plenty.
+[[blocklist]]
+name     = "spamhaus-drop"
+url      = "https://www.spamhaus.org/drop/drop_v4.json"
+interval = "24h"
+enabled  = false
+
+[[blocklist]]
+name     = "spamhaus-drop-v6"
+url      = "https://www.spamhaus.org/drop/drop_v6.json"
+interval = "24h"
+enabled  = false
+
+# DShield (SANS ISC): the top 20 attacking /24 networks of the last 3 days.
+[[blocklist]]
+name     = "dshield"
+url      = "https://feeds.dshield.org/block.txt"
+format   = "dshield"
+interval = "6h"
+enabled  = false
+
+# blocklist.de: addresses reported for attacks on SSH, mail, FTP, web logins
+# in the last 48 hours (tens of thousands of single addresses).
+[[blocklist]]
+name     = "blocklist-de"
+url      = "https://lists.blocklist.de/lists/all.txt"
+interval = "12h"
+enabled  = false
+
+# CINS Army (Sentinel IPS): addresses with a poor reputation score.
+[[blocklist]]
+name     = "cins-army"
+url      = "https://cinsscore.com/list/ci-badguys.txt"
+interval = "24h"
+enabled  = false
+
+# GreenSnow: addresses seen attacking in the last days.
+[[blocklist]]
+name     = "greensnow"
+url      = "https://blocklist.greensnow.co/greensnow.txt"
+interval = "12h"
+enabled  = false
+
+# FireHOL level 1: a maintained mix of the lists above plus more, built to
+# have no false positives. Its bogon ranges are ignored automatically.
+[[blocklist]]
+name     = "firehol-level1"
+url      = "https://iplists.firehol.org/files/firehol_level1.netset"
+interval = "24h"
+enabled  = false
+
+# Tor exit nodes. This blocks every Tor user, legitimate ones included:
+# enable only if your services should not be reached over Tor.
+[[blocklist]]
+name     = "tor-exit"
+url      = "https://check.torproject.org/torbulkexitlist"
+interval = "6h"
+enabled  = false

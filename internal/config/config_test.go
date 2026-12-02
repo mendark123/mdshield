@@ -88,3 +88,38 @@ func TestFormatDuration(t *testing.T) {
 		}
 	}
 }
+
+func TestShippedBlocklists(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("..", "..", "etc", "blocklists.toml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	bl, err := ParseBlocklists(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(bl) < 5 {
+		t.Fatalf("only %d lists", len(bl))
+	}
+	for _, b := range bl {
+		if b.IsEnabled() {
+			t.Errorf("%s: shipped lists must be disabled by default", b.Name)
+		}
+	}
+}
+
+func TestBlocklistsFileMerged(t *testing.T) {
+	dir := t.TempDir()
+	bl := filepath.Join(dir, "bl.toml")
+	os.WriteFile(bl, []byte("[[blocklist]]\nname = \"x\"\nurl = \"https://e.example/x.txt\"\n"), 0o600)
+	p := filepath.Join(dir, "m.toml")
+	os.WriteFile(p, []byte("[paths]\nblocklists = \""+bl+"\"\n"), 0o600)
+	c, err := Load(p)
+	if err != nil || len(c.Blocklist) != 1 || c.Blocklist[0].Interval.Duration != 24*time.Hour {
+		t.Fatalf("%+v %v", c.Blocklist, err)
+	}
+	os.WriteFile(bl, []byte("[[blocklist]]\nname = \"x\"\nurl = \"ftp://bad\"\n"), 0o600)
+	if _, err := Load(p); err == nil || !strings.Contains(err.Error(), "bl.toml") {
+		t.Fatalf("bad blocklists file not reported with its name: %v", err)
+	}
+}

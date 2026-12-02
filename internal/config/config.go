@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/netip"
 	"net/url"
+	"os"
 	"regexp"
 	"strconv"
 	"strings"
@@ -212,6 +213,7 @@ type Paths struct {
 	StateDir   string `toml:"state_dir"`
 	WebUsers   string `toml:"web_users"`
 	Socket     string `toml:"socket"`
+	Blocklists string `toml:"blocklists"`
 }
 
 // Web configures the web interface (mdshield-web.service).
@@ -275,6 +277,7 @@ func Default() *Config {
 			IgnoreList: "/etc/mdshield/ignore.list",
 			StateDir:   "/var/lib/mdshield",
 			WebUsers:   "/etc/mdshield/web-users.toml",
+			Blocklists: "/etc/mdshield/blocklists.toml",
 			Socket:     "/run/mdshield/api.sock",
 		},
 		Web: Web{
@@ -297,7 +300,8 @@ func Parse(data []byte) (*Config, error) {
 	return c, nil
 }
 
-// Load reads path over the defaults and validates the result.
+// Load reads path over the defaults, adds the lists from the blocklists
+// file (paths.blocklists) and validates the result.
 func Load(path string) (*Config, error) {
 	c := Default()
 	if err := toml.DecodeFile(path, c); err != nil {
@@ -306,7 +310,35 @@ func Load(path string) (*Config, error) {
 	if err := c.Validate(); err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
+	if data, err := os.ReadFile(c.Paths.Blocklists); err == nil {
+		bl, err := ParseBlocklists(data)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", c.Paths.Blocklists, err)
+		}
+		c.Blocklist = append(c.Blocklist, bl...)
+		if err := c.Validate(); err != nil {
+			return nil, fmt.Errorf("%s: %w", c.Paths.Blocklists, err)
+		}
+	} else if !os.IsNotExist(err) {
+		return nil, err
+	}
 	return c, nil
+}
+
+// ParseBlocklists decodes and validates a blocklists file.
+func ParseBlocklists(data []byte) ([]Blocklist, error) {
+	var f struct {
+		Blocklist []Blocklist `toml:"blocklist"`
+	}
+	if err := toml.Unmarshal(data, &f); err != nil {
+		return nil, err
+	}
+	c := Default()
+	c.Blocklist = f.Blocklist
+	if err := c.Validate(); err != nil {
+		return nil, err
+	}
+	return c.Blocklist, nil
 }
 
 var feedNameRe = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,40}$`)
@@ -511,7 +543,7 @@ func (c *Config) Validate() error {
 	}
 	for name, p := range map[string]string{"rules_dir": c.Paths.RulesDir, "allow_list": c.Paths.AllowList,
 		"deny_list": c.Paths.DenyList, "ignore_list": c.Paths.IgnoreList, "state_dir": c.Paths.StateDir,
-		"web_users": c.Paths.WebUsers, "socket": c.Paths.Socket} {
+		"web_users": c.Paths.WebUsers, "socket": c.Paths.Socket, "blocklists": c.Paths.Blocklists} {
 		if !strings.HasPrefix(p, "/") {
 			add("paths.%s must be an absolute path", name)
 		}

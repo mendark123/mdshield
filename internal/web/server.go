@@ -340,6 +340,8 @@ func (s *Server) Handler() http.Handler {
 	m.HandleFunc("GET /activity", s.authed(s.activityPage))
 	m.HandleFunc("GET /feeds", s.authed(s.feedsPage))
 	m.HandleFunc("POST /feeds/update", s.authed(s.feedsUpdate))
+	m.HandleFunc("GET /feeds/edit", s.authed(s.blocklistsPage))
+	m.HandleFunc("POST /feeds/edit", s.authed(s.blocklistsSave))
 	m.HandleFunc("POST /firewall/{action}", s.authed(s.firewallAction))
 	return s.secure(m)
 }

@@ -71,6 +71,7 @@ install -D -m 0755 mdshield %{buildroot}%{_sbindir}/mdshield
 install -d -m 0750 %{buildroot}%{_sysconfdir}/mdshield/rules.d
 install -d -m 0700 %{buildroot}%{_sharedstatedir}/mdshield
 install -m 0600 etc/mdshield.toml etc/allow.list etc/deny.list etc/ignore.list %{buildroot}%{_sysconfdir}/mdshield/
+install -m 0644 etc/blocklists.toml %{buildroot}%{_sysconfdir}/mdshield/
 install -m 0644 etc/rules.d/*.toml %{buildroot}%{_sysconfdir}/mdshield/rules.d/
 install -D -m 0644 dist/mdshield.service %{buildroot}%{_unitdir}/mdshield.service
 install -D -m 0644 dist/mdshield-daemon.service %{buildroot}%{_unitdir}/mdshield-daemon.service
@@ -140,6 +141,7 @@ fi
 %config(noreplace) %attr(0600,root,root) %{_sysconfdir}/mdshield/deny.list
 %config(noreplace) %attr(0600,root,root) %{_sysconfdir}/mdshield/ignore.list
 %config(noreplace) %{_sysconfdir}/mdshield/rules.d/*.toml
+%config(noreplace) %attr(0644,root,root) %{_sysconfdir}/mdshield/blocklists.toml
 %dir %attr(0700,root,root) %{_sharedstatedir}/mdshield
 
 %changelog
