@@ -38,6 +38,7 @@ type Daemon struct {
 	feedCh    chan bool // true = force download of every list
 	events    *EventLog
 	limiter   rateLimiter
+	seenMu    sync.Mutex
 	started   time.Time
 	version   string
 }
@@ -324,60 +325,74 @@ func (d *Daemon) Handle(l tail.Line) {
 	}
 }
 
-// sysLoop runs process tracking and directory watching on their intervals.
+// sysLoop starts one loop per system check, so a slow check (the first
+// integrity baseline hashes every system binary) never delays the others.
 func (d *Daemon) sysLoop(ctx context.Context) {
-	tick := time.NewTicker(10 * time.Second)
-	defer tick.Stop()
-	var lastProc, lastDir, lastCT, lastInt, lastAcc time.Time
-	for {
-		select {
-		case <-ctx.Done():
+	every := func(enabled func(*config.Config) bool, interval func(*config.Config) time.Duration, run func(*config.Config)) {
+		go func() {
+			tick := time.NewTicker(10 * time.Second)
+			defer tick.Stop()
+			var last time.Time
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case <-tick.C:
+				}
+				cfg := d.Engine().Cfg
+				if enabled(cfg) && time.Since(last) >= interval(cfg) {
+					last = time.Now()
+					run(cfg)
+				}
+			}
+		}()
+	}
+	report := func(cfg *config.Config, found []systrack.Finding) {
+		if len(found) == 0 {
 			return
-		case <-tick.C:
 		}
-		cfg := d.Engine().Cfg
-		now := time.Now()
-		var found []systrack.Finding
-		if cfg.Process.Enabled && now.Sub(lastProc) >= cfg.Process.Interval.Duration {
-			lastProc = now
-			found = append(found, systrack.ScanProcesses(cfg.Process)...)
+		d.seenMu.Lock()
+		seen := systrack.LoadSeen(filepath.Join(cfg.Paths.StateDir, "systrack-seen.json"))
+		fresh := seen.New(found, time.Now())
+		d.seenMu.Unlock()
+		for _, f := range fresh {
+			d.systemAlert(f)
 		}
-		if cfg.DirWatch.Enabled && now.Sub(lastDir) >= cfg.DirWatch.Interval.Duration {
-			lastDir = now
-			found = append(found, systrack.ScanDirs(cfg.DirWatch, filepath.Join(cfg.Paths.StateDir, "quarantine"))...)
-		}
-		if cfg.ConnTrack.Enabled && now.Sub(lastCT) >= cfg.ConnTrack.Interval.Duration {
-			lastCT = now
-			d.connectionLimit(cfg)
-		}
-		if cfg.Integrity.Enabled && now.Sub(lastInt) >= cfg.Integrity.Interval.Duration {
-			lastInt = now
-			fs, created := systrack.ScanIntegrity(cfg.Integrity, filepath.Join(cfg.Paths.StateDir, "integrity.json"))
+	}
+	every(func(c *config.Config) bool { return c.Process.Enabled },
+		func(c *config.Config) time.Duration { return c.Process.Interval.Duration },
+		func(c *config.Config) { report(c, systrack.ScanProcesses(c.Process)) })
+	every(func(c *config.Config) bool { return c.DirWatch.Enabled },
+		func(c *config.Config) time.Duration { return c.DirWatch.Interval.Duration },
+		func(c *config.Config) {
+			report(c, systrack.ScanDirs(c.DirWatch, filepath.Join(c.Paths.StateDir, "quarantine")))
+		})
+	every(func(c *config.Config) bool { return c.ConnTrack.Enabled },
+		func(c *config.Config) time.Duration { return c.ConnTrack.Interval.Duration },
+		d.connectionLimit)
+	every(func(c *config.Config) bool { return c.Integrity.Enabled },
+		func(c *config.Config) time.Duration { return c.Integrity.Interval.Duration },
+		func(c *config.Config) {
+			fs, created := systrack.ScanIntegrity(c.Integrity, filepath.Join(c.Paths.StateDir, "integrity.json"))
 			if created > 0 {
 				slog.Info("integrity baseline recorded", "files", created)
 			}
 			for _, f := range fs {
 				d.systemAlert(f) // reported once: the baseline moves on
 			}
-		}
-		if cfg.Accounts.Enabled && now.Sub(lastAcc) >= cfg.Accounts.Interval.Duration {
-			lastAcc = now
-			fs, baseline := systrack.ScanAccounts(filepath.Join(cfg.Paths.StateDir, "accounts.json"))
+		})
+	every(func(c *config.Config) bool { return c.Accounts.Enabled },
+		func(c *config.Config) time.Duration { return c.Accounts.Interval.Duration },
+		func(c *config.Config) {
+			fs, baseline := systrack.ScanAccounts(filepath.Join(c.Paths.StateDir, "accounts.json"))
 			if baseline {
 				slog.Info("account baseline recorded")
 			}
 			for _, f := range fs {
 				d.systemAlert(f)
 			}
-		}
-		if len(found) == 0 {
-			continue
-		}
-		seen := systrack.LoadSeen(filepath.Join(cfg.Paths.StateDir, "systrack-seen.json"))
-		for _, f := range seen.New(found, now) {
-			d.systemAlert(f)
-		}
-	}
+		})
+	<-ctx.Done()
 }
 
 // connectionLimit bans addresses holding more connections than allowed
