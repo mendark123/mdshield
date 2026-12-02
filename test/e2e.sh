@@ -192,6 +192,48 @@ check "csf-style -g"                       "$S -c $T/mdshield.toml -g 91.240.118
 kill $DP2; wait $DP2 2>/dev/null
 kill $HP 2>/dev/null
 
+echo "=== advanced filters with real traffic"
+if command -v ip >/dev/null 2>&1 && ip netns add mdclient 2>/dev/null; then
+  ip link add v0 type veth peer name v1
+  ip link set v1 netns mdclient
+  ip addr add 192.0.2.1/24 dev v0 && ip link set v0 up
+  ip netns exec mdclient ip addr add 192.0.2.50/24 dev v1
+  ip netns exec mdclient ip addr add 192.0.2.51/24 dev v1
+  ip netns exec mdclient ip link set v1 up
+  ip netns exec mdclient ip link set lo up
+  python3 -c '
+import socket, threading
+def serve(port):
+    s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    s.bind(("0.0.0.0", port)); s.listen(16)
+    while True:
+        c, _ = s.accept(); c.close()
+for p in (8080, 8081, 8082):
+    threading.Thread(target=serve, args=(p,), daemon=True).start()
+threading.Event().wait()' &
+  SRV=$!
+  sleep 0.5
+  conn() { ip netns exec mdclient python3 -c "import socket,sys; socket.create_connection(('192.0.2.1', int(sys.argv[1])), timeout=2, source_address=(sys.argv[2], 0)); print('connected')" "$1" "$2" >/dev/null 2>&1; }
+  sed -i 's/tcp_in = \["22", "80", "443", "30000:35000"\]/tcp_in = ["22", "80", "443", "30000:35000", "8082"]/' $T/mdshield.toml
+  c restart >/dev/null
+  check "port 8080 closed by default"            "! conn 8080 192.0.2.50"
+  $S -c $T/mdshield.toml allow 'tcp|in|d=8080|s=192.0.2.50' test >/dev/null
+  check "allow filter opens 8080 for .50"        "conn 8080 192.0.2.50"
+  check "...but not for .51"                     "! conn 8080 192.0.2.51"
+  check "...and not port 8081 for .50"           "! conn 8081 192.0.2.50"
+  check "8082 open for everyone (tcp_in)"        "conn 8082 192.0.2.51"
+  $S -c $T/mdshield.toml deny 'tcp|in|d=8082|s=192.0.2.51' test >/dev/null
+  check "deny filter closes 8082 for .51"        "! conn 8082 192.0.2.51"
+  check "...while .50 still gets in"             "conn 8082 192.0.2.50"
+  $S -c $T/mdshield.toml -dr 'd=8082|s=192.0.2.51' >/dev/null
+  check "removing the filter reopens it"         "conn 8082 192.0.2.51"
+  check "filter visible in grep"                 "$S -c $T/mdshield.toml grep 192.0.2.50 | grep -q 'tcp|in|d=8080|s=192.0.2.50'"
+  kill $SRV 2>/dev/null
+  ip netns del mdclient
+else
+  echo "  (skipped: needs the ip tool and network namespaces)"
+fi
+
 echo "=== testing mode + rollback"
 c stop
 sed -i 's/testing = false/testing = true\ntesting_timeout = "30s"/' $T/mdshield.toml

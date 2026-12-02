@@ -54,17 +54,26 @@ func FormatPrefix(p netip.Prefix) string {
 	return p.String()
 }
 
-// Load parses a list file. A missing file is an empty list.
+// Load parses a list file and returns its plain address entries.
+// Advanced filters are validated but not returned; see LoadAll.
 func Load(path string) ([]Entry, error) {
+	es, _, err := LoadAll(path)
+	return es, err
+}
+
+// LoadAll parses a list file into address entries and advanced filters.
+// A missing file is an empty list.
+func LoadAll(path string) ([]Entry, []Filter, error) {
 	f, err := os.Open(path)
 	if os.IsNotExist(err) {
-		return nil, nil
+		return nil, nil, nil
 	}
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer f.Close()
 	var out []Entry
+	var filters []Filter
 	sc := bufio.NewScanner(f)
 	n := 0
 	for sc.Scan() {
@@ -78,16 +87,65 @@ func Load(path string) ([]Entry, error) {
 		if len(fields) == 0 {
 			continue
 		}
-		if len(fields) > 1 || strings.Contains(fields[0], "|") {
-			return nil, fmt.Errorf("%s:%d: advanced filters are not supported yet: %q", path, n, line)
+		if len(fields) > 1 {
+			return nil, nil, fmt.Errorf("%s:%d: unexpected text after the address: %q", path, n, line)
+		}
+		if IsFilter(fields[0]) {
+			flt, err := ParseFilter(fields[0])
+			if err != nil {
+				return nil, nil, fmt.Errorf("%s:%d: %v", path, n, err)
+			}
+			flt.Comment, flt.Line = strings.TrimSpace(comment), n
+			filters = append(filters, flt)
+			continue
 		}
 		p, err := ParseIP(fields[0])
 		if err != nil {
-			return nil, fmt.Errorf("%s:%d: %v", path, n, err)
+			return nil, nil, fmt.Errorf("%s:%d: %v", path, n, err)
 		}
 		out = append(out, Entry{Prefix: p, Comment: strings.TrimSpace(comment), Line: n})
 	}
-	return out, sc.Err()
+	return out, filters, sc.Err()
+}
+
+// AppendFilter adds a filter unless an equal one is present.
+func AppendFilter(path string, f Filter, comment string) (bool, error) {
+	unlock, err := lock(path)
+	if err != nil {
+		return false, err
+	}
+	defer unlock()
+	_, filters, err := LoadAll(path)
+	if err != nil {
+		return false, err
+	}
+	for _, x := range filters {
+		if x.Raw == f.Raw {
+			return false, nil
+		}
+	}
+	fh, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	if err != nil {
+		return false, err
+	}
+	defer fh.Close()
+	line := f.Raw
+	if c := sanitizeComment(comment); c != "" {
+		line += " # " + c
+	}
+	_, err = fmt.Fprintln(fh, line)
+	return err == nil, err
+}
+
+// RemoveFilter deletes lines holding a filter equal to f.
+func RemoveFilter(path string, f Filter) (int, error) {
+	return removeLines(path, func(tok string) bool {
+		if !IsFilter(tok) {
+			return false
+		}
+		x, err := ParseFilter(tok)
+		return err == nil && x.Raw == f.Raw
+	})
 }
 
 // Set is a lookup structure for list membership.
@@ -172,6 +230,17 @@ func Append(path string, p netip.Prefix, comment string) (bool, error) {
 
 // Remove deletes every line whose entry equals p. Returns the number removed.
 func Remove(path string, p netip.Prefix) (int, error) {
+	return removeLines(path, func(tok string) bool {
+		if IsFilter(tok) {
+			return false
+		}
+		q, err := ParseIP(tok)
+		return err == nil && q == p
+	})
+}
+
+// removeLines rewrites path without the lines whose single token matches.
+func removeLines(path string, match func(token string) bool) (int, error) {
 	unlock, err := lock(path)
 	if err != nil {
 		return 0, err
@@ -188,11 +257,9 @@ func Remove(path string, p netip.Prefix) (int, error) {
 	removed := 0
 	for _, line := range strings.SplitAfter(string(data), "\n") {
 		addr, _, _ := strings.Cut(line, "#")
-		if f := strings.Fields(addr); len(f) == 1 {
-			if q, err := ParseIP(f[0]); err == nil && q == p {
-				removed++
-				continue
-			}
+		if f := strings.Fields(addr); len(f) == 1 && match(f[0]) {
+			removed++
+			continue
 		}
 		out.WriteString(line)
 	}

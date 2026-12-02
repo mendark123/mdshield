@@ -46,9 +46,9 @@ Firewall:
   check                 validate configuration, lists, rules and ruleset
   render                print the generated nftables ruleset
 
-Addresses (IP or CIDR):
-  allow <ip> [comment]           permanently allow
-  deny  <ip> [comment] [--force] permanently block
+Addresses (IP or CIDR, or a CSF-style filter such as tcp|in|d=22|s=1.2.3.4):
+  allow <ip|filter> [comment]    permanently allow
+  deny  <ip|filter> [comment]    permanently block (--force: even your SSH address)
   tempdeny  <ip> <duration> [comment]   e.g. tempdeny 192.0.2.7 1h
   tempallow <ip> <duration> [comment]
   remove <ip>                    remove from allow, deny and temporary lists
@@ -161,6 +161,9 @@ func run(cfgPath, cmd string, args []string) error {
 		if err := need(args, 1, cmd+" <ip>"); err != nil {
 			return err
 		}
+		if lists.IsFilter(args[0]) && cmd != "remove-temp" {
+			return cmdRemoveFilter(eng, strings.TrimPrefix(cmd, "remove-"), args[0])
+		}
 		p, err := lists.ParseIP(args[0])
 		if err != nil {
 			return err
@@ -208,8 +211,11 @@ func run(cfgPath, cmd string, args []string) error {
 	case "tempdeny", "tempallow":
 		return cmdTemp(eng, cmd, args)
 	case "remove":
-		if err := need(args, 1, "remove <ip>"); err != nil {
+		if err := need(args, 1, "remove <ip|filter>"); err != nil {
 			return err
+		}
+		if lists.IsFilter(args[0]) {
+			return cmdRemoveFilter(eng, "", args[0])
 		}
 		p, err := lists.ParseIP(args[0])
 		if err != nil {
@@ -256,6 +262,47 @@ func cmdStart(eng *engine.Engine, boot bool) error {
 			res.Deadline.Format("15:04:05"), eng.Cfg.General.TestingTimeout, eng.CfgPath)
 	} else {
 		fmt.Println("Firewall loaded.")
+	}
+	return nil
+}
+
+// cmdFilter adds a CSF-style advanced filter (tcp|in|d=22|s=1.2.3.4).
+func cmdFilter(eng *engine.Engine, list string, args []string, force bool) error {
+	f, err := lists.ParseFilter(args[0])
+	if err != nil {
+		return err
+	}
+	if list == "deny" && f.Dir == "in" && !force {
+		if me, ok := sshClient(); ok && f.Contains(me) {
+			return fmt.Errorf("refusing: this filter matches your SSH address %s (use --force to override)", me)
+		}
+	}
+	added, err := eng.AddFilter(list, f, comment(args[1:]))
+	if err != nil {
+		return err
+	}
+	if !added {
+		fmt.Printf("%s is already in the %s list.\n", f.Raw, list)
+		return nil
+	}
+	verb := map[string]string{"allow": "Allowed", "deny": "Denied"}[list]
+	fmt.Printf("%s: %s\n", verb, f.Raw)
+	return nil
+}
+
+func cmdRemoveFilter(eng *engine.Engine, list, text string) error {
+	f, err := lists.ParseFilter(text)
+	if err != nil {
+		return err
+	}
+	n, err := eng.RemoveFilter(list, f)
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		fmt.Printf("%s was not listed.\n", f.Raw)
+	} else {
+		fmt.Printf("Removed %s.\n", f.Raw)
 	}
 	return nil
 }
@@ -426,8 +473,11 @@ func guardSelf(p netip.Prefix, force bool) error {
 }
 
 func cmdAllow(eng *engine.Engine, args []string) error {
-	if err := need(args, 1, "allow <ip> [comment]"); err != nil {
+	if err := need(args, 1, "allow <ip|filter> [comment]"); err != nil {
 		return err
+	}
+	if lists.IsFilter(args[0]) {
+		return cmdFilter(eng, "allow", args, false)
 	}
 	p, err := lists.ParseIP(args[0])
 	if err != nil {
@@ -447,8 +497,11 @@ func cmdAllow(eng *engine.Engine, args []string) error {
 
 func cmdDeny(eng *engine.Engine, args []string) error {
 	args, force := splitForce(args)
-	if err := need(args, 1, "deny <ip> [comment] [--force]"); err != nil {
+	if err := need(args, 1, "deny <ip|filter> [comment] [--force]"); err != nil {
 		return err
+	}
+	if lists.IsFilter(args[0]) {
+		return cmdFilter(eng, "deny", args, force)
 	}
 	p, err := lists.ParseIP(args[0])
 	if err != nil {

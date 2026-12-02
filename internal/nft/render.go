@@ -59,6 +59,17 @@ type Input struct {
 	// include reserved ranges (LAN, loopback) so they are never cut off.
 	CCAllow   []netip.Prefix
 	AllowOnly bool
+	// Advanced allow/deny filters (CSF tcp|in|d=22|s=1.2.3.4 syntax).
+	AllowFilters []lists.Filter
+	DenyFilters  []lists.Filter
+}
+
+func (b *builder) filters(fs []lists.Filter, dir, verdict, comment string) {
+	for _, f := range fs {
+		if f.Dir == dir {
+			b.line(2, "%s %s comment %q", f.NFT(), verdict, comment+" "+f.Raw)
+		}
+	}
 }
 
 // SetFor returns the v4 or v6 variant of a set for an address.
@@ -190,10 +201,12 @@ func Render(in Input) (string, error) {
 	b.line(2, "ip6 saddr @%s accept", SetAllow6)
 	b.line(2, "ip saddr @%s accept", SetTempAllow4)
 	b.line(2, "ip6 saddr @%s accept", SetTempAllow6)
+	b.filters(in.AllowFilters, "in", "accept", "allow filter")
 	b.line(2, "ip saddr @%s counter drop", SetDeny4)
 	b.line(2, "ip6 saddr @%s counter drop", SetDeny6)
 	b.line(2, "ip saddr @%s counter drop", SetTempDeny4)
 	b.line(2, "ip6 saddr @%s counter drop", SetTempDeny6)
+	b.filters(in.DenyFilters, "in", "counter drop", "deny filter")
 	b.line(2, `ip saddr @blocklist4 counter drop comment "blocklists"`)
 	b.line(2, `ip6 saddr @blocklist6 counter drop comment "blocklists"`)
 	b.line(2, `ip saddr @ccdeny4 counter drop comment "countries.deny"`)
@@ -254,8 +267,10 @@ func Render(in Input) (string, error) {
 	}
 	b.line(2, "ip daddr @%s accept", SetAllow4)
 	b.line(2, "ip6 daddr @%s accept", SetAllow6)
+	b.filters(in.AllowFilters, "out", "accept", "allow filter")
 	b.line(2, "ip daddr @%s counter drop", SetDeny4)
 	b.line(2, "ip6 daddr @%s counter drop", SetDeny6)
+	b.filters(in.DenyFilters, "out", "counter reject", "deny filter")
 	b.line(2, "ct state established,related accept")
 	if p.SMTPBlock && len(p.SMTPPorts) > 0 {
 		uids := make([]string, 0, len(in.SMTPUIDs))

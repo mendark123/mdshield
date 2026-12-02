@@ -8,7 +8,7 @@
 <section class="panel">
   <form method="post" action="/lists/{{$v.Name}}/add" class="inline">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
-    <label class="grow">IP address or range<input name="ip" required class="mono" placeholder="203.0.113.7 or 2001:db8::/32"></label>
+    <label class="grow">IP address, range{{if or (eq $v.Name "allow") (eq $v.Name "deny")}} or filter{{end}}<input name="ip" required class="mono" placeholder="{{if or (eq $v.Name "allow") (eq $v.Name "deny")}}203.0.113.7 or tcp|in|d=22|s=203.0.113.7{{else}}203.0.113.7 or 2001:db8::/32{{end}}"></label>
     {{if eq $v.Name "temp"}}
       <label>Action<select name="kind"><option value="deny">Block</option><option value="allow">Allow</option></select></label>
       <label>For<select name="duration"><option value="1h">1 hour</option><option value="24h" selected>1 day</option><option value="7d">1 week</option><option value="30d">30 days</option></select></label>
@@ -16,6 +16,7 @@
     <label class="grow">Note<input name="comment" placeholder="Optional, e.g. office or spam source"></label>
     <button class="btn {{if or (eq $v.Name "deny") (eq $v.Name "temp")}}danger{{end}}">{{if eq $v.Name "deny"}}Block{{else if eq $v.Name "allow"}}Allow{{else if eq $v.Name "ignore"}}Ignore{{else}}Add{{end}}</button>
   </form>
+  {{if or (eq $v.Name "allow") (eq $v.Name "deny")}}<p class="muted small">Filters limit an entry to a protocol, direction and port, as in CSF: <code>tcp|in|d=22|s=203.0.113.7</code> (SSH only), <code>tcp|out|d=3306|d=10.0.0.5</code>, <code>tcp|out|d=80|u=48</code> (outgoing, one user).</p>{{end}}
 </section>
 
 <section class="panel">

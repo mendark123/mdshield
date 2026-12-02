@@ -102,15 +102,16 @@ func (e *Engine) historyKeep() time.Duration {
 // BuildInput gathers lists and active temporary entries for rendering.
 func (e *Engine) BuildInput() (nft.Input, error) {
 	in := nft.Input{Cfg: e.Cfg}
-	allow, err := lists.Load(e.Cfg.Paths.AllowList)
+	allow, allowF, err := lists.LoadAll(e.Cfg.Paths.AllowList)
 	if err != nil {
 		return in, err
 	}
-	deny, err := lists.Load(e.Cfg.Paths.DenyList)
+	deny, denyF, err := lists.LoadAll(e.Cfg.Paths.DenyList)
 	if err != nil {
 		return in, err
 	}
 	in.Allow, in.Deny = prefixes(allow), prefixes(deny)
+	in.AllowFilters, in.DenyFilters = allowF, denyF
 
 	st, err := state.Open(e.Cfg.Paths.StateDir)
 	if err != nil {
@@ -540,13 +541,18 @@ func (e *Engine) Grep(a netip.Addr) ([]Finding, error) {
 	var out []Finding
 	for name, path := range map[string]string{"allow list": e.Cfg.Paths.AllowList,
 		"deny list": e.Cfg.Paths.DenyList, "ignore list": e.Cfg.Paths.IgnoreList} {
-		es, err := lists.Load(path)
+		es, fs, err := lists.LoadAll(path)
 		if err != nil {
 			return nil, err
 		}
 		for _, x := range es {
 			if x.Prefix.Contains(a) {
 				out = append(out, Finding{name, fmt.Sprintf("%s:%d %s # %s", path, x.Line, lists.FormatPrefix(x.Prefix), x.Comment)})
+			}
+		}
+		for _, x := range fs {
+			if x.Contains(a) {
+				out = append(out, Finding{name + " (filter)", fmt.Sprintf("%s:%d %s # %s", path, x.Line, x.Raw, x.Comment)})
 			}
 		}
 	}
@@ -683,11 +689,11 @@ func (e *Engine) GetStatus() (Status, error) {
 		path string
 		n    *int
 	}{{e.Cfg.Paths.AllowList, &s.Allow}, {e.Cfg.Paths.DenyList, &s.Deny}, {e.Cfg.Paths.IgnoreList, &s.Ignore}} {
-		es, err := lists.Load(x.path)
+		es, fs, err := lists.LoadAll(x.path)
 		if err != nil {
 			return s, err
 		}
-		*x.n = len(es)
+		*x.n = len(es) + len(fs)
 	}
 	st, err := state.Open(e.Cfg.Paths.StateDir)
 	if err != nil {
@@ -771,4 +777,40 @@ func (e *Engine) SaveBlocklists(text string) error {
 func mustRead(path string) []byte {
 	b, _ := os.ReadFile(path)
 	return b
+}
+
+// AddFilter adds an advanced filter to the allow or deny list and reloads
+// the ruleset (filters are rules, not set elements).
+func (e *Engine) AddFilter(list string, f lists.Filter, comment string) (bool, error) {
+	path := e.Cfg.Paths.AllowList
+	if list == "deny" {
+		path = e.Cfg.Paths.DenyList
+	} else if list != "allow" {
+		return false, fmt.Errorf("filters belong in the allow or deny list, not %q", list)
+	}
+	added, err := lists.AppendFilter(path, f, comment)
+	if err != nil || !added {
+		return added, err
+	}
+	return true, e.Reapply()
+}
+
+// RemoveFilter removes an advanced filter from the allow and/or deny list
+// ("allow", "deny" or "" for both) and reloads the ruleset.
+func (e *Engine) RemoveFilter(list string, f lists.Filter) (int, error) {
+	n := 0
+	for name, path := range map[string]string{"allow": e.Cfg.Paths.AllowList, "deny": e.Cfg.Paths.DenyList} {
+		if list != "" && list != name {
+			continue
+		}
+		k, err := lists.RemoveFilter(path, f)
+		if err != nil {
+			return n, err
+		}
+		n += k
+	}
+	if n > 0 {
+		return n, e.Reapply()
+	}
+	return 0, nil
 }

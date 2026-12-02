@@ -208,15 +208,19 @@ func (s *Server) list(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusNotFound, errors.New("unknown list"))
 		return
 	}
-	es, err := lists.Load(p)
+	es, fs, err := lists.LoadAll(p)
 	if err != nil {
 		fail(w, http.StatusInternalServerError, err)
 		return
 	}
-	out := make([]ListEntry, 0, len(es))
+	out := make([]ListEntry, 0, len(es)+len(fs))
 	for _, x := range es {
 		out = append(out, ListEntry{IP: lists.FormatPrefix(x.Prefix), Comment: x.Comment, Line: x.Line})
 	}
+	for _, x := range fs {
+		out = append(out, ListEntry{IP: x.Raw, Comment: x.Comment, Line: x.Line})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Line < out[j].Line })
 	reply(w, out)
 }
 
@@ -238,6 +242,10 @@ func stamp(comment, user string) string {
 func (s *Server) add(w http.ResponseWriter, r *http.Request) {
 	var req AddRequest
 	if !decode(w, r, &req) {
+		return
+	}
+	if lists.IsFilter(req.IP) {
+		s.addFilter(w, r, req)
 		return
 	}
 	p, err := lists.ParseIP(req.IP)
@@ -301,6 +309,21 @@ func (s *Server) add(w http.ResponseWriter, r *http.Request) {
 func (s *Server) remove(w http.ResponseWriter, r *http.Request) {
 	var req RemoveRequest
 	if !decode(w, r, &req) {
+		return
+	}
+	if lists.IsFilter(req.IP) {
+		f, err := lists.ParseFilter(req.IP)
+		if err != nil {
+			fail(w, http.StatusBadRequest, err)
+			return
+		}
+		n, err := s.host.Engine().RemoveFilter(r.PathValue("name"), f)
+		if err != nil {
+			fail(w, http.StatusBadRequest, err)
+			return
+		}
+		audit(r, "filter removed from "+r.PathValue("name")+" list", "filter", f.Raw)
+		reply(w, CountResponse{Count: n})
 		return
 	}
 	p, err := lists.ParseIP(req.IP)
@@ -623,4 +646,24 @@ func (s *Server) reload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	reply(w, struct{}{})
+}
+
+func (s *Server) addFilter(w http.ResponseWriter, r *http.Request, req AddRequest) {
+	list := r.PathValue("name")
+	if list != "allow" && list != "deny" {
+		fail(w, http.StatusBadRequest, errors.New("filters can be added to the allow or deny list only"))
+		return
+	}
+	f, err := lists.ParseFilter(req.IP)
+	if err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	added, err := s.host.Engine().AddFilter(list, f, stamp(req.Comment, r.Header.Get(UserHeader)))
+	if err != nil {
+		fail(w, http.StatusInternalServerError, err)
+		return
+	}
+	audit(r, "filter added to "+list+" list", "filter", f.Raw)
+	reply(w, CountResponse{Added: added})
 }

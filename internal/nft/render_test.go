@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/mendark123/mdshield/internal/config"
+	"github.com/mendark123/mdshield/internal/lists"
 )
 
 func fullInput() Input {
@@ -26,18 +27,32 @@ func fullInput() Input {
 	c.Countries.AllowOnlyPorts = []string{"22"}
 	c.Docker.PublishedTCP = []string{"8080", "3000-3010"}
 	return Input{
-		Docker:    true,
-		Cfg:       c,
-		Allow:     []netip.Prefix{netip.MustParsePrefix("192.0.2.10/32"), netip.MustParsePrefix("2001:db8::/32")},
-		Deny:      []netip.Prefix{netip.MustParsePrefix("198.51.100.0/24"), netip.MustParsePrefix("198.51.100.7/32")},
-		TempDeny:  []Timed{{netip.MustParsePrefix("203.0.113.5/32"), time.Hour}, {netip.MustParsePrefix("203.0.113.6/32"), 0}},
-		TempAllow: []Timed{{netip.MustParsePrefix("2001:db8::1/128"), time.Minute}},
-		SMTPUIDs:  []uint32{0, 89},
-		Blocklist: []netip.Prefix{netip.MustParsePrefix("45.12.0.0/16"), netip.MustParsePrefix("45.12.4.0/24"), netip.MustParsePrefix("2a06:e480::/29")},
-		CCDeny:    []netip.Prefix{netip.MustParsePrefix("5.2.0.0/24")},
-		CCAllow:   []netip.Prefix{netip.MustParsePrefix("2.16.0.0/16"), netip.MustParsePrefix("192.168.0.0/16"), netip.MustParsePrefix("2a02:2f00::/28")},
-		AllowOnly: true,
+		Docker:       true,
+		Cfg:          c,
+		Allow:        []netip.Prefix{netip.MustParsePrefix("192.0.2.10/32"), netip.MustParsePrefix("2001:db8::/32")},
+		Deny:         []netip.Prefix{netip.MustParsePrefix("198.51.100.0/24"), netip.MustParsePrefix("198.51.100.7/32")},
+		TempDeny:     []Timed{{netip.MustParsePrefix("203.0.113.5/32"), time.Hour}, {netip.MustParsePrefix("203.0.113.6/32"), 0}},
+		TempAllow:    []Timed{{netip.MustParsePrefix("2001:db8::1/128"), time.Minute}},
+		SMTPUIDs:     []uint32{0, 89},
+		Blocklist:    []netip.Prefix{netip.MustParsePrefix("45.12.0.0/16"), netip.MustParsePrefix("45.12.4.0/24"), netip.MustParsePrefix("2a06:e480::/29")},
+		CCDeny:       []netip.Prefix{netip.MustParsePrefix("5.2.0.0/24")},
+		CCAllow:      []netip.Prefix{netip.MustParsePrefix("2.16.0.0/16"), netip.MustParsePrefix("192.168.0.0/16"), netip.MustParsePrefix("2a02:2f00::/28")},
+		AllowOnly:    true,
+		AllowFilters: mustFilters("tcp|in|d=8080|s=192.0.2.50", "tcp|out|d=80|u=48", "udp|in|d=161|s=2001:db8::/48"),
+		DenyFilters:  mustFilters("tcp|in|d=25|s=198.51.100.0/24", "tcp|out|d=6667|d=192.0.2.66"),
 	}
+}
+
+func mustFilters(ss ...string) []lists.Filter {
+	var out []lists.Filter
+	for _, s := range ss {
+		f, err := lists.ParseFilter(s)
+		if err != nil {
+			panic(err)
+		}
+		out = append(out, f)
+	}
+	return out
 }
 
 func TestRender(t *testing.T) {
@@ -56,6 +71,10 @@ func TestRender(t *testing.T) {
 		"limit rate over 5/minute burst 5 packets",
 		"meta skuid != { 0, 89 }",
 		"policy drop;",
+		`ip saddr 192.0.2.50 tcp dport { 8080 } accept comment "allow filter tcp|in|d=8080|s=192.0.2.50"`,
+		`tcp dport { 80 } meta skuid 48 accept`,
+		`ip saddr 198.51.100.0/24 tcp dport { 25 } counter drop comment "deny filter`,
+		`ip daddr 192.0.2.66 tcp dport { 6667 } counter reject`,
 		"chain forward {",
 		`ip saddr @blocklist4 counter drop comment "blocklists"`,
 		"meta l4proto { tcp, udp } th dport { 22 } ct state new ip saddr != @ccallow4 counter drop",
