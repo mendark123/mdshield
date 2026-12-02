@@ -1,0 +1,36 @@
+# Login alerts (like CSF LF_SSH_EMAIL_ALERT, LF_SU_EMAIL_ALERT).
+# action = "alert" reports every match instead of banning: the event appears
+# in the activity log, and is e-mailed when [alerts] email is set and
+# on_login = true. (?P<user>...) captures the account name; %IP% is optional.
+# See sshd.toml for the other fields.
+
+[[rule]]
+name        = "ssh-login"
+description = "SSH login"
+action      = "alert"
+requires    = ["/usr/sbin/sshd"]
+files       = ["/var/log/secure", "/var/log/auth.log"]
+journal     = ["sshd.service"]
+patterns    = [
+  'sshd\[\d+\]: Accepted (?:password|publickey|keyboard-interactive/pam|gssapi-with-mic) for (?P<user>\S+) from %IP% port \d+',
+]
+
+[[rule]]
+name        = "su-root"
+description = "su to root"
+action      = "alert"
+files       = ["/var/log/secure", "/var/log/auth.log"]
+patterns    = [
+  'su(?:\[\d+\])?: pam_unix\(su(?:-l)?:session\): session opened for user root(?:\(uid=0\))? by (?P<user>[^\s(]*)',
+]
+# root switching to root is not interesting
+ignore      = ['by (?:root)?\(uid=0\)\s*$']
+
+[[rule]]
+name        = "web-login"
+description = "MDShield web interface login"
+action      = "alert"
+journal     = ["mdshield-web.service"]
+patterns    = [
+  'level=INFO msg="web login" ip=%IP% user=(?P<user>\S+)',
+]

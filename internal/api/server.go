@@ -186,7 +186,9 @@ func (s *Server) status(w http.ResponseWriter, r *http.Request) {
 	d, why := hostenv.Docker(e.Cfg)
 	reply(w, StatusResponse{Status: st, Version: s.version, Hostname: host,
 		Panel: panel.Detect(e.Cfg.General.Panel), Docker: d, DockerReason: why,
-		SELinux: hostenv.SELinuxSummary(), ConfigPath: e.CfgPath, DaemonSince: s.host.Started()})
+		SELinux: hostenv.SELinuxSummary(), ConfigPath: e.CfgPath, DaemonSince: s.host.Started(),
+		ProcTracking: e.Cfg.Process.Enabled, ProcKill: e.Cfg.Process.Kill,
+		DirWatch: e.Cfg.DirWatch.Enabled, Quarantine: e.Cfg.DirWatch.Quarantine})
 }
 
 func listPath(c *config.Config, name string) (string, bool) {

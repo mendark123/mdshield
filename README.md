@@ -51,7 +51,11 @@ Plesk, CyberPanel, CWP, InterWorx, Hestia).
 | `CONNLIMIT`, `PORTFLOOD`, `SYNFLOOD` | `[protection]` |
 | `SMTP_BLOCK` | `protection.smtp_block` |
 | `LF_PERMBLOCK` | `[ban] perm_after`, `perm_window` |
-| `csf.blocklists` | `[[blocklist]]` |
+| `csf.blocklists` | `/etc/mdshield/blocklists.toml` |
+| advanced filters `tcp\|in\|d=22\|s=1.2.3.4` | the same syntax in `allow.list` / `deny.list` |
+| `LF_SSH_EMAIL_ALERT`, `LF_SU_EMAIL_ALERT` | `rules.d/alerts.toml` (`action = "alert"`), `[alerts] on_login` |
+| `PT_USERPROC`, `PT_USERMEM`, `PT_USERTIME`, `PT_USERKILL`, suspicious processes | `[process_tracking]` |
+| `LF_DIRWATCH`, `LF_DIRWATCH_DISABLE` | `[dir_watch]` (`quarantine = true`) |
 | `CC_DENY`, `CC_ALLOW_FILTER`, `CC_ALLOW_PORTS` | `[countries] deny`, `allow_only`, `allow_only_ports` |
 | lfd + `regex.custom.pm` / `CUSTOM*_LOG` | `mdshield daemon` + `/etc/mdshield/rules.d/*.toml` |
 | `PS_*` port scan tracking | `portscan` rule + `log_dropped = true` |
@@ -206,6 +210,50 @@ Security design:
 - **No dependencies.** Templates, CSS and the small script are embedded in
   the binary.
 
+## Advanced filters
+
+`allow.list` and `deny.list` accept CSF's advanced syntax as well as plain
+addresses, so an entry can be limited to a protocol, direction and port:
+
+```
+tcp|in|d=22|s=203.0.113.10       # this address may reach SSH only
+tcp|in|d=3306|s=10.0.0.0/24      # MySQL from the internal network
+udp|in|d=161|s=10.0.0.5          # SNMP from the monitoring server
+tcp|out|d=3306|d=10.0.0.5        # outgoing, to one database server
+tcp|out|d=80,443|u=48            # outgoing web traffic for one user id
+tcp|in|d=25|s=198.51.100.0/24    # (in deny.list) block SMTP from a range
+```
+
+Protocol defaults to `tcp` and direction to `in`. Ports may be lists
+(`22,80`) or ranges (`30000_35000`). Use `mdshield -a`, `-d`, `-ar` and
+`-dr` with filters, as with addresses.
+
+## Login alerts, process tracking, directory watching
+
+**Login alerts.** `rules.d/alerts.toml` reports every SSH login, every `su`
+to root and every web interface login, with user, address and reverse DNS.
+They show in the activity log and are e-mailed when `[alerts] email` is set
+(`on_login = true`). Rules with `action = "alert"` work like detection rules,
+so you can add your own.
+
+**Process tracking** (`[process_tracking]`) reports:
+- programs running from `/tmp`, `/var/tmp`, `/dev/shm`, or from memory
+  only (memfd);
+- programs deleted from disk outside system directories;
+- non-root script interpreters (perl, python, php, nc…) and non-system
+  programs listening on a port: the classic backdoor;
+- optional per-user limits on process count, memory and run time.
+
+**Directory watching** (`[dir_watch]`) reports executables, `#!` scripts and
+web scripts (`.php`, `.pl`, `.py`…) that appear in temporary directories,
+and can move them to `/var/lib/mdshield/quarantine` (`quarantine = true`).
+
+Both only report by default. Each finding is reported once (remembered
+across restarts) and e-mailed when `on_system = true`, at most
+`max_per_hour` e-mails per kind. Killing processes (`kill = true`) and
+quarantine are opt-in. Exceptions go in `ignore_users`, `ignore_exe`,
+`ignore_cmd` and `dir_watch.ignore`.
+
 ## Blocklists and country blocking
 
 **Blocklists** (the CSF `csf.blocklists` equivalent) are external lists of
@@ -307,6 +355,7 @@ internal/panel      control panel detection
 internal/hostenv    Docker/Podman and SELinux detection
 internal/feeds      blocklists and country data (download, parse, cache)
 internal/qr         QR code generator for 2FA setup
+internal/systrack   process tracking and directory watching
 internal/api        local JSON API on a Unix socket (served by the daemon)
 internal/auth       password hashing, TOTP 2FA, web users
 internal/web        web interface (templates and assets embedded)
@@ -318,9 +367,8 @@ test/e2e.sh         end-to-end test in a private network namespace
 ## Roadmap
 
 - Web UI translations
-- Advanced allow/deny filters (`tcp|in|d=22|s=1.2.3.4`)
 - Importer for existing CSF configuration and lists
-- Cluster synchronization, process tracking, directory watching
+- Cluster synchronization
 - Enforcing SELinux policy (after validation on real hosts)
 
 ## License

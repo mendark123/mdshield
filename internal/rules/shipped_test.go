@@ -44,6 +44,12 @@ var shippedCases = []struct{ rule, line, want string }{
 	{"http-auth", `2026/12/01 10:00:00 [error] 1#1: *5 no user/password was provided for basic authentication, client: 203.0.113.26, server: x, request: "GET /?client: 9.9.9.9, server: HTTP/1.1"`, "203.0.113.26"},
 	{"mdshield-web", `time=2026-12-02T00:04:29.438+02:00 level=WARN msg="web login failed" ip=203.0.113.28 user=admin`, "203.0.113.28"},
 	{"mdshield-web", `time=2026-12-02T00:04:29.438+02:00 level=WARN msg="web login failed" ip=203.0.113.29 user="x ip=9.9.9.9 user="`, "203.0.113.29"},
+	{"ssh-login", "Dec  2 19:40:01 srv5 sshd[2211]: Accepted publickey for root from 192.168.90.2 port 51544 ssh2: RSA SHA256:abc", "192.168.90.2 root"},
+	{"ssh-login", "Dec  2 19:40:01 srv5 sshd[2211]: Failed password for root from 192.168.90.2 port 51544 ssh2", ""},
+	{"su-root", "Dec  2 19:41:00 srv5 su[2300]: pam_unix(su-l:session): session opened for user root(uid=0) by alice(uid=1000)", " alice"},
+	{"su-root", "Dec  2 19:41:00 srv5 su[2300]: pam_unix(su:session): session opened for user root by bob(uid=1001)", " bob"},
+	{"su-root", "Dec  2 19:41:00 srv5 su[2300]: pam_unix(su-l:session): session opened for user root(uid=0) by (uid=0)", ""},
+	{"web-login", `time=2026-12-02T17:43:56.310+02:00 level=INFO msg="web login" ip=192.168.90.2 user=admin`, "192.168.90.2 admin"},
 	{"portscan", "kernel: mdshield-in-drop: IN=eth0 OUT= MAC=00:11 SRC=203.0.113.27 DST=192.0.2.1 LEN=44 PROTO=TCP SPT=4000 DPT=23", "203.0.113.27"},
 }
 
@@ -63,9 +69,16 @@ func TestShippedRuleSamples(t *testing.T) {
 			t.Fatalf("no rule %q", c.rule)
 		}
 		covered[c.rule] = true
-		a, ok := r.Match(c.line)
 		got := ""
-		if ok {
+		if r.IsAlert() {
+			if m, ok := r.Alert(c.line); ok {
+				ip := ""
+				if m.IP.IsValid() {
+					ip = m.IP.String()
+				}
+				got = ip + " " + m.User
+			}
+		} else if a, ok := r.Match(c.line); ok {
 			got = a.String()
 		}
 		if got != c.want {

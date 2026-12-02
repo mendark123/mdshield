@@ -91,6 +91,12 @@ from        = ""
 sendmail    = "/usr/sbin/sendmail"
 on_ban      = false
 on_perm_ban = true
+# Logins found by alert rules (rules.d/alerts.toml: SSH, su to root, web).
+on_login    = true
+# Process tracking and directory watch findings.
+on_system   = true
+# At most this many e-mails per kind per hour; the rest is only logged.
+max_per_hour = 30
 
 [docker]
 # Docker and Podman publish container ports with DNAT, so that traffic goes
@@ -135,6 +141,43 @@ allow_only_ports = []
 interval = "7d"
 # Mirror of the DB-IP CSV (gzipped); %s is replaced by the month (YYYY-MM).
 # url = "https://mirror.example/dbip-country-lite-%s.csv.gz"
+
+# ---------------------------------------------------------------------------
+# Process tracking (CSF PT_*). Reports by default, kills only with kill = true.
+[process_tracking]
+enabled  = true
+interval = "1m"
+# Programs running from /tmp, /var/tmp, /dev/shm or from memory (memfd),
+# programs deleted from disk outside system directories, and non-root
+# script interpreters (perl, python, php, nc, ...) or non-system programs
+# listening on a port: typical signs of a backdoor.
+suspicious = true
+# Limits for normal users (uid >= UID_MIN from /etc/login.defs); 0 = off.
+max_processes = 0
+max_memory_mb = 0
+max_runtime   = "0"
+# Kill offending processes (never root's). Leave false until you have seen
+# a few days of reports.
+kill = false
+# Exceptions: user names, and regular expressions on the program path or
+# the command line, e.g. ignore_exe = ['^/opt/myapp/bin/']
+ignore_users = []
+ignore_exe   = []
+ignore_cmd   = []
+
+# ---------------------------------------------------------------------------
+# Directory watching (CSF LF_DIRWATCH): executables, #! scripts and web
+# scripts (.php, .pl, .py, ...) that appear in temporary directories.
+[dir_watch]
+enabled  = true
+interval = "5m"
+paths    = ["/tmp", "/var/tmp", "/dev/shm"]
+depth    = 3
+# Move findings to /var/lib/mdshield/quarantine (mode 0600) instead of
+# only reporting them.
+quarantine = false
+# Regular expressions on the path to skip, e.g. ['^/tmp/myapp-cache/']
+ignore = []
 
 [paths]
 rules_dir   = "/etc/mdshield/rules.d"

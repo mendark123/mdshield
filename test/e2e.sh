@@ -21,6 +21,15 @@ limit = 20
 [ban]
 perm_after = 2
 perm_window = "1h"
+[alerts]
+email = "admin@example.com"
+sendmail = "$T/sendmail"
+[process_tracking]
+interval = "10s"
+[dir_watch]
+interval = "10s"
+paths = ["$T/watch"]
+quarantine = true
 [paths]
 rules_dir = "$T/rules.d"
 allow_list = "$T/allow.list"
@@ -38,7 +47,15 @@ patterns = ['sshd\[\d+\]: Failed password for .* from %IP% port \d+(?: ssh2)?\s*
 threshold = 3
 window = "1m"
 ban = "3s"
+
+[[rule]]
+name = "ssh-login"
+description = "SSH login"
+action = "alert"
+files = ["$T/secure"]
+patterns = ['sshd\[\d+\]: Accepted (?:password|publickey) for (?P<user>\S+) from %IP% port \d+']
 RULE
+printf '#!/bin/sh\ncat >> %s/mail.out\n' "$T" > $T/sendmail; chmod +x $T/sendmail
 touch $T/secure
 c() { echo "\$ mdshield $*"; $S -c $T/mdshield.toml "$@"; echo "  [exit $?]"; }
 fail=0; check() { if eval "$2"; then echo "  PASS: $1"; else echo "  FAIL: $1"; fail=1; fi; }
@@ -75,6 +92,10 @@ c status
 echo "=== daemon: temp ban, then escalation to permanent"
 $S -c $T/mdshield.toml daemon > $T/daemon.log 2>&1 &
 DP=$!
+cp /bin/sleep $T/kworker && $T/kworker 120 &
+KW=$!
+mkdir -p $T/watch && printf '#!/bin/sh\necho pwned\n' > $T/watch/evil.sh && chmod +x $T/watch/evil.sh
+printf 'just text\n' > $T/watch/notes.txt
 sleep 1.5
 for i in 1 2 3; do echo "Dec  1 10:00:0$i web1 sshd[77]: Failed password for root from 198.18.0.9 port 4000 ssh2" >> $T/secure; done
 # injection attempt: must ban 198.18.0.66, never 192.0.2.99
@@ -92,6 +113,21 @@ echo "=== protected address: allow-listed IP never banned"
 for i in 1 2 3 4; do echo "web1 sshd[77]: Failed password for root from 192.0.2.10 port 4000 ssh2" >> $T/secure; done
 sleep 2.5
 check "allow-listed not banned" "! grep -q '192.0.2.10' <(nft list set inet mdshield tempdeny4)"
+echo "=== login alert"
+echo "Dec  1 10:01:00 web1 sshd[78]: Accepted publickey for alice from 192.0.2.9 port 5000 ssh2: RSA SHA256:x" >> $T/secure
+sleep 2.5
+check "login alert in daemon log"          "grep -q 'msg=\"SSH login\" rule=ssh-login user=alice ip=192.0.2.9' $T/daemon.log"
+for i in 1 2 3 4 5; do [ -s $T/mail.out ] && grep -q '^Subject' $T/mail.out && break; sleep 1; done
+check "alert e-mail sent with user and IP" "grep -q 'Subject: \[mdshield .*\] SSH login: alice from 192.0.2.9' $T/mail.out"
+check "login is not banned"                "! nft get element inet mdshield tempdeny4 { 192.0.2.9 } >/dev/null 2>&1"
+echo "=== process tracking and directory watching"
+for i in $(seq 1 20); do grep -q 'quarantined to' $T/daemon.log && grep -q "exe=$T/kworker" $T/daemon.log && break; sleep 1; done
+check "program in a temp dir reported"     "grep -q 'msg=\"executable in a temporary directory\".*exe=$T/kworker' $T/daemon.log"
+check "script in watched dir reported"     "grep -q 'msg=\"executable script in a temporary directory\".*path=$T/watch/evil.sh' $T/daemon.log"
+check "script moved to quarantine"         "[ ! -e $T/watch/evil.sh ] && ls $T/state/quarantine/ | grep -q evil.sh"
+check "plain text file left alone"         "[ -e $T/watch/notes.txt ] && ! grep -q 'notes.txt' $T/daemon.log"
+check "system alert e-mailed"              "grep -q 'Subject: \[mdshield .*\] executable in a temporary directory' $T/mail.out"
+kill $KW 2>/dev/null
 echo "=== log rotation"
 mv $T/secure $T/secure.1; touch $T/secure; sleep 1.5
 for i in 1 2 3; do echo "web1 sshd[77]: Failed password for root from 198.18.0.44 port 4000 ssh2" >> $T/secure; done

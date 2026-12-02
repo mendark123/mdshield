@@ -102,6 +102,8 @@ type Config struct {
 	Docker     Docker      `toml:"docker"`
 	Blocklist  []Blocklist `toml:"blocklist"`
 	Countries  Countries   `toml:"countries"`
+	Process    Process     `toml:"process_tracking"`
+	DirWatch   DirWatch    `toml:"dir_watch"`
 	Paths      Paths       `toml:"paths"`
 	Web        Web         `toml:"web"`
 }
@@ -133,6 +135,35 @@ type Countries struct {
 
 // Active reports whether any country rule is configured.
 func (c Countries) Active() bool { return len(c.Deny) > 0 || len(c.AllowOnly) > 0 }
+
+// Process configures process tracking (CSF PT_*).
+type Process struct {
+	Enabled  bool     `toml:"enabled"`
+	Interval Duration `toml:"interval"`
+	// Suspicious: executables in /tmp, /var/tmp or /dev/shm, executables
+	// deleted from outside system directories, and listening sockets opened
+	// by interpreters or by programs outside system directories (non-root).
+	Suspicious bool `toml:"suspicious"`
+	// Limits for non-system users (uid >= UID_MIN); 0 disables each.
+	MaxProcesses int      `toml:"max_processes"`
+	MaxMemoryMB  int      `toml:"max_memory_mb"`
+	MaxRuntime   Duration `toml:"max_runtime"`
+	// Kill processes that are suspicious or over a limit (default: alert only).
+	Kill        bool     `toml:"kill"`
+	IgnoreUsers []string `toml:"ignore_users"`
+	IgnoreExe   []string `toml:"ignore_exe"` // regular expressions
+	IgnoreCmd   []string `toml:"ignore_cmd"` // regular expressions
+}
+
+// DirWatch configures directory watching (CSF LF_DIRWATCH).
+type DirWatch struct {
+	Enabled    bool     `toml:"enabled"`
+	Interval   Duration `toml:"interval"`
+	Paths      []string `toml:"paths"`
+	Depth      int      `toml:"depth"`
+	Quarantine bool     `toml:"quarantine"`
+	Ignore     []string `toml:"ignore"` // regular expressions on the path
+}
 
 // Docker controls forwarded (container) traffic. Docker publishes ports with
 // DNAT, so that traffic never reaches the input chain: without these rules
@@ -203,6 +234,12 @@ type Alerts struct {
 	Sendmail  string `toml:"sendmail"`
 	OnBan     bool   `toml:"on_ban"`
 	OnPermBan bool   `toml:"on_perm_ban"`
+	// OnLogin e-mails matches of alert rules (SSH login, su to root, web login).
+	OnLogin bool `toml:"on_login"`
+	// OnSystem e-mails process tracking and directory watch findings.
+	OnSystem bool `toml:"on_system"`
+	// MaxPerHour caps alert e-mails per kind, so an attack cannot flood the mailbox.
+	MaxPerHour int `toml:"max_per_hour"`
 }
 
 type Paths struct {
@@ -258,8 +295,11 @@ func Default() *Config {
 			IgnoreServerIPs: true,
 		},
 		Alerts: Alerts{
-			Sendmail:  "/usr/sbin/sendmail",
-			OnPermBan: true,
+			Sendmail:   "/usr/sbin/sendmail",
+			OnPermBan:  true,
+			OnLogin:    true,
+			OnSystem:   true,
+			MaxPerHour: 30,
 		},
 		Docker: Docker{
 			Mode:         "auto",
@@ -270,6 +310,10 @@ func Default() *Config {
 		},
 		Countries: Countries{Deny: []string{}, AllowOnly: []string{}, AllowOnlyPorts: []string{},
 			Interval: Duration{7 * 24 * time.Hour}},
+		Process: Process{Enabled: true, Interval: Duration{time.Minute}, Suspicious: true,
+			IgnoreUsers: []string{}, IgnoreExe: []string{}, IgnoreCmd: []string{}},
+		DirWatch: DirWatch{Enabled: true, Interval: Duration{5 * time.Minute},
+			Paths: []string{"/tmp", "/var/tmp", "/dev/shm"}, Depth: 3, Ignore: []string{}},
 		Paths: Paths{
 			RulesDir:   "/etc/mdshield/rules.d",
 			AllowList:  "/etc/mdshield/allow.list",
@@ -540,6 +584,33 @@ func (c *Config) Validate() error {
 	}
 	if c.Ban.PermAfter < 0 {
 		add("ban.perm_after must be >= 0 (0 disables)")
+	}
+	if c.Process.Interval.Duration < 10*time.Second {
+		add("process_tracking.interval must be at least 10s")
+	}
+	if c.Process.MaxProcesses < 0 || c.Process.MaxMemoryMB < 0 || c.Process.MaxRuntime.Duration < 0 {
+		add("process_tracking limits must be >= 0 (0 disables)")
+	}
+	for _, list := range [][]string{c.Process.IgnoreExe, c.Process.IgnoreCmd, c.DirWatch.Ignore} {
+		for _, re := range list {
+			if _, err := regexp.Compile(re); err != nil {
+				add("invalid regular expression %q: %v", re, err)
+			}
+		}
+	}
+	if c.DirWatch.Interval.Duration < 10*time.Second {
+		add("dir_watch.interval must be at least 10s")
+	}
+	if c.DirWatch.Depth < 1 || c.DirWatch.Depth > 10 {
+		add("dir_watch.depth must be between 1 and 10")
+	}
+	for _, p := range c.DirWatch.Paths {
+		if !strings.HasPrefix(p, "/") || p == "/" {
+			add("dir_watch.paths: %q must be an absolute directory other than /", p)
+		}
+	}
+	if c.Alerts.MaxPerHour < 1 || c.Alerts.MaxPerHour > 10000 {
+		add("alerts.max_per_hour must be between 1 and 10000")
 	}
 	for name, p := range map[string]string{"rules_dir": c.Paths.RulesDir, "allow_list": c.Paths.AllowList,
 		"deny_list": c.Paths.DenyList, "ignore_list": c.Paths.IgnoreList, "state_dir": c.Paths.StateDir,

@@ -45,18 +45,21 @@ import (
 const IPMacro = `(?P<ip>[0-9A-Fa-f:][0-9A-Fa-f.:]{1,44}[0-9A-Fa-f])`
 
 type Rule struct {
-	Name        string          `toml:"name"`
-	Description string          `toml:"description"`
-	Enabled     *bool           `toml:"enabled"`
-	Panels      []string        `toml:"panels"`
-	Requires    []string        `toml:"requires"`
-	Files       []string        `toml:"files"`
-	Journal     []string        `toml:"journal"`
-	Patterns    []string        `toml:"patterns"`
-	Ignore      []string        `toml:"ignore"`
-	Threshold   int             `toml:"threshold"`
-	Window      config.Duration `toml:"window"`
-	Ban         config.Duration `toml:"ban"`
+	Name        string   `toml:"name"`
+	Description string   `toml:"description"`
+	Enabled     *bool    `toml:"enabled"`
+	Panels      []string `toml:"panels"`
+	Requires    []string `toml:"requires"`
+	// Action is "ban" (default) or "alert": report every match (logins)
+	// instead of counting failures and banning.
+	Action    string          `toml:"action"`
+	Files     []string        `toml:"files"`
+	Journal   []string        `toml:"journal"`
+	Patterns  []string        `toml:"patterns"`
+	Ignore    []string        `toml:"ignore"`
+	Threshold int             `toml:"threshold"`
+	Window    config.Duration `toml:"window"`
+	Ban       config.Duration `toml:"ban"`
 
 	Source   string `toml:"-"` // file the rule was loaded from
 	compiled []*regexp.Regexp
@@ -118,14 +121,27 @@ func (r *Rule) Compile() error {
 	if len(r.Patterns) == 0 {
 		add("needs at least one pattern")
 	}
-	if r.Threshold < 1 {
-		add("threshold must be >= 1")
-	}
-	if r.Window.Duration <= 0 {
-		add("window must be a positive duration like \"10m\"")
-	}
-	if r.Ban.Duration == 0 {
-		add("ban must be a duration like \"1h\" or \"perm\"")
+	switch r.Action {
+	case "", "ban":
+		r.Action = "ban"
+		if r.Threshold < 1 {
+			add("threshold must be >= 1")
+		}
+		if r.Window.Duration <= 0 {
+			add("window must be a positive duration like \"10m\"")
+		}
+		if r.Ban.Duration == 0 {
+			add("ban must be a duration like \"1h\" or \"perm\"")
+		}
+	case "alert":
+		if r.Threshold == 0 {
+			r.Threshold = 1
+		}
+		if r.Window.Duration == 0 {
+			r.Window.Duration = time.Minute
+		}
+	default:
+		add("action must be \"ban\" or \"alert\"")
 	}
 	r.compiled = nil
 	for _, p := range r.Patterns {
@@ -134,7 +150,7 @@ func (r *Rule) Compile() error {
 			add("pattern %q: %v", p, err)
 			continue
 		}
-		if re.SubexpIndex("ip") < 0 {
+		if re.SubexpIndex("ip") < 0 && r.Action != "alert" {
 			add("pattern %q must capture the address with %%IP%% or (?P<ip>...)", p)
 			continue
 		}
@@ -176,6 +192,42 @@ func (r *Rule) Match(line string) (netip.Addr, bool) {
 		return p.Addr(), true
 	}
 	return netip.Addr{}, false
+}
+
+// IsAlert reports whether the rule reports matches instead of banning.
+func (r *Rule) IsAlert() bool { return r.Action == "alert" }
+
+// AlertMatch is a match of an alert rule.
+type AlertMatch struct {
+	IP   netip.Addr // invalid when the pattern has no address
+	User string
+}
+
+// Alert matches an alert rule. The address and the (?P<user>...) group are
+// optional; ignore patterns apply as for ban rules.
+func (r *Rule) Alert(line string) (AlertMatch, bool) {
+	for _, re := range r.ignore {
+		if re.MatchString(line) {
+			return AlertMatch{}, false
+		}
+	}
+	for _, re := range r.compiled {
+		m := re.FindStringSubmatch(line)
+		if m == nil {
+			continue
+		}
+		var am AlertMatch
+		if i := re.SubexpIndex("ip"); i >= 0 {
+			if p, err := lists.ParseIP(strings.Trim(m[i], "[]")); err == nil && p.IsSingleIP() {
+				am.IP = p.Addr()
+			}
+		}
+		if i := re.SubexpIndex("user"); i >= 0 {
+			am.User = m[i]
+		}
+		return am, true
+	}
+	return AlertMatch{}, false
 }
 
 // LoadDir loads every *.toml file in dir, sorted by name. Rule names must be

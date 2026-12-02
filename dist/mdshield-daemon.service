@@ -13,14 +13,15 @@ Restart=on-failure
 RuntimeDirectory=mdshield
 RuntimeDirectoryMode=0750
 RestartSec=5
-# Hardening: the daemon needs root to read logs, CAP_NET_ADMIN for nft and
-# CAP_CHOWN to give the API socket to the mdshield-web group; nothing else.
-CapabilityBoundingSet=CAP_NET_ADMIN CAP_DAC_READ_SEARCH CAP_DAC_OVERRIDE CAP_SETUID CAP_SETGID CAP_CHOWN CAP_FOWNER
+# Hardening: the daemon needs root to read logs, CAP_NET_ADMIN for nft,
+# CAP_CHOWN to give the API socket to the mdshield-web group, CAP_SYS_PTRACE
+# to inspect other users' processes (process tracking) and CAP_KILL for
+# process_tracking.kill. No PrivateTmp: dir_watch must see the real /tmp.
+CapabilityBoundingSet=CAP_NET_ADMIN CAP_DAC_READ_SEARCH CAP_DAC_OVERRIDE CAP_SETUID CAP_SETGID CAP_CHOWN CAP_FOWNER CAP_SYS_PTRACE CAP_KILL
 NoNewPrivileges=no
 ProtectSystem=strict
-ReadWritePaths=/var/lib/mdshield /etc/mdshield -/var/spool
+ReadWritePaths=/var/lib/mdshield /etc/mdshield -/var/spool -/tmp -/var/tmp -/dev/shm
 ProtectHome=read-only
-PrivateTmp=yes
 ProtectKernelModules=yes
 ProtectKernelTunables=yes
 ProtectControlGroups=yes

@@ -32,6 +32,10 @@ type StatusResponse struct {
 	DockerReason string    `json:"docker_reason"`
 	SELinux      string    `json:"selinux"`
 	ConfigPath   string    `json:"config_path"`
+	ProcTracking bool      `json:"proc_tracking"`
+	ProcKill     bool      `json:"proc_kill"`
+	DirWatch     bool      `json:"dir_watch"`
+	Quarantine   bool      `json:"quarantine"`
 	DaemonSince  time.Time `json:"daemon_since"`
 }
 

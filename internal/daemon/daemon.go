@@ -6,8 +6,10 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"net"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"sync"
 	"syscall"
@@ -20,6 +22,7 @@ import (
 	"github.com/mendark123/mdshield/internal/lists"
 	"github.com/mendark123/mdshield/internal/panel"
 	"github.com/mendark123/mdshield/internal/rules"
+	"github.com/mendark123/mdshield/internal/systrack"
 	"github.com/mendark123/mdshield/internal/tail"
 )
 
@@ -34,6 +37,7 @@ type Daemon struct {
 	reloadCh  chan struct{}
 	feedCh    chan bool // true = force download of every list
 	events    *EventLog
+	limiter   rateLimiter
 	started   time.Time
 	version   string
 }
@@ -125,6 +129,7 @@ func (d *Daemon) Run(ctx context.Context) error {
 	defer func() { ln.Close(); os.Remove(sock) }()
 	slog.Info("api listening", "socket", sock)
 	go d.feedLoop(ctx)
+	go d.sysLoop(ctx)
 
 	for {
 		runCtx, cancel := context.WithCancel(ctx)
@@ -269,6 +274,12 @@ func (d *Daemon) Handle(l tail.Line) {
 	prot := d.protected
 	d.mu.RUnlock()
 	for _, r := range rs {
+		if r.IsAlert() {
+			if m, ok := r.Alert(l.Text); ok {
+				d.loginAlert(r, m, l.Text)
+			}
+			continue
+		}
 		addr, ok := r.Match(l.Text)
 		if !ok {
 			continue
@@ -311,6 +322,132 @@ func (d *Daemon) Handle(l tail.Line) {
 			}
 		}
 	}
+}
+
+// sysLoop runs process tracking and directory watching on their intervals.
+func (d *Daemon) sysLoop(ctx context.Context) {
+	tick := time.NewTicker(10 * time.Second)
+	defer tick.Stop()
+	var lastProc, lastDir time.Time
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+		}
+		cfg := d.Engine().Cfg
+		now := time.Now()
+		var found []systrack.Finding
+		if cfg.Process.Enabled && now.Sub(lastProc) >= cfg.Process.Interval.Duration {
+			lastProc = now
+			found = append(found, systrack.ScanProcesses(cfg.Process)...)
+		}
+		if cfg.DirWatch.Enabled && now.Sub(lastDir) >= cfg.DirWatch.Interval.Duration {
+			lastDir = now
+			found = append(found, systrack.ScanDirs(cfg.DirWatch, filepath.Join(cfg.Paths.StateDir, "quarantine"))...)
+		}
+		if len(found) == 0 {
+			continue
+		}
+		seen := systrack.LoadSeen(filepath.Join(cfg.Paths.StateDir, "systrack-seen.json"))
+		for _, f := range seen.New(found, now) {
+			d.systemAlert(f)
+		}
+	}
+}
+
+func (d *Daemon) systemAlert(f systrack.Finding) {
+	attrs := []any{"kind", f.Kind, "user", f.User}
+	if f.Kind == "file" {
+		attrs = append(attrs, "path", f.Path)
+	} else {
+		attrs = append(attrs, "pid", f.PID, "exe", f.Exe, "cmd", f.Cmd)
+		if f.Port != "" {
+			attrs = append(attrs, "port", f.Port)
+		}
+	}
+	if f.Action != "" {
+		attrs = append(attrs, "action", f.Action)
+	}
+	slog.Warn(f.Reason, attrs...)
+	cfg := d.Engine().Cfg
+	if !cfg.Alerts.OnSystem || !d.limiter.allow("system", cfg.Alerts.MaxPerHour) {
+		return
+	}
+	body := fmt.Sprintf("Finding: %s\nUser:    %s (uid %d)\n", f.Reason, f.User, f.UID)
+	if f.Kind == "file" {
+		body += fmt.Sprintf("File:    %s\n", f.Path)
+	} else {
+		body += fmt.Sprintf("PID:     %d\nProgram: %s\nCommand: %s\n", f.PID, f.Exe, f.Cmd)
+		if f.Port != "" {
+			body += fmt.Sprintf("Listens: %s\n", f.Port)
+		}
+	}
+	if f.Action != "" {
+		body += fmt.Sprintf("Action:  %s\n", f.Action)
+	}
+	body += fmt.Sprintf("Time:    %s\n\nIf this is expected, add it to ignore_exe / ignore_cmd / ignore_users\n(process_tracking) or ignore (dir_watch) in the configuration.\n", time.Now().Format(time.RFC1123))
+	d.alert(f.Summary(), body)
+}
+
+// loginAlert reports a match of an alert rule (SSH login, su, web login).
+func (d *Daemon) loginAlert(r *rules.Rule, m rules.AlertMatch, line string) {
+	ip := ""
+	if m.IP.IsValid() {
+		ip = m.IP.String()
+	}
+	slog.Info(r.Description, "rule", r.Name, "user", m.User, "ip", ip)
+	cfg := d.Engine().Cfg
+	if !cfg.Alerts.OnLogin || !d.limiter.allow("login", cfg.Alerts.MaxPerHour) {
+		return
+	}
+	go func() {
+		host := ""
+		if m.IP.IsValid() {
+			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+			if names, err := net.DefaultResolver.LookupAddr(ctx, ip); err == nil && len(names) > 0 {
+				host = strings.TrimSuffix(names[0], ".")
+			}
+			cancel()
+		}
+		who := m.User
+		if who == "" {
+			who = "someone"
+		}
+		subject := fmt.Sprintf("%s: %s", r.Description, who)
+		if ip != "" {
+			subject += " from " + ip
+			if host != "" {
+				subject += " (" + host + ")"
+			}
+		}
+		body := fmt.Sprintf("Event:   %s\nUser:    %s\nAddress: %s\nHost:    %s\nTime:    %s\nRule:    %s\n\nLog line:\n%s\n",
+			r.Description, m.User, ip, host, time.Now().Format(time.RFC1123), r.Name, line)
+		if err := d.mailer.Send(subject, body); err != nil {
+			slog.Warn("alert not sent", "err", err)
+		}
+	}()
+}
+
+// rateLimiter caps alert e-mails per kind per hour.
+type rateLimiter struct {
+	mu     sync.Mutex
+	window time.Time
+	counts map[string]int
+}
+
+func (l *rateLimiter) allow(kind string, max int) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	now := time.Now()
+	if now.Sub(l.window) >= time.Hour || l.counts == nil {
+		l.window, l.counts = now, map[string]int{}
+	}
+	l.counts[kind]++
+	if l.counts[kind] == max+1 {
+		slog.Warn("alert e-mail limit reached; further alerts this hour are only logged", "kind", kind, "max_per_hour", max)
+	}
+	return l.counts[kind] <= max
 }
 
 func (d *Daemon) alert(subject, body string) {

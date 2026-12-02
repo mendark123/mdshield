@@ -58,7 +58,7 @@ files_var_lib_filetrans(mdshield_t, mdshield_var_lib_t, dir)
 manage_dirs_pattern(mdshield_t, mdshield_var_run_t, mdshield_var_run_t)
 manage_sock_files_pattern(mdshield_t, mdshield_var_run_t, mdshield_var_run_t)
 files_pid_filetrans(mdshield_t, mdshield_var_run_t, dir)
-allow mdshield_t self:capability { chown fowner };
+allow mdshield_t self:capability { chown fowner sys_ptrace kill };
 
 # run nft in the iptables domain, which owns netfilter access
 iptables_domtrans(mdshield_t)
@@ -82,6 +82,18 @@ sysnet_read_config(mdshield_t)
 auth_use_nsswitch(mdshield_t)
 miscfiles_read_localization(mdshield_t)
 selinux_getattr_fs(mdshield_t)
+
+# process tracking: read /proc of every process, optionally kill
+domain_read_all_domains_state(mdshield_t)
+domain_getattr_all_domains(mdshield_t)
+domain_kill_all_domains(mdshield_t)
+
+# directory watching: list temporary directories, read file headers,
+# quarantine (move) suspicious files
+files_list_tmp(mdshield_t)
+files_getattr_all_files(mdshield_t)
+files_read_generic_tmp_files(mdshield_t)
+files_delete_tmp_dir_entry(mdshield_t)
 
 # docker/podman socket detection (stat only)
 files_getattr_all_sockets(mdshield_t)

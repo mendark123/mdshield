@@ -70,6 +70,8 @@
       <dt>Blocklists</dt><dd>{{with $.Data}}{{if .ListCount}}{{.ListNetworks}} networks from {{.ListCount}} {{if eq .ListCount 1}}list{{else}}lists{{end}}{{else}}<a href="/feeds">none configured</a>{{end}}{{end}}</dd>
       <dt>Countries</dt><dd>{{with $.Data.Feeds}}{{if .Deny}}blocking {{join .Deny ", "}}{{end}}{{if and .Deny .AllowOnly}}; {{end}}{{if .AllowOnly}}only {{join .AllowOnly ", "}}{{if .AllowOnlyPorts}} on port {{join .AllowOnlyPorts ", "}}{{end}}{{end}}{{if not (or .Deny .AllowOnly)}}<span class="muted">not limited</span>{{end}}{{end}}</dd>
       <dt>Allowed</dt><dd>{{.Allow}} {{if eq .Allow 1}}address{{else}}addresses{{end}}, {{.Ignore}} ignored</dd>
+      <dt>Processes</dt><dd>{{if .ProcTracking}}watched{{if .ProcKill}}, offenders are killed{{else}}, reports only{{end}}{{else}}<span class="muted">not watched</span>{{end}}</dd>
+      <dt>Temp folders</dt><dd>{{if .DirWatch}}watched{{if .Quarantine}}, findings quarantined{{else}}, reports only{{end}}{{else}}<span class="muted">not watched</span>{{end}}</dd>
       <dt>Daemon</dt><dd>running for {{since .DaemonSince}}</dd>
       <dt>Testing mode</dt><dd>{{if .Testing}}on: every reload must be confirmed{{else}}off{{end}}</dd>
     </dl>
