@@ -1,9 +1,11 @@
 package web
 
 import (
+	"context"
 	"crypto/tls"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
@@ -205,5 +207,43 @@ func TestPasswordOnlyUser(t *testing.T) {
 	// wrong password for the password-only user
 	if r, _ := post(client(), ts, "/login", url.Values{"user": {"ops"}, "password": {"wrong password!"}}); r.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("wrong password accepted: %d", r.StatusCode)
+	}
+}
+
+func TestHTTPRedirectAndTLSOnSamePort(t *testing.T) {
+	ts, dir := setup(t, "")
+	ts.Close()
+	cfgEng, err := engine.Load(filepath.Join(dir, "mdshield.toml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := New(cfgEng.Cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go s.Serve(ctx, ln, t.TempDir())
+	addr := ln.Addr().String()
+	time.Sleep(200 * time.Millisecond)
+
+	plain := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	r, err := plain.Get("http://" + addr + "/lists/deny?x=1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.StatusCode != http.StatusMovedPermanently || r.Header.Get("Location") != "https://"+addr+"/lists/deny?x=1" {
+		t.Fatalf("plain HTTP: %d %q", r.StatusCode, r.Header.Get("Location"))
+	}
+	r, err = client().Get("https://" + addr + "/login")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.StatusCode != 200 {
+		t.Fatalf("https on the same port: %d", r.StatusCode)
 	}
 }

@@ -3,6 +3,7 @@
 package web
 
 import (
+	"bufio"
 	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
@@ -20,6 +21,7 @@ import (
 	"fmt"
 	"html/template"
 	"io/fs"
+	"log"
 	"log/slog"
 	"math/big"
 	"net"
@@ -28,6 +30,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -90,28 +93,39 @@ func New(cfg *config.Config) (*Server, error) {
 	return s, nil
 }
 
-// Run serves HTTPS until ctx is cancelled.
+// Run serves HTTPS on the configured address until ctx is cancelled.
 func (s *Server) Run(ctx context.Context, stateDir string) error {
+	ln, err := net.Listen("tcp", s.cfg.Web.Listen)
+	if err != nil {
+		return err
+	}
+	return s.Serve(ctx, ln, stateDir)
+}
+
+// Serve serves on ln. TLS connections get the interface; plain HTTP requests
+// on the same port (someone typed http://) are redirected to https://.
+func (s *Server) Serve(ctx context.Context, ln net.Listener, stateDir string) error {
 	cert, fp, err := s.certificate(stateDir)
 	if err != nil {
+		ln.Close()
 		return err
 	}
 	if users, _ := auth.LoadUsers(s.usersPath); len(users) == 0 {
 		slog.Warn("no web users yet: create one with 'mdshield web-user add admin'")
 	}
+	tlsCfg := &tls.Config{
+		MinVersion:   tls.VersionTLS12,
+		Certificates: []tls.Certificate{cert},
+		NextProtos:   []string{"http/1.1"},
+	}
 	srv := &http.Server{
-		Addr:              s.cfg.Web.Listen,
 		Handler:           s.Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      90 * time.Second,
 		IdleTimeout:       120 * time.Second,
 		MaxHeaderBytes:    64 << 10,
-		TLSConfig: &tls.Config{
-			MinVersion:   tls.VersionTLS12,
-			Certificates: []tls.Certificate{cert},
-		},
-		ErrorLog: nil,
+		ErrorLog:          log.New(serverLog{}, "", 0),
 	}
 	go func() {
 		<-ctx.Done()
@@ -120,12 +134,118 @@ func (s *Server) Run(ctx context.Context, stateDir string) error {
 		srv.Shutdown(c)
 	}()
 	go s.janitor(ctx)
-	slog.Info("web interface listening", "addr", "https://"+s.cfg.Web.Listen, "cert_sha256", fp)
-	err = srv.ListenAndServeTLS("", "")
+	slog.Info("web interface listening", "addr", "https://"+ln.Addr().String(), "cert_sha256", fp)
+	err = srv.Serve(newAutoTLS(ln, tlsCfg, s.allowed))
 	if errors.Is(err, http.ErrServerClosed) {
 		return nil
 	}
 	return err
+}
+
+// serverLog sends net/http's internal messages to slog. TLS handshake
+// failures (browsers rejecting the self-signed certificate, scanners) are
+// routine and logged at debug level only.
+type serverLog struct{}
+
+func (serverLog) Write(p []byte) (int, error) {
+	msg := strings.TrimSpace(string(p))
+	if strings.Contains(msg, "TLS handshake error") {
+		slog.Debug(msg)
+	} else {
+		slog.Warn(msg)
+	}
+	return len(p), nil
+}
+
+// allowed applies web.allow_from (empty = everyone).
+func (s *Server) allowed(ip netip.Addr) bool {
+	if len(s.allow) == 0 {
+		return true
+	}
+	for _, p := range s.allow {
+		if p.Contains(ip) {
+			return true
+		}
+	}
+	return false
+}
+
+// autoTLS is a listener that hands TLS connections to the HTTP server and
+// answers plain HTTP connections with a redirect to https://.
+type autoTLS struct {
+	net.Listener
+	cfg     *tls.Config
+	allowed func(netip.Addr) bool
+	conns   chan net.Conn
+	errc    chan error
+}
+
+func newAutoTLS(ln net.Listener, cfg *tls.Config, allowed func(netip.Addr) bool) *autoTLS {
+	a := &autoTLS{Listener: ln, cfg: cfg, allowed: allowed, conns: make(chan net.Conn), errc: make(chan error, 1)}
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				a.errc <- err
+				return
+			}
+			go a.classify(c)
+		}
+	}()
+	return a
+}
+
+func (a *autoTLS) Accept() (net.Conn, error) {
+	select {
+	case c := <-a.conns:
+		return c, nil
+	case err := <-a.errc:
+		a.errc <- err // keep reporting it to later calls
+		return nil, err
+	}
+}
+
+type peekConn struct {
+	net.Conn
+	r *bufio.Reader
+}
+
+func (p *peekConn) Read(b []byte) (int, error) { return p.r.Read(b) }
+
+var hostRe = regexp.MustCompile(`^[A-Za-z0-9.\-]+(:[0-9]{1,5})?$|^\[[0-9A-Fa-f:.]+\](:[0-9]{1,5})?$`)
+
+func (a *autoTLS) classify(c net.Conn) {
+	c.SetReadDeadline(time.Now().Add(10 * time.Second))
+	br := bufio.NewReader(c)
+	first, err := br.Peek(1)
+	if err != nil {
+		c.Close()
+		return
+	}
+	c.SetReadDeadline(time.Time{})
+	pc := &peekConn{Conn: c, r: br}
+	if first[0] == 0x16 { // TLS handshake record
+		a.conns <- tls.Server(pc, a.cfg)
+		return
+	}
+	defer c.Close()
+	if ap, err := netip.ParseAddrPort(c.RemoteAddr().String()); err != nil || !a.allowed(ap.Addr().Unmap()) {
+		return
+	}
+	c.SetDeadline(time.Now().Add(5 * time.Second))
+	req, err := http.ReadRequest(br)
+	if err != nil {
+		return
+	}
+	host := req.Host
+	if !hostRe.MatchString(host) {
+		host = c.LocalAddr().String()
+	}
+	loc := "https://" + host + "/"
+	if req.URL != nil && strings.HasPrefix(req.URL.RequestURI(), "/") {
+		loc = "https://" + host + req.URL.RequestURI()
+	}
+	fmt.Fprintf(c, "HTTP/1.1 301 Moved Permanently\r\nLocation: %s\r\nContent-Length: 0\r\nConnection: close\r\n\r\n", loc)
 }
 
 // certificate loads the configured certificate or creates a self-signed one.
@@ -225,19 +345,9 @@ func (s *Server) Handler() http.Handler {
 // secure applies the address allow list and security headers to everything.
 func (s *Server) secure(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if len(s.allow) > 0 {
-			ip := clientIP(r)
-			ok := false
-			for _, p := range s.allow {
-				if p.Contains(ip) {
-					ok = true
-					break
-				}
-			}
-			if !ok {
-				http.Error(w, "Forbidden", http.StatusForbidden)
-				return
-			}
+		if !s.allowed(clientIP(r)) {
+			http.Error(w, "Forbidden", http.StatusForbidden)
+			return
 		}
 		h := w.Header()
 		h.Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
