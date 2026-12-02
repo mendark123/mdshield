@@ -60,7 +60,7 @@ RULE
 printf '#!/bin/sh\ncat >> %s/mail.out\n' "$T" > $T/sendmail; chmod +x $T/sendmail
 touch $T/secure
 c() { echo "\$ mdshield $*"; $S -c $T/mdshield.toml "$@"; echo "  [exit $?]"; }
-fail=0; check() { if eval "$2"; then echo "  PASS: $1"; else echo "  FAIL: $1"; fail=1; FAILED="$FAILED|$1"; fi; }
+fail=0; FAILED=""; check() { if eval "$2"; then echo "  PASS: $1"; else echo "  FAIL: $1"; fail=1; FAILED="$FAILED|$1"; fi; }
 
 ip link set lo up 2>/dev/null || python3 -c '
 import socket, fcntl, struct
@@ -124,7 +124,12 @@ check "alert e-mail sent with user and IP" "grep -q 'Subject: \[mdshield .*\] SS
 check "login is not banned"                "! nft get element inet mdshield tempdeny4 { 192.0.2.9 } >/dev/null 2>&1"
 echo "=== process tracking and directory watching"
 for i in $(seq 1 20); do grep -q 'quarantined to' $T/daemon.log && grep -q "exe=$T/kworker" $T/daemon.log && break; sleep 1; done
-check "program in a temp dir reported"     "grep -q 'msg=\"executable in a temporary directory\".*exe=$T/kworker' $T/daemon.log"
+check "program in a temp dir reported"     "grep -q 'msg=\"executable in a temporary directory\".*exe=$T/kworker' $T/daemon.log" || {
+  echo "    diag: kworker pid $KW alive: $(kill -0 $KW 2>/dev/null && echo yes || echo no)"
+  echo "    diag: exe link: $(readlink /proc/$KW/exe 2>&1)"
+  echo "    diag: processes named sleep/kworker: $(pgrep -a -f kworker | head -3)"
+  echo "    diag: findings in daemon log:"; grep -E 'temporary directory|deleted from disk|memfd|listening' $T/daemon.log | head -8 | sed 's/^/      /'
+}
 check "script in watched dir reported"     "grep -q 'msg=\"executable script in a temporary directory\".*path=$T/watch/evil.sh' $T/daemon.log"
 check "script moved to quarantine"         "[ ! -e $T/watch/evil.sh ] && ls $T/state/quarantine/ | grep -q evil.sh"
 check "plain text file left alone"         "[ -e $T/watch/notes.txt ] && ! grep -q 'notes.txt' $T/daemon.log"
