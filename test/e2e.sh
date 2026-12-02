@@ -233,6 +233,23 @@ check "csf-style -g"                       "$S -c $T/mdshield.toml -g 91.240.118
 kill $DP2; wait $DP2 2>/dev/null
 kill $HP 2>/dev/null
 
+echo "=== integrity"
+mkdir -p $T/bin && printf 'v1' > $T/bin/tool && printf 'x' > $T/bin/old
+cat >> $T/mdshield.toml <<CFG
+
+[integrity]
+paths = ["$T/bin"]
+verify_rpm = false
+CFG
+check "first run records a baseline"       "$S -c $T/mdshield.toml integrity | grep -q 'Baseline recorded: 2 files'"
+check "no change, nothing reported"        "$S -c $T/mdshield.toml integrity | grep -q 'No unexpected changes'"
+sleep 0.05; printf 'v2-trojan' > $T/bin/tool; printf 'y' > $T/bin/new; rm $T/bin/old
+$S -c $T/mdshield.toml integrity > $T/int.out
+check "changed file reported"              "grep -q 'file changed: $T/bin/tool' $T/int.out"
+check "new file reported"                  "grep -q 'new file: $T/bin/new' $T/int.out"
+check "removed file reported"              "grep -q 'file removed: $T/bin/old' $T/int.out"
+check "reported only once"                 "$S -c $T/mdshield.toml integrity | grep -q 'No unexpected changes'"
+
 echo "=== advanced filters with real traffic"
 if command -v ip >/dev/null 2>&1 && ip netns add mdclient 2>/dev/null; then
   ip link add v0 type veth peer name v1
@@ -244,12 +261,15 @@ if command -v ip >/dev/null 2>&1 && ip netns add mdclient 2>/dev/null; then
   ip netns exec mdclient ip link set lo up
   python3 -c '
 import socket, threading
+held = []
 def serve(port):
     s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-    s.bind(("0.0.0.0", port)); s.listen(16)
+    s.bind(("0.0.0.0", port)); s.listen(64)
     while True:
-        c, _ = s.accept(); c.close()
-for p in (8080, 8081, 8082):
+        c, _ = s.accept()
+        if port == 8083: held.append(c)   # keep connections open
+        else: c.close()
+for p in (8080, 8081, 8082, 8083, 8090):
     threading.Thread(target=serve, args=(p,), daemon=True).start()
 threading.Event().wait()' &
   SRV=$!
@@ -269,6 +289,56 @@ threading.Event().wait()' &
   $S -c $T/mdshield.toml -dr 'd=8082|s=192.0.2.51' >/dev/null
   check "removing the filter reopens it"         "conn 8082 192.0.2.51"
   check "filter visible in grep"                 "$S -c $T/mdshield.toml grep 192.0.2.50 | grep -q 'tcp|in|d=8080|s=192.0.2.50'"
+
+  echo "=== port knocking (real traffic)"
+  sed -i 's/"8082"\]/"8082", "8083"]/' $T/mdshield.toml
+  cat >> $T/mdshield.toml <<CFG
+
+[[port_knocking]]
+port = 8090
+sequence = [7101, 7102, 7103]
+timeout = "10s"
+
+[connection_tracking]
+limit = 5
+interval = "10s"
+ports = ["8083"]
+ban = "10m"
+CFG
+  c restart >/dev/null
+  check "knock-protected port closed"            "! conn 8090 192.0.2.50"
+  ip netns exec mdclient $S knock 192.0.2.1 7101 7102 7103 >/dev/null
+  check "open after the right knock sequence"    "conn 8090 192.0.2.50"
+  check "...only for the knocking address"       "! conn 8090 192.0.2.51"
+  kn() { ip netns exec mdclient python3 -c "
+import socket, sys, time
+for p in sys.argv[2:]:
+    s = socket.socket(); s.bind((sys.argv[1], 0)); s.settimeout(0.3)
+    try: s.connect(('192.0.2.1', int(p)))
+    except OSError: pass
+    s.close(); time.sleep(0.1)" "\$@"; }
+  kn 192.0.2.51 7103 7102 7101
+  check "wrong order does not open it"           "! conn 8090 192.0.2.51"
+  kn 192.0.2.51 7101 7102 7103
+  check "right order from .51 opens it for .51"  "conn 8090 192.0.2.51"
+
+  echo "=== connection limit (real traffic)"
+  $S -c $T/mdshield.toml daemon > $T/daemon3.log 2>&1 &
+  DP3=$!
+  ip netns exec mdclient python3 -c "
+import socket, time
+socks = []
+for i in range(12):
+    s = socket.socket(); s.bind(('192.0.2.51', 0)); s.settimeout(2)
+    try: s.connect(('192.0.2.1', 8083)); socks.append(s)
+    except OSError: pass
+time.sleep(25)" &
+  HOLD=$!
+  for i in $(seq 1 25); do nft get element inet mdshield tempdeny4 { 192.0.2.51 } >/dev/null 2>&1 && break; sleep 1; done
+  check "too many connections: address banned"   "nft get element inet mdshield tempdeny4 { 192.0.2.51 } >/dev/null 2>&1"
+  check "ban logged with the reason"             "grep -q 'rule=connection-limit.*connections (limit 5)' $T/daemon3.log"
+  check "the other client is not banned"         "! nft get element inet mdshield tempdeny4 { 192.0.2.50 } >/dev/null 2>&1"
+  kill $HOLD $DP3 2>/dev/null; wait $DP3 2>/dev/null
   kill $SRV 2>/dev/null
   ip netns del mdclient
 else

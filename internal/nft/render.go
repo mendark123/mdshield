@@ -180,6 +180,18 @@ func Render(in Input) (string, error) {
 	b.set("ccallow6", "ipv6_addr", "interval", ca6, "auto-merge")
 
 	p := c.Protection
+	for _, k := range c.Knock {
+		to := fmt.Sprintf("timeout %ds", int(k.Timeout.Duration/time.Second))
+		for stage := 1; stage <= len(k.Sequence); stage++ {
+			for _, v := range []string{"4", "6"} {
+				typ := "ipv4_addr"
+				if v == "6" {
+					typ = "ipv6_addr"
+				}
+				b.set(knockSet(k, stage, v), typ, "dynamic, timeout", nil, "size 65535", to)
+			}
+		}
+	}
 	for _, cl := range p.ConnLimit {
 		b.set(fmt.Sprintf("connlimit4_%d", cl.Port), "ipv4_addr", "dynamic", nil, "size 65535")
 		b.set(fmt.Sprintf("connlimit6_%d", cl.Port), "ipv6_addr", "dynamic", nil, "size 65535")
@@ -229,6 +241,7 @@ func Render(in Input) (string, error) {
 		b.line(2, `%s ip saddr != @ccallow4 counter drop comment "countries.allow_only"`, match)
 		b.line(2, `%s ip6 saddr != @ccallow6 counter drop comment "countries.allow_only"`, match)
 	}
+	renderKnock(&b, c.Knock)
 	if p.SYNFlood {
 		b.line(2, "tcp flags & (fin|syn|rst|ack) == syn limit rate over %s counter drop comment \"syn_flood\"",
 			rateBurst(p.SYNFloodRate, p.SYNFloodBurst))
@@ -307,6 +320,35 @@ func Render(in Input) (string, error) {
 	}
 	b.line(0, "}")
 	return b.String(), nil
+}
+
+// knockSet names the set holding addresses that completed stage n of a
+// knock sequence (the last stage opens the port).
+func knockSet(k config.Knock, stage int, v string) string {
+	return fmt.Sprintf("knock_%s%d_s%d_%s", k.Proto, k.Port, stage, v)
+}
+
+// renderKnock implements port knocking: each knock port records the source
+// address in the next stage's set, but only if it completed the previous
+// stage within the timeout. After the last knock the protected port
+// accepts new connections from that address until the timeout expires.
+func renderKnock(b *builder, knocks []config.Knock) {
+	for _, k := range knocks {
+		n := len(k.Sequence)
+		for i, kp := range k.Sequence {
+			stage := i + 1
+			for _, f := range []struct{ fam, v string }{{"ip", "4"}, {"ip6", "6"}} {
+				prev := ""
+				if stage > 1 {
+					prev = fmt.Sprintf(" %s saddr @%s", f.fam, knockSet(k, stage-1, f.v))
+				}
+				b.line(2, "tcp dport %d%s add @%s { %s saddr } drop comment %q", kp, prev, knockSet(k, stage, f.v), f.fam,
+					fmt.Sprintf("port knock %d/%d for %s/%d", stage, n, k.Proto, k.Port))
+			}
+		}
+		b.line(2, "%s dport %d ct state new ip saddr @%s accept comment %q", k.Proto, k.Port, knockSet(k, n, "4"), "port knock: open")
+		b.line(2, "%s dport %d ct state new ip6 saddr @%s accept comment %q", k.Proto, k.Port, knockSet(k, n, "6"), "port knock: open")
+	}
 }
 
 // renderForward filters forwarded traffic (containers, VMs). It only drops:

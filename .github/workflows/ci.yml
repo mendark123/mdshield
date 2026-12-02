@@ -168,6 +168,20 @@ jobs:
           test -f /etc/yum.repos.d/mdshield.repo
           rpm -V mdshield
           echo "installed from the signed repository: OK"
+      - name: integrity check against the RPM database
+        run: |
+          set -x
+          mdshield integrity | tee /tmp/i1
+          grep -q 'Baseline recorded' /tmp/i1
+          cp /usr/bin/true /usr/local/bin/evil-tool
+          printf 'x' >> /usr/sbin/mdshield
+          mdshield integrity | tee /tmp/i2
+          grep -q 'new file (not owned by any package): /usr/local/bin/evil-tool' /tmp/i2
+          grep -q 'file changed (differs from package mdshield): /usr/sbin/mdshield' /tmp/i2
+          # a package update (here: reinstall) must not raise alerts
+          dnf reinstall -y --disablerepo='mdshield*' --enablerepo=mdshield-test mdshield
+          mdshield integrity | tee /tmp/i3
+          grep -q 'No unexpected changes' /tmp/i3
 
   release:
     timeout-minutes: 10

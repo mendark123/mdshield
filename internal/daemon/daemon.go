@@ -328,7 +328,7 @@ func (d *Daemon) Handle(l tail.Line) {
 func (d *Daemon) sysLoop(ctx context.Context) {
 	tick := time.NewTicker(10 * time.Second)
 	defer tick.Stop()
-	var lastProc, lastDir time.Time
+	var lastProc, lastDir, lastCT, lastInt, lastAcc time.Time
 	for {
 		select {
 		case <-ctx.Done():
@@ -346,6 +346,30 @@ func (d *Daemon) sysLoop(ctx context.Context) {
 			lastDir = now
 			found = append(found, systrack.ScanDirs(cfg.DirWatch, filepath.Join(cfg.Paths.StateDir, "quarantine"))...)
 		}
+		if cfg.ConnTrack.Enabled && now.Sub(lastCT) >= cfg.ConnTrack.Interval.Duration {
+			lastCT = now
+			d.connectionLimit(cfg)
+		}
+		if cfg.Integrity.Enabled && now.Sub(lastInt) >= cfg.Integrity.Interval.Duration {
+			lastInt = now
+			fs, created := systrack.ScanIntegrity(cfg.Integrity, filepath.Join(cfg.Paths.StateDir, "integrity.json"))
+			if created > 0 {
+				slog.Info("integrity baseline recorded", "files", created)
+			}
+			for _, f := range fs {
+				d.systemAlert(f) // reported once: the baseline moves on
+			}
+		}
+		if cfg.Accounts.Enabled && now.Sub(lastAcc) >= cfg.Accounts.Interval.Duration {
+			lastAcc = now
+			fs, baseline := systrack.ScanAccounts(filepath.Join(cfg.Paths.StateDir, "accounts.json"))
+			if baseline {
+				slog.Info("account baseline recorded")
+			}
+			for _, f := range fs {
+				d.systemAlert(f)
+			}
+		}
 		if len(found) == 0 {
 			continue
 		}
@@ -356,10 +380,45 @@ func (d *Daemon) sysLoop(ctx context.Context) {
 	}
 }
 
+// connectionLimit bans addresses holding more connections than allowed
+// (CSF CT_LIMIT). Protected addresses are never banned.
+func (d *Daemon) connectionLimit(cfg *config.Config) {
+	ports, _ := config.ParsePorts(cfg.ConnTrack.Ports)
+	counts := systrack.CountConnections(ports, cfg.ConnTrack.SkipTimeWait)
+	d.mu.RLock()
+	prot := d.protected
+	d.mu.RUnlock()
+	for addr, n := range counts {
+		if n <= cfg.ConnTrack.Limit || (prot != nil && prot.Contains(addr)) {
+			continue
+		}
+		reason := fmt.Sprintf("%d connections (limit %d)", n, cfg.ConnTrack.Limit)
+		res, err := d.Engine().Ban(addr, cfg.ConnTrack.Ban.Duration, "connection-limit", reason)
+		if err != nil {
+			slog.Error("ban failed", "ip", addr, "rule", "connection-limit", "err", err)
+			continue
+		}
+		if res.Already {
+			continue
+		}
+		kind := "temporary ban"
+		if res.Permanent {
+			kind = "permanent ban"
+		}
+		slog.Warn(kind, "ip", addr, "rule", "connection-limit", "duration", cfg.ConnTrack.Ban.String(), "reason", reason)
+		if (res.Permanent && cfg.Alerts.OnPermBan) || (!res.Permanent && cfg.Alerts.OnBan) {
+			d.alert(fmt.Sprintf("%s blocked: %s", addr, reason),
+				fmt.Sprintf("Address: %s\nRule: connection-limit\nReason: %s\nBan: %s\n", addr, reason, cfg.ConnTrack.Ban))
+		}
+	}
+}
+
 func (d *Daemon) systemAlert(f systrack.Finding) {
 	attrs := []any{"kind", f.Kind, "user", f.User}
-	if f.Kind == "file" {
+	if f.Kind == "file" || f.Kind == "integrity" {
 		attrs = append(attrs, "path", f.Path)
+	} else if f.Kind == "account" {
+		attrs = attrs[:2]
 	} else {
 		attrs = append(attrs, "pid", f.PID, "exe", f.Exe, "cmd", f.Cmd)
 		if f.Port != "" {
@@ -375,8 +434,10 @@ func (d *Daemon) systemAlert(f systrack.Finding) {
 		return
 	}
 	body := fmt.Sprintf("Finding: %s\nUser:    %s (uid %d)\n", f.Reason, f.User, f.UID)
-	if f.Kind == "file" {
+	if f.Kind == "file" || f.Kind == "integrity" {
 		body += fmt.Sprintf("File:    %s\n", f.Path)
+	} else if f.Kind == "account" {
+		body += "Check /etc/passwd, /etc/shadow, /etc/group, /etc/sudoers.d and /root/.ssh.\n"
 	} else {
 		body += fmt.Sprintf("PID:     %d\nProgram: %s\nCommand: %s\n", f.PID, f.Exe, f.Cmd)
 		if f.Port != "" {

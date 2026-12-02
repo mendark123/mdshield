@@ -25,6 +25,7 @@ func fullInput() Input {
 	c.Docker.RestrictPublished = true
 	c.Countries.AllowOnly = []string{"RO"}
 	c.Countries.AllowOnlyPorts = []string{"22"}
+	c.Knock = []config.Knock{{Port: 2222, Sequence: []int{7001, 7002, 7003}}}
 	c.Docker.PublishedTCP = []string{"8080", "3000-3010"}
 	return Input{
 		Docker:       true,
@@ -75,6 +76,9 @@ func TestRender(t *testing.T) {
 		`tcp dport { 80 } meta skuid 48 accept`,
 		`ip saddr 198.51.100.0/24 tcp dport { 25 } counter drop comment "deny filter`,
 		`ip daddr 192.0.2.66 tcp dport { 6667 } counter reject`,
+		`tcp dport 7001 add @knock_tcp2222_s1_4 { ip saddr } drop`,
+		`tcp dport 7002 ip saddr @knock_tcp2222_s1_4 add @knock_tcp2222_s2_4 { ip saddr } drop`,
+		`tcp dport 2222 ct state new ip saddr @knock_tcp2222_s3_4 accept`,
 		"chain forward {",
 		`ip saddr @blocklist4 counter drop comment "blocklists"`,
 		"meta l4proto { tcp, udp } th dport { 22 } ct state new ip saddr != @ccallow4 counter drop",

@@ -8,6 +8,7 @@ import (
 	"flag"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -28,6 +29,7 @@ import (
 	"github.com/mendark123/mdshield/internal/panel"
 	"github.com/mendark123/mdshield/internal/rules"
 	"github.com/mendark123/mdshield/internal/state"
+	"github.com/mendark123/mdshield/internal/systrack"
 )
 
 var version = "0.1.0-dev"
@@ -58,6 +60,11 @@ Addresses (IP or CIDR, or a CSF-style filter such as tcp|in|d=22|s=1.2.3.4):
 Blocklists and countries:
   update-lists                   download blocklists and country data now
   lists                          show blocklists and country blocking
+
+System checks:
+  integrity [--accept]           check system files now (--accept: record the
+                                 current state as the new baseline)
+  knock <host> <port> <port>...  send a port-knocking sequence (client side)
 
 Detection:
   daemon                         run the log-watching daemon
@@ -146,6 +153,10 @@ func run(cfgPath, cmd string, args []string) error {
 	switch cmd {
 	case "update-lists":
 		return cmdUpdateLists(eng)
+	case "integrity":
+		return cmdIntegrity(eng, args)
+	case "knock":
+		return cmdKnock(args)
 	case "lists":
 		return cmdLists(eng)
 	case "start", "restart", "reload":
@@ -814,5 +825,49 @@ func cmdLists(eng *engine.Engine) error {
 	if c.Countries.Active() {
 		fmt.Println("Country data:", feeds.Attribution)
 	}
+	return nil
+}
+
+func cmdIntegrity(eng *engine.Engine, args []string) error {
+	db := filepath.Join(eng.Cfg.Paths.StateDir, "integrity.json")
+	if len(args) > 0 && args[0] == "--accept" {
+		os.Remove(db)
+	}
+	fs, created := systrack.ScanIntegrity(eng.Cfg.Integrity, db)
+	if created > 0 {
+		fmt.Printf("Baseline recorded: %d files. Changes from now on are reported.\n", created)
+	}
+	if len(fs) == 0 && created > 0 {
+		return nil
+	}
+	if len(fs) == 0 {
+		fmt.Println("No unexpected changes.")
+		return nil
+	}
+	for _, f := range fs {
+		fmt.Println(" ", f.Summary())
+	}
+	fmt.Println("These changes are now part of the baseline and will not be reported again.")
+	return nil
+}
+
+// cmdKnock sends a knock sequence: a short connection attempt to each port.
+func cmdKnock(args []string) error {
+	if len(args) < 3 {
+		return errors.New("usage: mdshield knock <host> <port> <port> [port...]\n" +
+			"example: mdshield knock server.example.com 7000 8000 9000 && ssh server.example.com")
+	}
+	host := args[0]
+	for _, p := range args[1:] {
+		if n, err := strconv.Atoi(p); err != nil || n < 1 || n > 65535 {
+			return fmt.Errorf("invalid port %q", p)
+		}
+		c, err := net.DialTimeout("tcp", net.JoinHostPort(host, p), 300*time.Millisecond)
+		if err == nil {
+			c.Close()
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	fmt.Printf("Knocked on %s: %s. The protected port is open for your address for a few seconds.\n", host, strings.Join(args[1:], " "))
 	return nil
 }

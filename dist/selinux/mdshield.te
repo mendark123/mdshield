@@ -95,9 +95,23 @@ files_getattr_all_files(mdshield_t)
 files_read_generic_tmp_files(mdshield_t)
 files_delete_tmp_dir_entry(mdshield_t)
 
+# integrity: hash system programs and libraries configuration
+corecmd_read_bin_files(mdshield_t)
+corecmd_read_bin_symlinks(mdshield_t)
+files_read_etc_files(mdshield_t)
+
+# account tracking: compare password hashes (only digests are stored)
+auth_read_shadow(mdshield_t)
+
 # docker/podman socket detection (stat only)
 files_getattr_all_sockets(mdshield_t)
 
 optional_policy(`
 	mta_send_mail(mdshield_t)
+')
+
+# integrity: rpm -qf / rpm -V to tell package updates from tampering
+optional_policy(`
+	rpm_exec(mdshield_t)
+	rpm_read_db(mdshield_t)
 ')

@@ -41,8 +41,13 @@ type Finding struct {
 
 // Summary is a one-line description for logs and e-mail subjects.
 func (f Finding) Summary() string {
-	if f.Kind == "file" {
+	switch f.Kind {
+	case "file":
 		return fmt.Sprintf("%s: %s (owner %s)", f.Reason, f.Path, f.User)
+	case "integrity":
+		return fmt.Sprintf("%s: %s", f.Reason, f.Path)
+	case "account":
+		return f.Reason
 	}
 	s := fmt.Sprintf("%s: pid %d user %s exe %s", f.Reason, f.PID, f.User, f.Exe)
 	if f.Port != "" {

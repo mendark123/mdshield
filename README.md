@@ -56,6 +56,10 @@ Plesk, CyberPanel, CWP, InterWorx, Hestia).
 | `LF_SSH_EMAIL_ALERT`, `LF_SU_EMAIL_ALERT` | `rules.d/alerts.toml` (`action = "alert"`), `[alerts] on_login` |
 | `PT_USERPROC`, `PT_USERMEM`, `PT_USERTIME`, `PT_USERKILL`, suspicious processes | `[process_tracking]` |
 | `LF_DIRWATCH`, `LF_DIRWATCH_DISABLE` | `[dir_watch]` (`quarantine = true`) |
+| `CT_LIMIT`, `CT_PORTS`, `CT_BLOCK_TIME` | `[connection_tracking]` |
+| `LF_INTEGRITY` | `[integrity]` (with RPM verification) |
+| `AT_ALERT` | `[accounts]` |
+| `PORTKNOCKING` | `[[port_knocking]]` + `mdshield knock` |
 | `CC_DENY`, `CC_ALLOW_FILTER`, `CC_ALLOW_PORTS` | `[countries] deny`, `allow_only`, `allow_only_ports` |
 | lfd + `regex.custom.pm` / `CUSTOM*_LOG` | `mdshield daemon` + `/etc/mdshield/rules.d/*.toml` |
 | `PS_*` port scan tracking | `portscan` rule + `log_dropped = true` |
@@ -253,6 +257,35 @@ across restarts) and e-mailed when `on_system = true`, at most
 `max_per_hour` e-mails per kind. Killing processes (`kill = true`) and
 quarantine are opt-in. Exceptions go in `ignore_users`, `ignore_exe`,
 `ignore_cmd` and `dir_watch.ignore`.
+
+## Connection limit, integrity, accounts, port knocking
+
+**Connection limit** (`[connection_tracking]`, on by default, limit 300):
+addresses holding too many TCP connections to the server are banned
+temporarily. You can count only some ports. Protected addresses are never
+banned.
+
+**System integrity** (`[integrity]`, on by default): reports changed, new and
+removed files in the system binary directories and in sensitive files
+(`/etc/ld.so.preload`, cron, PAM, `sshd_config`…). With
+`verify_rpm = true`, every change is checked against the RPM database: a
+file identical to its installed package (a `dnf update`) is accepted
+silently, so you only hear about files that differ from their package or
+that no package owns. After an intentional change, run
+`mdshield integrity --accept`.
+
+**Account tracking** (`[accounts]`, on by default): reports new and removed
+users, a user getting uid 0, a service account getting a login shell,
+password changes, new members of `wheel`/`sudo`/`adm`/`docker`, `sudoers`
+changes and changes to root's SSH `authorized_keys`.
+
+**Port knocking** (`[[port_knocking]]`, off by default): the protected port
+(e.g. SSH) stays closed to everyone. Connecting to a secret sequence of
+other ports, in order, opens it for your address only, for a few seconds.
+It runs entirely in nftables, with no extra process. On the client:
+`mdshield knock server 7000 8000 9000 && ssh server`. The configuration
+file explains the setup step by step; allow-listed addresses always get
+in.
 
 ## Blocklists and country blocking
 

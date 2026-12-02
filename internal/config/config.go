@@ -104,6 +104,10 @@ type Config struct {
 	Countries  Countries   `toml:"countries"`
 	Process    Process     `toml:"process_tracking"`
 	DirWatch   DirWatch    `toml:"dir_watch"`
+	ConnTrack  ConnTrack   `toml:"connection_tracking"`
+	Integrity  Integrity   `toml:"integrity"`
+	Accounts   Accounts    `toml:"accounts"`
+	Knock      []Knock     `toml:"port_knocking"`
 	Paths      Paths       `toml:"paths"`
 	Web        Web         `toml:"web"`
 }
@@ -163,6 +167,41 @@ type DirWatch struct {
 	Depth      int      `toml:"depth"`
 	Quarantine bool     `toml:"quarantine"`
 	Ignore     []string `toml:"ignore"` // regular expressions on the path
+}
+
+// ConnTrack bans addresses holding too many connections (CSF CT_LIMIT).
+type ConnTrack struct {
+	Enabled      bool     `toml:"enabled"`
+	Limit        int      `toml:"limit"`
+	Interval     Duration `toml:"interval"`
+	Ban          Duration `toml:"ban"`
+	Ports        []string `toml:"ports"` // local ports to count; empty = all
+	SkipTimeWait bool     `toml:"skip_time_wait"`
+}
+
+// Integrity reports changed system files (CSF LF_INTEGRITY).
+type Integrity struct {
+	Enabled  bool     `toml:"enabled"`
+	Interval Duration `toml:"interval"`
+	Paths    []string `toml:"paths"`
+	Ignore   []string `toml:"ignore"` // regular expressions on the path
+	// VerifyRPM: changes that match the RPM database (package updates) are
+	// accepted silently.
+	VerifyRPM bool `toml:"verify_rpm"`
+}
+
+// Accounts reports user account changes (CSF AT_ALERT).
+type Accounts struct {
+	Enabled  bool     `toml:"enabled"`
+	Interval Duration `toml:"interval"`
+}
+
+// Knock protects a port with a knock sequence (CSF PORTKNOCKING).
+type Knock struct {
+	Port     int      `toml:"port"`
+	Proto    string   `toml:"proto"`
+	Sequence []int    `toml:"sequence"`
+	Timeout  Duration `toml:"timeout"`
 }
 
 // Docker controls forwarded (container) traffic. Docker publishes ports with
@@ -314,6 +353,13 @@ func Default() *Config {
 			IgnoreUsers: []string{}, IgnoreExe: []string{}, IgnoreCmd: []string{}},
 		DirWatch: DirWatch{Enabled: true, Interval: Duration{5 * time.Minute},
 			Paths: []string{"/tmp", "/var/tmp", "/dev/shm"}, Depth: 3, Ignore: []string{}},
+		ConnTrack: ConnTrack{Enabled: true, Limit: 300, Interval: Duration{30 * time.Second},
+			Ban: Duration{30 * time.Minute}, Ports: []string{}, SkipTimeWait: true},
+		Integrity: Integrity{Enabled: true, Interval: Duration{time.Hour}, VerifyRPM: true, Ignore: []string{},
+			Paths: []string{"/usr/bin", "/usr/sbin", "/usr/local/bin", "/usr/local/sbin",
+				"/etc/ld.so.preload", "/etc/ld.so.conf", "/etc/ld.so.conf.d", "/etc/cron.d",
+				"/etc/crontab", "/etc/ssh/sshd_config", "/etc/pam.d", "/etc/profile.d"}},
+		Accounts: Accounts{Enabled: true, Interval: Duration{time.Minute}},
 		Paths: Paths{
 			RulesDir:   "/etc/mdshield/rules.d",
 			AllowList:  "/etc/mdshield/allow.list",
@@ -607,6 +653,90 @@ func (c *Config) Validate() error {
 	for _, p := range c.DirWatch.Paths {
 		if !strings.HasPrefix(p, "/") || p == "/" {
 			add("dir_watch.paths: %q must be an absolute directory other than /", p)
+		}
+	}
+	if c.ConnTrack.Limit < 1 {
+		add("connection_tracking.limit must be >= 1")
+	}
+	if c.ConnTrack.Interval.Duration < 10*time.Second {
+		add("connection_tracking.interval must be at least 10s")
+	}
+	if c.ConnTrack.Ban.Duration <= 0 && c.ConnTrack.Ban.Duration != Permanent {
+		add("connection_tracking.ban must be a duration like \"30m\" or \"perm\"")
+	}
+	if _, err := ParsePorts(c.ConnTrack.Ports); err != nil {
+		add("connection_tracking.ports: %v", err)
+	}
+	if c.Integrity.Interval.Duration < 5*time.Minute {
+		add("integrity.interval must be at least 5m")
+	}
+	for _, p := range c.Integrity.Paths {
+		if !strings.HasPrefix(p, "/") || p == "/" {
+			add("integrity.paths: %q must be an absolute path other than /", p)
+		}
+	}
+	for _, re := range c.Integrity.Ignore {
+		if _, err := regexp.Compile(re); err != nil {
+			add("integrity.ignore: invalid regular expression %q", re)
+		}
+	}
+	if c.Accounts.Interval.Duration < 10*time.Second {
+		add("accounts.interval must be at least 10s")
+	}
+	tcpIn, _ := ParsePorts(c.Ports.TCPIn)
+	udpIn, _ := ParsePorts(c.Ports.UDPIn)
+	inList := func(ps []PortSpec, port int) bool {
+		for _, p := range ps {
+			if port >= p.From && port <= p.To {
+				return true
+			}
+		}
+		return false
+	}
+	used := map[string]bool{}
+	for i := range c.Knock {
+		k := &c.Knock[i]
+		if k.Proto == "" {
+			k.Proto = "tcp"
+		}
+		if k.Timeout.Duration == 0 {
+			k.Timeout.Duration = 20 * time.Second
+		}
+		if k.Port < 1 || k.Port > 65535 {
+			add("port_knocking[%d]: invalid port", i)
+		}
+		if k.Proto != "tcp" && k.Proto != "udp" {
+			add("port_knocking[%d]: proto must be tcp or udp", i)
+		}
+		open := tcpIn
+		if k.Proto == "udp" {
+			open = udpIn
+		}
+		if inList(open, k.Port) {
+			add("port_knocking: port %d is in ports.%s_in, so it is open to everyone anyway; remove it from there", k.Port, k.Proto)
+		}
+		if len(k.Sequence) < 2 || len(k.Sequence) > 10 {
+			add("port_knocking: port %d needs a sequence of 2 to 10 ports (3 or more recommended)", k.Port)
+		}
+		seen := map[int]bool{}
+		for _, s := range k.Sequence {
+			switch {
+			case s < 1 || s > 65535:
+				add("port_knocking: invalid knock port %d", s)
+			case s == k.Port:
+				add("port_knocking: the knock sequence must not contain the protected port %d", k.Port)
+			case seen[s]:
+				add("port_knocking: knock port %d appears twice in a sequence", s)
+			case inList(tcpIn, s) || inList(udpIn, s):
+				add("port_knocking: knock port %d is an open port (tcp_in/udp_in)", s)
+			case used[fmt.Sprint(s)]:
+				add("port_knocking: knock port %d is used by two sequences", s)
+			}
+			seen[s] = true
+			used[fmt.Sprint(s)] = true
+		}
+		if k.Timeout.Duration < 3*time.Second || k.Timeout.Duration > 5*time.Minute {
+			add("port_knocking: timeout must be between 3s and 5m")
 		}
 	}
 	if c.Alerts.MaxPerHour < 1 || c.Alerts.MaxPerHour > 10000 {

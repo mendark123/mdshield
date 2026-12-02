@@ -179,6 +179,66 @@ quarantine = false
 # Regular expressions on the path to skip, e.g. ['^/tmp/myapp-cache/']
 ignore = []
 
+# ---------------------------------------------------------------------------
+# Connection limit (CSF CT_LIMIT): addresses holding more TCP connections to
+# this server than `limit` are banned for `ban`. Allow/ignore-listed
+# addresses and the server's own addresses are never banned. Offices behind
+# one NAT address may need a higher limit or an ignore.list entry.
+[connection_tracking]
+enabled        = true
+limit          = 300
+interval       = "30s"
+ban            = "30m"
+ports          = []        # count only these local ports, e.g. ["80", "443"]
+skip_time_wait = true
+
+# ---------------------------------------------------------------------------
+# System integrity (CSF LF_INTEGRITY): reports changed, new and removed files
+# under these paths. With verify_rpm, a change that matches the installed
+# package (a dnf update) is accepted silently; only changes that differ from
+# the RPM database, or files no package owns, are reported.
+# After an intentional change: mdshield integrity --accept
+[integrity]
+enabled    = true
+interval   = "1h"
+verify_rpm = true
+paths = ["/usr/bin", "/usr/sbin", "/usr/local/bin", "/usr/local/sbin",
+         "/etc/ld.so.preload", "/etc/ld.so.conf", "/etc/ld.so.conf.d",
+         "/etc/cron.d", "/etc/crontab", "/etc/ssh/sshd_config",
+         "/etc/pam.d", "/etc/profile.d"]
+ignore = []
+
+# ---------------------------------------------------------------------------
+# Account tracking (CSF AT_ALERT): new or removed users, a user getting
+# uid 0, a service account getting a login shell, password changes, new
+# members of wheel/sudo/adm/docker, sudoers changes, root's SSH keys.
+[accounts]
+enabled  = true
+interval = "1m"
+
+# ---------------------------------------------------------------------------
+# Port knocking (CSF PORTKNOCKING) - OFF unless you add a section below.
+#
+# The protected port stays CLOSED for everyone (scanners do not even see
+# it). To open it, "knock": try to connect to the sequence ports, in order,
+# within `timeout` of each other. The firewall then opens the protected port
+# for YOUR address only, for `timeout`. Connections opened in that window
+# stay up after it closes. Allow-listed addresses always get in.
+#
+#   1. remove the port (e.g. "22") from ports.tcp_in
+#   2. add a section like this and run: mdshield -r
+#        [[port_knocking]]
+#        port     = 22
+#        sequence = [7000, 8000, 9000]   # pick your own, keep them secret
+#        timeout  = "20s"
+#   3. connect from a Linux machine with MDShield installed:
+#        mdshield knock server.example.com 7000 8000 9000 && ssh server.example.com
+#      or with any tool that opens TCP connections, e.g. nmap or nc:
+#        for p in 7000 8000 9000; do nc -z -w1 server.example.com $p; done; ssh server.example.com
+#
+# Keep testing mode on while you set this up, and keep your own address in
+# allow.list as a way back in.
+
 [paths]
 rules_dir   = "/etc/mdshield/rules.d"
 allow_list  = "/etc/mdshield/allow.list"
