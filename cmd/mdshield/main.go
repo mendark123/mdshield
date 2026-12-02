@@ -138,6 +138,8 @@ func run(cfgPath, cmd string, args []string) error {
 	case "help", "-h", "--help":
 		fmt.Print(usage)
 		return nil
+	case "knock": // a client command: no configuration, no root
+		return cmdKnock(args)
 	}
 	switch cmd {
 	case "web":
@@ -155,8 +157,6 @@ func run(cfgPath, cmd string, args []string) error {
 		return cmdUpdateLists(eng)
 	case "integrity":
 		return cmdIntegrity(eng, args)
-	case "knock":
-		return cmdKnock(args)
 	case "lists":
 		return cmdLists(eng)
 	case "start", "restart", "reload":

@@ -329,7 +329,7 @@ for p in sys.argv[2:]:
     s = socket.socket(); s.bind((sys.argv[1], 0)); s.settimeout(0.3)
     try: s.connect(('192.0.2.1', int(p)))
     except OSError: pass
-    s.close(); time.sleep(0.1)" "\$@"; }
+    s.close(); time.sleep(0.1)" "$@"; }
   kn 192.0.2.51 7103 7102 7101
   check "wrong order does not open it"           "! conn 8090 192.0.2.51"
   kn 192.0.2.51 7101 7102 7103
