@@ -270,6 +270,19 @@ func (s *Store) Load(cfg *config.Config) Data {
 	return d
 }
 
+// NotDownloaded lists enabled blocklists that have no cached data yet.
+func (s *Store) NotDownloaded(cfg *config.Config) []string {
+	var out []string
+	for _, b := range cfg.Blocklist {
+		if b.IsEnabled() {
+			if _, err := os.Stat(s.blPath(b.Name)); err != nil {
+				out = append(out, b.Name)
+			}
+		}
+	}
+	return out
+}
+
 // Lookup reports which configured lists and countries contain a.
 func (s *Store) Lookup(cfg *config.Config, a netip.Addr) []string {
 	var out []string

@@ -28,6 +28,7 @@ deny_list = "$T/deny.list"
 ignore_list = "$T/ignore.list"
 state_dir = "$T/state"
 blocklists = "$T/blocklists.toml"
+socket = "$T/run/api.sock"
 CFG
 cat > $T/rules.d/test.toml <<RULE
 [[rule]]
@@ -169,6 +170,26 @@ sed -i '0,/name = "drop"/s//name = "drop"\nenabled = false/' $T/blocklists.toml
 c restart >/dev/null
 check "disabled list stops blocking"       "! nft get element inet mdshield blocklist4 { 45.12.3.4 } >/dev/null 2>&1"
 check "other lists keep blocking"          "nft get element inet mdshield blocklist4 { 83.222.191.7 } >/dev/null 2>&1"
+echo "=== mdshield -r reloads the daemon, which downloads newly enabled lists"
+$S -c $T/mdshield.toml daemon > $T/daemon2.log 2>&1 &
+DP2=$!
+sleep 1.5
+printf '91.240.118.0/24\n' > $FD/late.txt
+cat >> $T/blocklists.toml <<CFG
+
+[[blocklist]]
+name = "late"
+url = "http://127.0.0.1:18080/late.txt"
+CFG
+$S -c $T/mdshield.toml -r | tee $T/r.out
+check "restart reports the daemon reload"  "grep -q 'Detection daemon reloaded' $T/r.out"
+check "restart warns the list is pending"  "grep -q 'not downloaded yet: late' $T/r.out"
+for i in 1 2 3 4 5 6; do nft get element inet mdshield blocklist4 { 91.240.118.9 } >/dev/null 2>&1 && break; sleep 1; done
+check "daemon downloaded and loaded it"    "nft get element inet mdshield blocklist4 { 91.240.118.9 } >/dev/null 2>&1"
+check "csf-style -td with seconds"         "$S -c $T/mdshield.toml -td 198.18.9.9 600 test | grep -q 'for 10m'"
+check "csf-style -tr removes it"           "$S -c $T/mdshield.toml -tr 198.18.9.9 | grep -q 'Removed 198.18.9.9 from the temp list'"
+check "csf-style -g"                       "$S -c $T/mdshield.toml -g 91.240.118.9 | grep -q 'blocklist late'"
+kill $DP2; wait $DP2 2>/dev/null
 kill $HP 2>/dev/null
 
 echo "=== testing mode + rollback"

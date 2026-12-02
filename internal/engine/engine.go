@@ -45,9 +45,12 @@ func (e *Engine) Feeds() *feeds.Store {
 // Warnings lists configuration that is not (yet) in effect.
 func (e *Engine) Warnings() []string {
 	var w []string
+	if nd := e.Feeds().NotDownloaded(e.Cfg); len(nd) > 0 {
+		w = append(w, fmt.Sprintf("not downloaded yet: %s (the daemon downloads them now, or run 'mdshield update-lists')", strings.Join(nd, ", ")))
+	}
 	c := e.Cfg.Countries
 	if !c.Active() {
-		return nil
+		return w
 	}
 	d := e.Feeds().Load(e.Cfg)
 	if len(d.Missing) > 0 {

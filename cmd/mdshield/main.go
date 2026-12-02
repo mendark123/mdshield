@@ -17,6 +17,7 @@ import (
 	"text/tabwriter"
 	"time"
 
+	"github.com/mendark123/mdshield/internal/api"
 	"github.com/mendark123/mdshield/internal/config"
 	"github.com/mendark123/mdshield/internal/daemon"
 	"github.com/mendark123/mdshield/internal/engine"
@@ -36,7 +37,9 @@ const usage = `mdshield - nftables firewall and intrusion prevention for EL9/EL1
 Usage: mdshield [-c config] <command> [arguments]
 
 Firewall:
-  start | restart       load (or reload) the firewall atomically
+  start | restart       reload the firewall atomically, then the detection
+                        daemon (configuration, rules, lists): run it after
+                        editing any file in /etc/mdshield
   stop                  remove all mdshield rules (server left unfiltered)
   confirm               keep the new rules (testing mode)
   status                show firewall state and temporary bans
@@ -66,9 +69,39 @@ Web interface:
   web-user add|reset|del|list    manage web interface users
 
   version
+
+CSF-style options also work: -r (restart), -s/-e (start), -f/-x (stop),
+-a/-d (allow/deny), -ar/-dr/-tr (remove from allow/deny/temporary),
+-td/-ta <ip> <seconds|duration> (temporary deny/allow), -t (bans), -g (grep),
+-l (status), -v (version).
 `
 
+// csfAliases lets CSF users keep their habits: mdshield -r, -a, -d, -g, ...
+var csfAliases = map[string]string{
+	"-s": "start", "-e": "start", "-r": "restart", "-ra": "restart", "-q": "restart",
+	"-f": "stop", "-x": "stop", "-a": "allow", "-d": "deny", "-ar": "remove-allow",
+	"-dr": "remove-deny", "-td": "tempdeny", "-ta": "tempallow", "-tr": "remove-temp",
+	"-t": "bans", "-g": "grep", "-l": "status", "-v": "version", "-h": "help",
+}
+
+// rewriteAliases replaces a CSF-style option in command position.
+func rewriteAliases(args []string) []string {
+	out := append([]string(nil), args...)
+	for i := 0; i < len(out); i++ {
+		if out[i] == "-c" {
+			i++ // skip the config path
+			continue
+		}
+		if cmd, ok := csfAliases[out[i]]; ok {
+			out[i] = cmd
+		}
+		break
+	}
+	return out
+}
+
 func main() {
+	os.Args = append(os.Args[:1], rewriteAliases(os.Args[1:])...)
 	cfgPath := flag.String("c", config.DefaultPath, "configuration file")
 	flag.Usage = func() { fmt.Fprint(os.Stderr, usage) }
 	flag.Parse()
@@ -116,7 +149,33 @@ func run(cfgPath, cmd string, args []string) error {
 	case "lists":
 		return cmdLists(eng)
 	case "start", "restart", "reload":
-		return cmdStart(eng, len(args) > 0 && args[0] == "--boot")
+		boot := len(args) > 0 && args[0] == "--boot"
+		if err := cmdStart(eng, boot); err != nil {
+			return err
+		}
+		if !boot {
+			reloadDaemon(eng)
+		}
+		return nil
+	case "remove-allow", "remove-deny", "remove-temp":
+		if err := need(args, 1, cmd+" <ip>"); err != nil {
+			return err
+		}
+		p, err := lists.ParseIP(args[0])
+		if err != nil {
+			return err
+		}
+		list := strings.TrimPrefix(cmd, "remove-")
+		n, err := eng.RemoveFrom(list, p)
+		if err != nil {
+			return err
+		}
+		if n == 0 {
+			fmt.Printf("%s was not in the %s list.\n", lists.FormatPrefix(p), list)
+		} else {
+			fmt.Printf("Removed %s from the %s list.\n", lists.FormatPrefix(p), list)
+		}
+		return nil
 	case "stop":
 		if err := eng.Stop(); err != nil {
 			return err
@@ -199,6 +258,20 @@ func cmdStart(eng *engine.Engine, boot bool) error {
 		fmt.Println("Firewall loaded.")
 	}
 	return nil
+}
+
+// reloadDaemon makes the running daemon re-read the configuration, rules
+// and lists (and download newly enabled lists), like csf -ra restarts lfd.
+func reloadDaemon(eng *engine.Engine) {
+	if err := api.NewClient(eng.Cfg.Paths.Socket).Reload(); err != nil {
+		if api.IsDaemonError(err) {
+			fmt.Println("Detection daemon:", err)
+		} else {
+			fmt.Println("Detection daemon is not running; start it with: systemctl start mdshield-daemon")
+		}
+		return
+	}
+	fmt.Println("Detection daemon reloaded: configuration, rules and lists.")
 }
 
 func cmdRollback(eng *engine.Engine, args []string) error {
@@ -408,7 +481,11 @@ func cmdTemp(eng *engine.Engine, cmd string, args []string) error {
 	if err != nil {
 		return err
 	}
-	d, err := config.ParseDuration(args[1])
+	ttl := args[1]
+	if _, err := strconv.Atoi(ttl); err == nil {
+		ttl += "s" // csf style: seconds
+	}
+	d, err := config.ParseDuration(ttl)
 	if err != nil {
 		return err
 	}

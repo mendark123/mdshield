@@ -140,6 +140,7 @@ func (s *Server) routes() http.Handler {
 	m.HandleFunc("GET /v1/events", s.events)
 	m.HandleFunc("GET /v1/feeds", s.feeds)
 	m.HandleFunc("POST /v1/feeds/update", s.updateFeeds)
+	m.HandleFunc("POST /v1/reload", s.reload)
 	m.HandleFunc("GET /v1/blocklists", s.getBlocklists)
 	m.HandleFunc("POST /v1/blocklists", s.saveBlocklists)
 	return m
@@ -611,6 +612,15 @@ func (s *Server) saveBlocklists(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := s.host.Reload(); err != nil {
 		slog.Error("daemon reload after blocklist change failed", "err", err)
+	}
+	reply(w, struct{}{})
+}
+
+func (s *Server) reload(w http.ResponseWriter, r *http.Request) {
+	audit(r, "daemon reload requested")
+	if err := s.host.Reload(); err != nil {
+		fail(w, http.StatusInternalServerError, err)
+		return
 	}
 	reply(w, struct{}{})
 }

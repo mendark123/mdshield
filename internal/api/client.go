@@ -178,3 +178,6 @@ func (c *Client) Blocklists() (string, error) {
 func (c *Client) SaveBlocklists(text string) error {
 	return c.do("POST", "/v1/blocklists", TextRequest{Text: text}, nil)
 }
+
+// Reload asks the daemon to re-read configuration, rules and lists.
+func (c *Client) Reload() error { return c.do("POST", "/v1/reload", nil, nil) }

@@ -41,10 +41,11 @@ Plesk, CyberPanel, CWP, InterWorx, Hestia).
 |---|---|
 | `csf.conf` | `/etc/mdshield/mdshield.toml` (TOML, strict: unknown keys are errors) |
 | `csf.allow` / `csf.deny` / `csf.ignore` | `allow.list` / `deny.list` / `ignore.list` (same line format) |
-| `csf -r` / `csf -x` | `mdshield restart` / `mdshield stop` |
-| `csf -a` / `csf -d` / `csf -ar` / `csf -dr` | `mdshield allow` / `deny` / `remove` |
-| `csf -td` / `csf -ta` | `mdshield tempdeny <ip> 1h` / `tempallow` |
-| `csf -g` | `mdshield grep <ip>` |
+| `csf -r`, `csf -ra` | `mdshield -r` (or `restart`): firewall **and** daemon |
+| `csf -x` / `csf -e` | `mdshield -x` / `-e` (or `stop` / `start`) |
+| `csf -a` / `csf -d` / `csf -ar` / `csf -dr` | `mdshield -a` / `-d` / `-ar` / `-dr` |
+| `csf -td <ip> 3600` / `csf -ta` / `csf -tr` | `mdshield -td <ip> 3600` (or `1h`) / `-ta` / `-tr` |
+| `csf -g` / `csf -t` | `mdshield -g <ip>` / `-t` |
 | `TESTING = 1` | `testing = true` plus `mdshield confirm` (automatic rollback) |
 | `TCP_IN`, `UDP_OUT`, ... | `[ports] tcp_in = [...]` |
 | `CONNLIMIT`, `PORTFLOOD`, `SYNFLOOD` | `[protection]` |
@@ -110,6 +111,13 @@ On a control panel, add the panel ports first (the config file lists them
 per panel).
 
 ## Usage
+
+As with CSF: edit any file in `/etc/mdshield`, then reload everything
+(firewall, detection rules, lists) with one command:
+
+```sh
+mdshield -r          # same as: mdshield restart
+```
 
 ```
 mdshield status                       firewall state, lists, temporary bans
