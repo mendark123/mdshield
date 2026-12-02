@@ -75,12 +75,22 @@ func ioctl(fd int, req uintptr, t *syscall.Termios) error {
 	return nil
 }
 
-// saveUsers writes the users file readable by the web service group.
+// userTool describes one users file: the web interface's or the panel's.
+type userTool struct {
+	cmd   string // "web-user" or "central-user"
+	path  string
+	group string // service group that must read the file
+	label string // shown in authenticator apps
+}
+
+var ut userTool // set by cmdWebUser / cmdCentralUser
+
+// saveUsers writes the users file readable by the service group.
 func saveUsers(path string, users []auth.User) error {
 	if err := auth.SaveUsers(path, users); err != nil {
 		return err
 	}
-	if g, err := user.LookupGroup(api.WebGroup); err == nil {
+	if g, err := user.LookupGroup(ut.group); err == nil {
 		if gid, err := strconv.Atoi(g.Gid); err == nil {
 			os.Chown(path, 0, gid)
 		}
@@ -88,25 +98,35 @@ func saveUsers(path string, users []auth.User) error {
 	return nil
 }
 
-const webUserUsage = `usage:
-  mdshield web-user add <name> [--no-2fa]     create a user
-  mdshield web-user reset <name> [--no-2fa]   set a new password (and 2FA key)
-  mdshield web-user 2fa <name> on|off         turn two-factor authentication on or off
-  mdshield web-user del <name>                delete a user
-  mdshield web-user list                      list users
+func userUsage() string {
+	return strings.ReplaceAll(`usage:
+  mdshield CMD add <name> [--no-2fa] [--viewer]     create a user
+  mdshield CMD reset <name> [--no-2fa] [--viewer]   set a new password (and 2FA key)
+  mdshield CMD 2fa <name> on|off                    turn two-factor authentication on or off
+  mdshield CMD role <name> admin|viewer             change what the user may do
+  mdshield CMD del <name>                           delete a user
+  mdshield CMD list                                 list users
 
 Two-factor authentication (an authenticator app code at sign-in) is on by
-default; --no-2fa creates the user with a password only.`
+default; --no-2fa creates the user with a password only. Viewers can see
+everything but change nothing; administrators can do everything.`, "CMD", ut.cmd)
+}
 
 func cmdWebUser(cfgPath string, args []string) error {
 	cfg, err := config.Load(cfgPath)
 	if err != nil {
 		return err
 	}
+	ut = userTool{cmd: "web-user", path: cfg.Paths.WebUsers, group: api.WebGroup, label: "MDShield"}
+	return cmdUsers(args)
+}
+
+func cmdUsers(args []string) error {
+	webUserUsage := userUsage()
 	if len(args) == 0 {
 		return errors.New(webUserUsage)
 	}
-	path := cfg.Paths.WebUsers
+	path := ut.path
 	users, err := auth.LoadUsers(path)
 	if err != nil {
 		return err
@@ -114,15 +134,32 @@ func cmdWebUser(cfgPath string, args []string) error {
 	switch args[0] {
 	case "list":
 		if len(users) == 0 {
-			fmt.Println("No web users. Create one with: mdshield web-user add admin")
+			fmt.Printf("No users. Create one with: mdshield %s add admin\n", ut.cmd)
 		}
 		for _, u := range users {
 			mode := "password + 2FA"
 			if !u.HasTOTP() {
 				mode = "password only"
 			}
-			fmt.Printf("%-20s %s\n", u.Name, mode)
+			fmt.Printf("%-20s %-8s %s\n", u.Name, u.RoleName(), mode)
 		}
+		return nil
+	case "role":
+		if len(args) != 3 || (args[2] != auth.RoleAdmin && args[2] != auth.RoleViewer) {
+			return errors.New(webUserUsage)
+		}
+		u, ok := auth.Find(users, args[1])
+		if !ok {
+			return fmt.Errorf("no user %q", args[1])
+		}
+		u.Role = args[2]
+		if u.Role == auth.RoleAdmin {
+			u.Role = ""
+		}
+		if err := saveUsers(path, replaceUser(users, u)); err != nil {
+			return err
+		}
+		fmt.Printf("%s is now %s. Open sessions keep their old rights until they sign in again.\n", u.Name, args[2])
 		return nil
 	case "2fa":
 		if len(args) != 3 || (args[2] != "on" && args[2] != "off") {
@@ -172,12 +209,15 @@ func cmdWebUser(cfgPath string, args []string) error {
 		fmt.Printf("Deleted %s. Their open sessions end within the session timeout.\n", args[1])
 		return nil
 	case "add", "reset":
-		no2fa := false
+		no2fa, viewer := false, false
 		var rest []string
 		for _, a := range args[1:] {
-			if a == "--no-2fa" {
+			switch a {
+			case "--no-2fa":
 				no2fa = true
-			} else {
+			case "--viewer":
+				viewer = true
+			default:
 				rest = append(rest, a)
 			}
 		}
@@ -191,12 +231,16 @@ func cmdWebUser(cfgPath string, args []string) error {
 		}
 		_, exists := auth.Find(users, name)
 		if args[0] == "add" && exists {
-			return fmt.Errorf("user %s already exists; use 'mdshield web-user reset %s'", name, name)
+			return fmt.Errorf("user %s already exists; use 'mdshield %s reset %s'", name, ut.cmd, name)
 		}
 		if args[0] == "reset" && !exists {
 			return fmt.Errorf("no user %q", name)
 		}
-		return setupUser(path, users, name, !no2fa)
+		role := ""
+		if viewer {
+			role = auth.RoleViewer
+		}
+		return setupUser(path, users, name, !no2fa, role)
 	}
 	return errors.New(webUserUsage)
 }
@@ -211,7 +255,7 @@ func replaceUser(users []auth.User, u auth.User) []auth.User {
 	return append(out, u)
 }
 
-func setupUser(path string, users []auth.User, name string, with2FA bool) error {
+func setupUser(path string, users []auth.User, name string, with2FA bool, role string) error {
 	in := bufio.NewReader(os.Stdin)
 	pw, err := readSecret("Password (at least 10 characters): ", in)
 	if err != nil {
@@ -229,7 +273,7 @@ func setupUser(path string, users []auth.User, name string, with2FA bool) error 
 	if err != nil {
 		return err
 	}
-	u := auth.User{Name: name, Password: hash}
+	u := auth.User{Name: name, Password: hash, Role: role}
 	if with2FA {
 		if u.TOTP, err = enrollTOTP(name, in); err != nil {
 			return err
@@ -241,7 +285,7 @@ func setupUser(path string, users []auth.User, name string, with2FA bool) error 
 	if with2FA {
 		fmt.Printf("Saved. %s signs in with password + authenticator code.\n", name)
 	} else {
-		fmt.Printf("Saved. %s signs in with a password only (turn on 2FA later: mdshield web-user 2fa %s on).\n", name, name)
+		fmt.Printf("Saved. %s signs in with a password only (turn on 2FA later: mdshield %s 2fa %s on).\n", name, ut.cmd, name)
 	}
 	return nil
 }
@@ -254,6 +298,9 @@ func enrollTOTP(name string, in *bufio.Reader) (string, error) {
 		return "", err
 	}
 	host, _ := os.Hostname()
+	if ut.label != "MDShield" {
+		host = "central " + host
+	}
 	uri := auth.OTPAuthURI(secret, name, host)
 	fmt.Print("\nTwo-factor authentication\n")
 	if code, err := qr.Encode([]byte(uri), qr.M); err == nil {

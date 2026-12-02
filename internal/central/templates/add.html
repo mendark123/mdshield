@@ -1,0 +1,43 @@
+{{define "content"}}
+<header class="head">
+  <h1>Add a server</h1>
+  <p>Create a one-time join token, then run the command it gives you on the server, as root. The server connects out to this panel on <code>{{.Data.AgentURL}}</code>; it needs no open port of its own.</p>
+</header>
+{{if .Data.Command}}
+<section class="panel ready">
+  <h2>Run this on the server</h2>
+  <pre class="samples wrap" id="join">{{.Data.Command}}</pre>
+  <p class="count-note">The token works once and expires in {{until .Data.Expires}}. It is shown only now. If the panel is behind NAT or a different address, replace the address in the command with the one the server can reach (the port must stay the agent port).</p>
+</section>
+{{end}}
+<section class="panel needs-admin">
+  <h2>New join token</h2>
+  <form method="post" action="/servers/add" class="inline">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <label class="grow">Server name<input name="name" placeholder="Optional: the host name is used"></label>
+    <label>Group<select name="group">{{range .Data.Groups}}<option value="{{.Name}}">{{.Name}}</option>{{end}}</select></label>
+    <label>Valid for<select name="ttl"><option value="1h">1 hour</option><option value="24h" selected>1 day</option><option value="7d">1 week</option></select></label>
+    <button class="btn">Create token</button>
+  </form>
+</section>
+<section class="panel">
+  <h2>Unused tokens</h2>
+  {{if .Data.Tokens}}
+  <table>
+    <thead><tr><th>Token</th><th>Name</th><th>Group</th><th>Created by</th><th>Expires in</th><th><span class="sr">Actions</span></th></tr></thead>
+    <tbody>{{range .Data.Tokens}}
+      <tr><td class="mono">{{.Hint}}…</td><td>{{with .Name}}{{.}}{{else}}<span class="muted">host name</span>{{end}}</td><td>{{.Group}}</td><td>{{.By}}</td><td>{{until .Expires}}</td>
+      <td class="act"><form method="post" action="/servers/tokens/revoke"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="hash" value="{{.Hash}}"><button class="link danger">Revoke</button></form></td></tr>
+    {{end}}</tbody>
+  </table>
+  {{else}}<p class="empty">No unused tokens.</p>{{end}}
+</section>
+<section class="panel">
+  <h2>Before you start</h2>
+  <dl class="facts">
+    <dt>On this panel</dt><dd>Servers must reach port <code>{{.Data.AgentURL}}</code>. If this machine runs MDShield too, allow the servers' addresses (or open the port in <code>tcp_in</code>).</dd>
+    <dt>On the server</dt><dd>The same MDShield version as this panel (or newer), with <code>mdshield-daemon</code> running.</dd>
+    <dt>Fingerprint</dt><dd><code class="wrap">{{.Data.CAFP}}</code><br><span class="muted small">The token contains it, so the server checks it is talking to this panel.</span></dd>
+  </dl>
+</section>
+{{end}}

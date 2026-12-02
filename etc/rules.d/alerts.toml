@@ -28,9 +28,10 @@ ignore      = ['by (?:root)?\(uid=0\)\s*$']
 
 [[rule]]
 name        = "web-login"
-description = "MDShield web interface login"
+description = "MDShield web interface or central panel login"
 action      = "alert"
-journal     = ["mdshield-web.service"]
+journal     = ["mdshield-web.service", "mdshield-central.service"]
 patterns    = [
   'level=INFO msg="web login" ip=%IP% user=(?P<user>\S+)',
+  'level=INFO msg="central login" ip=%IP% user=(?P<user>\S+)',
 ]

@@ -1,2 +1,4 @@
 # MDShield web interface (unprivileged)
 u mdshield-web - "MDShield web interface" /var/lib/mdshield-web /sbin/nologin
+# MDShield central panel (unprivileged, optional)
+u mdshield-central - "MDShield central panel" /var/lib/mdshield-central /sbin/nologin

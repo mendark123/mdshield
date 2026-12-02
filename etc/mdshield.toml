@@ -276,3 +276,21 @@ cert_file = ""
 key_file  = ""
 # Log out after this much inactivity.
 session_timeout = "30m"
+
+[central]
+# Connect this server to an MDShield central panel (optional), to watch
+# and manage several servers from one place. Set it up with:
+#   mdshield join <panel address> <token>
+# using the command the panel shows under "Add a server". join fills in
+# enabled and url below. This server connects out to the panel; the panel
+# never connects here, so no port needs to be opened on this server.
+enabled = false
+url = ""
+# true: the panel can see this server (state, bans, lists, activity) but
+# not change anything here.
+read_only = false
+# false: the panel can block, allow and reload, but not edit this file,
+# the detection rules or the blocklists.
+allow_config = true
+# Certificates written by 'mdshield join'.
+dir = "/etc/mdshield/central"

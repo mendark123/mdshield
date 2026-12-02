@@ -1,0 +1,33 @@
+{{define "content"}}
+<header class="head">
+  <h1>Bans</h1>
+  <p>Temporary bans active on every server, from the last report of each (servers report about every half minute). Unblocking here removes the address on that server only; use the form for several servers at once.</p>
+</header>
+<section class="panel needs-admin">
+  <h2>Unblock or block everywhere</h2>
+  {{template "actform" (dict "CSRF" .CSRF "Back" "/bans" "Data" .Data)}}
+</section>
+<section class="panel">
+  <h2>Active temporary bans</h2>
+  {{if .Data.Active}}
+  <table>
+    <thead><tr><th>Address</th><th>Server</th><th class="hide-sm">Why</th><th>Ends in</th><th><span class="sr">Actions</span></th></tr></thead>
+    <tbody>{{range .Data.Active}}
+      <tr><td class="mono">{{.IP}}</td><td><a href="/server/{{.NodeID}}">{{.Node}}</a></td><td class="hide-sm">{{.Rule}}{{if .Reason}}: {{.Reason}}{{end}}</td><td>{{until .Until}}</td>
+      <td class="act"><form method="post" action="/server/{{.NodeID}}/unlist"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="list" value="temp"><input type="hidden" name="ip" value="{{.IP}}"><input type="hidden" name="back" value="/bans"><button class="link">Unblock</button></form></td></tr>
+    {{end}}</tbody>
+  </table>
+  {{else}}<p class="empty">No temporary bans on any server.</p>{{end}}
+</section>
+<section class="panel">
+  <h2>Ban history</h2>
+  {{if .Data.History}}
+  <table>
+    <thead><tr><th>When</th><th>Server</th><th>Address</th><th>Rule</th><th class="hide-sm">Length</th></tr></thead>
+    <tbody>{{range .Data.History}}
+      <tr><td class="nowrap">{{clock .Time}}</td><td>{{with index $.Data.Names .Node}}{{.}}{{else}}<span class="muted">removed server</span>{{end}}</td><td class="mono">{{.Attrs.ip}}</td><td>{{.Attrs.rule}}</td><td class="hide-sm">{{if eq .Msg "permanent ban"}}permanent{{else}}{{.Attrs.duration}}{{end}}</td></tr>
+    {{end}}</tbody>
+  </table>
+  {{else}}<p class="empty">No bans reported yet.</p>{{end}}
+</section>
+{{end}}

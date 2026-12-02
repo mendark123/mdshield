@@ -178,6 +178,7 @@ mode and a confirm button) and an activity log.
 ```sh
 mdshield web-user add admin          # password + authenticator app (2FA)
                                      # or: mdshield web-user add admin --no-2fa
+                                     # view-only account: --viewer
 mdshield allow 203.0.113.10 my-ip    # your own IP
 vi /etc/mdshield/mdshield.toml       # [web] enabled = true
                                      #       listen = "0.0.0.0:8443"
@@ -213,6 +214,77 @@ Security design:
   inline scripts and no external resources.
 - **No dependencies.** Templates, CSS and the small script are embedded in
   the binary.
+
+## Central panel (optional)
+
+One place to watch and manage several MDShield servers: the state of every
+firewall at a glance, bans from all servers, looking up an address
+everywhere, blocking or allowing an address on one server, a group or all
+of them, and editing each server's configuration. It is optional: a server
+that never joins a panel works exactly as before.
+
+**Servers connect to the panel, never the other way around.** They need no
+extra open port and can sit behind NAT. Only the panel opens two ports: the
+web interface (8444) and the agent port the servers connect to (8445).
+
+The panel can run on one of your MDShield servers or on a machine of its
+own; it is the same package, with its own service and files in
+`/etc/mdshield-central/`.
+
+On the panel machine:
+
+```sh
+mdshield central-user add admin                 # administrator, with 2FA
+mdshield central-user add ana --viewer          # can see everything, change nothing
+vi /etc/mdshield-central/central.toml           # ports, public_url, allow_from
+systemctl enable --now mdshield-central
+```
+
+If the panel machine runs MDShield too, let the servers reach port 8445
+(their addresses in `allow.list`, or `8445` in `tcp_in`) and keep 8444 for
+your own address, as with the local web interface.
+
+Open `https://<panel>:8444`, choose **Add a server** and create a join token
+(or run `mdshield central token`). On the server, as root, run the command
+it shows:
+
+```sh
+mdshield join https://panel.example.com:8445 <token>
+mdshield join https://panel.example.com:8445 <token> --read-only   # panel may only look
+```
+
+`join` writes the server's certificate to `/etc/mdshield/central/`, sets
+`[central] enabled = true` and reloads the daemon, which connects within
+seconds. `mdshield leave` disconnects it.
+
+**Bans.** Each server keeps banning attackers by itself. Its bans appear in
+the panel (Bans, Activity) within seconds. In a group with **Share bans**
+turned on, an address banned on one server is also blocked on the other
+servers of the group, for the same time (permanent bans stay permanent).
+
+Security design:
+
+- **Enrollment.** A join token works once and expires (1 hour to 7 days).
+  It also contains the fingerprint of the panel's own certificate authority,
+  so the server checks it is talking to the right panel before sending
+  anything. The server then gets its own client certificate; only its hash
+  is stored in the panel, and removing the server in the panel revokes it at
+  once.
+- **Mutual TLS.** Every request from a server is authenticated by its
+  certificate, and the server verifies the panel's certificate against the
+  pinned authority.
+- **The server decides.** The panel cannot run commands on a server: it
+  queues requests for the server's local API, and the server checks them
+  against its own `[central]` policy before running them. With
+  `read_only = true` it refuses every change; with `allow_config = false` it
+  refuses configuration, rule and blocklist edits. Each change appears in
+  the server's own log as `central:<panel user>`.
+- **Panel users.** Same protections as the local web interface (password
+  plus optional 2FA, lockout, CSRF, strict CSP), plus roles: administrators,
+  and viewers who can only look. The bundled `mdshield-central` rule bans
+  brute-force attempts on the panel login and on enrollment.
+- **Unprivileged.** The panel runs as the `mdshield-central` user in a
+  hardened systemd sandbox, with no access to the local firewall.
 
 ## Advanced filters
 
@@ -390,8 +462,10 @@ internal/feeds      blocklists and country data (download, parse, cache)
 internal/qr         QR code generator for 2FA setup
 internal/systrack   process tracking and directory watching
 internal/api        local JSON API on a Unix socket (served by the daemon)
-internal/auth       password hashing, TOTP 2FA, web users
+internal/auth       password hashing, TOTP 2FA, users and roles
+internal/webauth    sign-in, sessions, CSRF and HTTPS shared by both interfaces
 internal/web        web interface (templates and assets embedded)
+internal/central    central panel: CA, enrollment, agent sync, panel UI
 etc/                default configuration and rules
 dist/               systemd units, RPM spec, SELinux module
 test/e2e.sh         end-to-end test in a private network namespace
@@ -401,7 +475,6 @@ test/e2e.sh         end-to-end test in a private network namespace
 
 - Web UI translations
 - Importer for existing CSF configuration and lists
-- Cluster synchronization
 - Enforcing SELinux policy (after validation on real hosts)
 
 ## License

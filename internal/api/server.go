@@ -72,8 +72,8 @@ func Listen(socket string, host Host, version string) (net.Listener, error) {
 			allowed[uint32(uid)] = true
 		}
 	}
-	s := &Server{host: host, version: version}
-	srv := &http.Server{Handler: s.routes(), ReadHeaderTimeout: 10 * time.Second}
+	s := NewServer(host, version)
+	srv := &http.Server{Handler: s.Handler(), ReadHeaderTimeout: 10 * time.Second}
 	go srv.Serve(&credListener{Listener: ln, allowed: allowed, gid: gid})
 	return ln, nil
 }
@@ -120,6 +120,13 @@ func credUID(c *syscall.Ucred) any {
 	}
 	return c.Uid
 }
+
+// NewServer creates the API without a listener (the central panel agent
+// calls Handler in-process).
+func NewServer(host Host, version string) *Server { return &Server{host: host, version: version} }
+
+// Handler returns the API's HTTP handler.
+func (s *Server) Handler() http.Handler { return s.routes() }
 
 func (s *Server) routes() http.Handler {
 	m := http.NewServeMux()

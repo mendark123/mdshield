@@ -17,7 +17,12 @@ import (
 type Client struct {
 	hc   *http.Client
 	User string // web user, sent for the audit log
+
+	unreachable string // error prefix when the transport fails
 }
+
+// Unreachable sets the message used when the daemon cannot be reached.
+func (c *Client) Unreachable(msg string) *Client { c.unreachable = msg; return c }
 
 func NewClient(socket string) *Client {
 	tr := &http.Transport{
@@ -28,6 +33,12 @@ func NewClient(socket string) *Client {
 		MaxIdleConns: 4,
 	}
 	return &Client{hc: &http.Client{Transport: tr, Timeout: 60 * time.Second}}
+}
+
+// NewClientTransport creates a client that sends requests through rt (the
+// central panel uses it to reach a daemon through its agent connection).
+func NewClientTransport(rt http.RoundTripper, timeout time.Duration) *Client {
+	return &Client{hc: &http.Client{Transport: rt, Timeout: timeout}}
 }
 
 // WithUser returns a copy of the client that tags requests with user.
@@ -61,6 +72,9 @@ func (c *Client) do(method, path string, in, out any) error {
 	}
 	resp, err := c.hc.Do(req)
 	if err != nil {
+		if c.unreachable != "" {
+			return fmt.Errorf("%s: %w", c.unreachable, err)
+		}
 		return fmt.Errorf("cannot reach the MDShield daemon (is mdshield-daemon running?): %w", err)
 	}
 	defer resp.Body.Close()

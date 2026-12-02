@@ -1,0 +1,39 @@
+{{define "content"}}
+<header class="head">
+  <h1>Look up an address</h1>
+  <p>Checks every online server: its lists, temporary bans, blocklists and countries.</p>
+</header>
+<section class="panel">
+  <form method="get" action="/search" class="inline">
+    <label class="grow">IP address<input name="ip" value="{{.Data.IP}}" placeholder="203.0.113.7" required class="mono"></label>
+    <button class="btn">Look up</button>
+  </form>
+</section>
+{{if .Data.Hits}}
+<section class="panel">
+  <h2>{{.Data.IP}}</h2>
+  <table>
+    <thead><tr><th>Server</th><th>Found</th></tr></thead>
+    <tbody>{{range .Data.Hits}}
+      <tr><td><a href="/server/{{.Node.ID}}">{{.Node.Name}}</a></td>
+      <td>{{if .Err}}<span class="muted">{{.Err}}</span>{{else if .Findings}}{{range .Findings}}<div><strong>{{.Where}}</strong> <span class="muted">{{.Detail}}</span></div>{{end}}{{else}}<span class="muted">not listed anywhere</span>{{end}}</td></tr>
+    {{end}}</tbody>
+  </table>
+</section>
+<section class="panel needs-admin">
+  <h2>Act on {{.Data.IP}}</h2>
+  <form method="post" action="/act" class="inline">
+    <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="back" value="/search?ip={{.Data.IP}}"><input type="hidden" name="ip" value="{{.Data.IP}}">
+    <label>Action<select name="action">
+      <option value="block">Block</option><option value="unblock">Unblock</option>
+      <option value="allow">Allow</option><option value="unallow">Remove from allow list</option>
+    </select></label>
+    <label>For<select name="duration">
+      <option value="1h">1 hour</option><option value="24h" selected>1 day</option><option value="7d">1 week</option><option value="30d">30 days</option><option value="perm">Permanently</option>
+    </select></label>
+    {{template "target" .Data}}
+    <button class="btn">Apply</button>
+  </form>
+</section>
+{{end}}
+{{end}}

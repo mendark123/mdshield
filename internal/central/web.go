@@ -1,0 +1,853 @@
+package central
+
+import (
+	"bytes"
+	"context"
+	"crypto/tls"
+	"embed"
+	"errors"
+	"fmt"
+	"html/template"
+	"log"
+	"log/slog"
+	"net"
+	"net/http"
+	"net/netip"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/mendark123/mdshield/internal/api"
+	"github.com/mendark123/mdshield/internal/auth"
+	"github.com/mendark123/mdshield/internal/lists"
+	"github.com/mendark123/mdshield/internal/web"
+	"github.com/mendark123/mdshield/internal/webauth"
+)
+
+//go:embed templates/*.html
+var templates embed.FS
+
+// Server is the panel: web interface plus the agent port.
+type Server struct {
+	cfg     *Config
+	hub     *Hub
+	auth    *webauth.Manager
+	allowed func(netip.Addr) bool
+	pages   map[string]*template.Template
+	version string
+}
+
+// NewServer opens the data directory and prepares both listeners.
+func NewServer(cfg *Config, version string) (*Server, error) {
+	allowed, err := webauth.AllowList(cfg.AllowFrom)
+	if err != nil {
+		return nil, err
+	}
+	store, err := OpenStore(cfg.DataDir)
+	if err != nil {
+		return nil, err
+	}
+	ca, err := LoadOrCreateCA(cfg.DataDir)
+	if err != nil {
+		return nil, err
+	}
+	s := &Server{cfg: cfg, hub: NewHub(store, ca), allowed: allowed, version: version,
+		auth: webauth.NewManager(cfg.Users, "mdshield_central", "central", cfg.SessionTimeout.Duration)}
+	if err := s.loadTemplates(); err != nil {
+		return nil, err
+	}
+	return s, nil
+}
+
+// Hub exposes the hub (tests, CLI).
+func (s *Server) Hub() *Hub { return s.hub }
+
+// Run serves until ctx ends.
+func (s *Server) Run(ctx context.Context) error {
+	webLn, err := net.Listen("tcp", s.cfg.Listen)
+	if err != nil {
+		return err
+	}
+	agentLn, err := net.Listen("tcp", s.cfg.AgentListen)
+	if err != nil {
+		webLn.Close()
+		return err
+	}
+	return s.Serve(ctx, webLn, agentLn)
+}
+
+// Serve serves the web interface on webLn and the agent API on agentLn.
+func (s *Server) Serve(ctx context.Context, webLn, agentLn net.Listener) error {
+	cert, fp, err := webauth.Certificate(s.cfg.CertFile, s.cfg.KeyFile, s.cfg.DataDir)
+	if err != nil {
+		return err
+	}
+	agentTLS, err := s.hub.AgentTLS(s.cfg.DataDir)
+	if err != nil {
+		return err
+	}
+	if users, _ := auth.LoadUsers(s.cfg.Users); len(users) == 0 {
+		slog.Warn("no panel users yet: create one with 'mdshield central-user add admin'")
+	}
+	webSrv := &http.Server{Handler: s.Handler(), ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second,
+		WriteTimeout: 90 * time.Second, IdleTimeout: 120 * time.Second, MaxHeaderBytes: 64 << 10,
+		ErrorLog: log.New(webauth.ServerLog{}, "", 0)}
+	agentSrv := &http.Server{Handler: s.hub.AgentHandler(), ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout: 60 * time.Second, WriteTimeout: PollWait + 30*time.Second, IdleTimeout: 120 * time.Second,
+		MaxHeaderBytes: 64 << 10, TLSConfig: agentTLS, ErrorLog: log.New(webauth.ServerLog{}, "", 0)}
+	go func() {
+		<-ctx.Done()
+		c, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		webSrv.Shutdown(c)
+		agentSrv.Shutdown(c)
+	}()
+	go s.auth.Janitor(ctx)
+	go s.saver(ctx)
+	slog.Info("central panel listening", "web", "https://"+webLn.Addr().String(), "cert_sha256", fp,
+		"agents", "https://"+agentLn.Addr().String(), "ca", s.hub.CA.Fingerprint())
+	errc := make(chan error, 2)
+	go func() {
+		errc <- webSrv.Serve(webauth.NewAutoTLS(webLn, &tls.Config{MinVersion: tls.VersionTLS12,
+			Certificates: []tls.Certificate{cert}, NextProtos: []string{"http/1.1"}}, s.allowed))
+	}()
+	go func() { errc <- agentSrv.ServeTLS(agentLn, "", "") }()
+	err = <-errc
+	s.hub.Store.Save()
+	if errors.Is(err, http.ErrServerClosed) {
+		return nil
+	}
+	return err
+}
+
+// saver writes changed state every 30 seconds.
+func (s *Server) saver(ctx context.Context) {
+	t := time.NewTicker(30 * time.Second)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			if err := s.hub.Store.SaveIfDirty(); err != nil {
+				slog.Error("saving panel state", "err", err)
+			}
+		}
+	}
+}
+
+// Handler returns the web interface handler.
+func (s *Server) Handler() http.Handler {
+	a := s.auth.Authed
+	m := http.NewServeMux()
+	m.Handle("GET /static/", http.StripPrefix("/static/", http.FileServer(http.FS(web.Static()))))
+	m.HandleFunc("GET /login", s.loginPage)
+	m.HandleFunc("POST /login", s.loginPost)
+	m.HandleFunc("POST /logout", a(s.logout))
+	m.HandleFunc("GET /{$}", a(s.overview))
+	m.HandleFunc("POST /act", a(s.act))
+	m.HandleFunc("GET /bans", a(s.bansPage))
+	m.HandleFunc("GET /search", a(s.searchPage))
+	m.HandleFunc("GET /activity", a(s.activityPage))
+	m.HandleFunc("GET /servers/add", a(s.addPage))
+	m.HandleFunc("POST /servers/add", a(s.addPost))
+	m.HandleFunc("POST /servers/tokens/revoke", a(s.revokeToken))
+	m.HandleFunc("GET /groups", a(s.groupsPage))
+	m.HandleFunc("POST /groups", a(s.groupsPost))
+	m.HandleFunc("GET /server/{id}", a(s.nodePage))
+	m.HandleFunc("POST /server/{id}/settings", a(s.nodeSettings))
+	m.HandleFunc("POST /server/{id}/remove", a(s.nodeRemove))
+	m.HandleFunc("POST /server/{id}/unlist", a(s.nodeUnlist))
+	m.HandleFunc("POST /server/{id}/firewall/{action}", a(s.nodeFirewall))
+	m.HandleFunc("POST /server/{id}/feeds", a(s.nodeFeeds))
+	m.HandleFunc("GET /server/{id}/config", a(s.nodeConfig))
+	m.HandleFunc("POST /server/{id}/config", a(s.nodeConfigSave))
+	return webauth.Secure(s.allowed, m)
+}
+
+// ---- rendering ----
+
+type page struct {
+	Title   string
+	Nav     string
+	User    string
+	Viewer  bool
+	CSRF    string
+	Flash   string
+	FlashOK bool
+	Error   string
+	State   string // rail color: worst state in the fleet
+	Version string
+	Rail    []nodeRow
+	Data    any
+}
+
+func (s *Server) loadTemplates() error {
+	funcs := web.Funcs()
+	funcs["stateLabel"] = stateLabel
+	funcs["plural"] = func(n int, one, many string) string {
+		if n == 1 {
+			return fmt.Sprintf("%d %s", n, one)
+		}
+		return fmt.Sprintf("%d %s", n, many)
+	}
+	funcs["dict"] = func(kv ...any) (map[string]any, error) {
+		if len(kv)%2 != 0 {
+			return nil, errors.New("dict needs key/value pairs")
+		}
+		m := map[string]any{}
+		for i := 0; i < len(kv); i += 2 {
+			k, ok := kv[i].(string)
+			if !ok {
+				return nil, errors.New("dict keys must be strings")
+			}
+			m[k] = kv[i+1]
+		}
+		return m, nil
+	}
+	s.pages = map[string]*template.Template{}
+	for _, n := range []string{"login", "overview", "node", "nodeconfig", "bans", "search", "activity", "add", "groups"} {
+		base := "templates/layout.html"
+		if n == "login" {
+			base = "templates/bare.html"
+		}
+		t, err := template.New("").Funcs(funcs).ParseFS(templates, base, "templates/"+n+".html")
+		if err != nil {
+			return fmt.Errorf("template %s: %w", n, err)
+		}
+		s.pages[n] = t
+	}
+	return nil
+}
+
+func (s *Server) render(w http.ResponseWriter, name string, p page) {
+	var buf bytes.Buffer
+	if err := s.pages[name].ExecuteTemplate(&buf, "page", p); err != nil {
+		slog.Error("template", "page", name, "err", err)
+		http.Error(w, "Internal error", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Write(buf.Bytes())
+}
+
+func (s *Server) view(w http.ResponseWriter, sess *webauth.Session, name, nav, title string, data any, errMsg string) {
+	rail, _ := s.rows()
+	p := page{Title: title, Nav: nav, User: sess.User, Viewer: sess.Viewer, CSRF: sess.CSRF, Data: data,
+		Error: errMsg, Version: s.version, State: fleetState(s.hub.Store.Nodes()), Rail: rail}
+	p.Flash, p.FlashOK = s.auth.TakeFlash(sess)
+	s.render(w, name, p)
+}
+
+func (s *Server) flash(sess *webauth.Session, ok bool, format string, a ...any) {
+	s.auth.SetFlash(sess, ok, format, a...)
+}
+
+func back(w http.ResponseWriter, r *http.Request, fallback string) {
+	to := r.PostFormValue("back")
+	if to == "" || !strings.HasPrefix(to, "/") || strings.HasPrefix(to, "//") {
+		to = fallback
+	}
+	http.Redirect(w, r, to, http.StatusSeeOther)
+}
+
+// State is a server's state for display: ok, testing, off or offline.
+func (n Node) State() string {
+	switch {
+	case !n.Online():
+		return "offline"
+	case n.Status == nil:
+		return "unknown"
+	case n.Status.PendingDeadline != nil:
+		return "testing"
+	case n.Status.Active:
+		return "ok"
+	}
+	return "off"
+}
+
+func stateLabel(st string) string {
+	return map[string]string{"ok": "Protected", "testing": "Testing new rules", "off": "Firewall off",
+		"offline": "Offline", "unknown": "Waiting for data"}[st]
+}
+
+// fleetState is the rail color: the worst state of any server.
+func fleetState(nodes []Node) string {
+	rank := map[string]int{"ok": 0, "testing": 1, "unknown": 2, "offline": 2, "off": 3}
+	worst := "ok"
+	if len(nodes) == 0 {
+		return "unknown"
+	}
+	for _, n := range nodes {
+		st := n.State()
+		if rank[st] > rank[worst] {
+			worst = st
+		}
+	}
+	if worst == "offline" {
+		return "unknown"
+	}
+	return worst
+}
+
+// ---- sign in ----
+
+func (s *Server) loginPage(w http.ResponseWriter, r *http.Request) {
+	if s.auth.Get(r) != nil {
+		http.Redirect(w, r, "/", http.StatusSeeOther)
+		return
+	}
+	s.render(w, "login", page{Title: "Sign in"})
+}
+
+func (s *Server) loginPost(w http.ResponseWriter, r *http.Request) {
+	if code, msg := s.auth.Login(w, r); code != 0 {
+		w.WriteHeader(code)
+		s.render(w, "login", page{Title: "Sign in", Error: msg})
+		return
+	}
+	http.Redirect(w, r, "/", http.StatusSeeOther)
+}
+
+func (s *Server) logout(w http.ResponseWriter, r *http.Request, sess *webauth.Session) {
+	s.auth.Logout(w, r)
+	http.Redirect(w, r, "/login", http.StatusSeeOther)
+}
+
+// ---- overview ----
+
+type nodeRow struct {
+	Node
+	StateName string
+	Pending   int
+}
+
+type overviewData struct {
+	Nodes      []nodeRow
+	Groups     []Group
+	Counts     map[string]int
+	TempBans   int
+	Bans24h    int
+	RecentBans []FleetEvent
+	Names      map[string]string
+}
+
+func (s *Server) rows() ([]nodeRow, map[string]string) {
+	nodes := s.hub.Store.Nodes()
+	rows := make([]nodeRow, 0, len(nodes))
+	names := map[string]string{}
+	for _, n := range nodes {
+		rows = append(rows, nodeRow{Node: n, StateName: n.State(), Pending: s.hub.Pending(n.ID)})
+		names[n.ID] = n.Name
+	}
+	return rows, names
+}
+
+func (s *Server) overview(w http.ResponseWriter, r *http.Request, sess *webauth.Session) {
+	rows, names := s.rows()
+	d := overviewData{Nodes: rows, Groups: s.hub.Store.Groups(), Counts: map[string]int{}, Names: names}
+	for _, n := range rows {
+		d.Counts[n.StateName]++
+		if n.Status != nil {
+			d.TempBans += len(n.Status.TempDeny)
+			d.Bans24h += n.Status.BansLast24h
+		}
+	}
+	d.RecentBans = s.hub.Store.Events("", 12, func(e FleetEvent) bool { return IsBan(e.Event) })
+	s.view(w, sess, "overview", "overview", "Overview", d, "")
+}
+
+// ---- actions on many servers ----
+
+// targets resolves "all", "group:NAME" or "server:ID".
+func (s *Server) targets(t string) ([]Node, string, error) {
+	nodes := s.hub.Store.Nodes()
+	switch {
+	case t == "all":
+		return nodes, "all servers", nil
+	case strings.HasPrefix(t, "group:"):
+		g := strings.TrimPrefix(t, "group:")
+		var out []Node
+		for _, n := range nodes {
+			if n.Group == g {
+				out = append(out, n)
+			}
+		}
+		return out, "group " + g, nil
+	case strings.HasPrefix(t, "server:"):
+		if n, ok := s.hub.Store.Node(strings.TrimPrefix(t, "server:")); ok {
+			return []Node{n}, n.Name, nil
+		}
+	}
+	return nil, "", errors.New("choose where to apply this")
+}
+
+func (s *Server) act(w http.ResponseWriter, r *http.Request, sess *webauth.Session) {
+	ip := strings.TrimSpace(r.PostFormValue("ip"))
+	action := r.PostFormValue("action")
+	nodes, where, err := s.targets(r.PostFormValue("target"))
+	if err == nil && len(nodes) == 0 {
+		err = fmt.Errorf("%s has no servers", where)
+	}
+	if err == nil && !lists.IsFilter(ip) {
+		if _, perr := lists.ParseIP(ip); perr != nil {
+			err = perr
+		}
+	}
+	if err != nil {
+		s.flash(sess, false, "%s", err.Error())
+		back(w, r, "/")
+		return
+	}
+	comment := strings.TrimSpace(r.PostFormValue("comment"))
+	dur := r.PostFormValue("duration")
+	type call struct {
+		path string
+		body any
+	}
+	var calls []call
+	var verb string
+	switch action {
+	case "block":
+		if dur == "perm" || dur == "" {
+			calls, verb = []call{{"/v1/lists/deny", api.AddRequest{IP: ip, Comment: comment}}}, "Blocking "+ip+" permanently"
+		} else {
+			calls, verb = []call{{"/v1/lists/temp", api.AddRequest{IP: ip, Comment: comment, Duration: dur, Kind: "deny"}}}, "Blocking "+ip+" for "+dur
+		}
+	case "allow":
+		calls, verb = []call{{"/v1/lists/allow", api.AddRequest{IP: ip, Comment: comment}}}, "Allowing "+ip
+	case "unblock":
+		calls, verb = []call{{"/v1/lists/temp/remove", api.RemoveRequest{IP: ip}}, {"/v1/lists/deny/remove", api.RemoveRequest{IP: ip}}}, "Unblocking "+ip
+	case "unallow":
+		calls, verb = []call{{"/v1/lists/allow/remove", api.RemoveRequest{IP: ip}}}, "Removing "+ip+" from the allow list"
+	default:
+		s.flash(sess, false, "Unknown action.")
+		back(w, r, "/")
+		return
+	}
+	offline := 0
+	for _, n := range nodes {
+		if !n.Online() {
+			offline++
+		}
+		for _, c := range calls {
+			if err := s.hub.Send(n.ID, "POST", c.path, c.body, sess.User, strings.ToLower(verb[:1])+verb[1:]); err != nil {
+				s.flash(sess, false, "%s: %s", n.Name, err.Error())
+				back(w, r, "/")
+				return
+			}
+		}
+	}
+	s.hub.Log("INFO", "panel action", map[string]string{"user": sess.User, "action": action, "ip": ip, "where": where})
+	msg := fmt.Sprintf("%s on %s.", verb, where)
+	if offline > 0 {
+		msg += fmt.Sprintf(" %d offline %s will apply it when they reconnect.", offline, map[bool]string{true: "server", false: "servers"}[offline == 1])
+	}
+	msg += " Failures show up in Activity."
+	s.flash(sess, true, "%s", msg)
+	back(w, r, "/")
+}
+
+// ---- bans across the fleet ----
+
+type banRow struct {
+	Node, NodeID, IP, Rule, Reason string
+	Until                          time.Time
+}
+
+type bansData struct {
+	Active  []banRow
+	History []FleetEvent
+	Names   map[string]string
+	Groups  []Group
+	Nodes   []nodeRow
+}
+
+func (s *Server) bansPage(w http.ResponseWriter, r *http.Request, sess *webauth.Session) {
+	rows, names := s.rows()
+	d := bansData{Names: names, Groups: s.hub.Store.Groups(), Nodes: rows}
+	for _, n := range rows {
+		if n.Status == nil {
+			continue
+		}
+		for _, t := range n.Status.TempDeny {
+			if time.Now().Before(t.Until) {
+				d.Active = append(d.Active, banRow{Node: n.Name, NodeID: n.ID, IP: t.IP, Rule: t.Rule, Reason: t.Reason, Until: t.Until})
+			}
+		}
+	}
+	sort.Slice(d.Active, func(i, j int) bool { return d.Active[i].Until.After(d.Active[j].Until) })
+	d.History = s.hub.Store.Events("", 300, func(e FleetEvent) bool { return IsBan(e.Event) })
+	s.view(w, sess, "bans", "bans", "Bans", d, "")
+}
+
+// ---- look up an address on every server ----
+
+type searchHit struct {
+	Node     nodeRow
+	Findings []api.Finding
+	Err      string
+}
+
+type searchData struct {
+	IP     string
+	Hits   []searchHit
+	Groups []Group
+	Nodes  []nodeRow
+}
+
+func (s *Server) searchPage(w http.ResponseWriter, r *http.Request, sess *webauth.Session) {
+	ip := strings.TrimSpace(r.URL.Query().Get("ip"))
+	rows, _ := s.rows()
+	d := searchData{IP: ip, Groups: s.hub.Store.Groups(), Nodes: rows}
+	var errMsg string
+	if ip != "" {
+		if _, err := lists.ParseIP(ip); err != nil {
+			errMsg = err.Error()
+		} else {
+			d.Hits = make([]searchHit, len(rows))
+			var wg sync.WaitGroup
+			for i, n := range rows {
+				d.Hits[i].Node = n
+				if !n.Online() {
+					d.Hits[i].Err = "offline"
+					continue
+				}
+				wg.Add(1)
+				go func(i int, id string) {
+					defer wg.Done()
+					f, err := s.hub.Client(id, sess.User).Grep(ip)
+					d.Hits[i].Findings = f
+					if err != nil {
+						d.Hits[i].Err = err.Error()
+					}
+				}(i, n.ID)
+			}
+			wg.Wait()
+		}
+	}
+	s.view(w, sess, "search", "search", "Look up", d, errMsg)
+}
+
+// ---- activity ----
+
+type activityData struct {
+	Events []FleetEvent
+	Names  map[string]string
+	Nodes  []nodeRow
+	Filter string
+	Only   string
+}
+
+func (s *Server) activityPage(w http.ResponseWriter, r *http.Request, sess *webauth.Session) {
+	rows, names := s.rows()
+	node := r.URL.Query().Get("server")
+	only := r.URL.Query().Get("only")
+	keep := func(e FleetEvent) bool {
+		switch only {
+		case "bans":
+			return IsBan(e.Event)
+		case "warnings":
+			return e.Level == "WARN" || e.Level == "ERROR"
+		case "panel":
+			return e.Node == ""
+		}
+		return !noise[e.Msg]
+	}
+	d := activityData{Events: s.hub.Store.Events(node, 500, keep), Names: names, Nodes: rows, Filter: node, Only: only}
+	s.view(w, sess, "activity", "activity", "Activity", d, "")
+}
+
+// noise are routine daemon messages kept out of the default activity view.
+var noise = map[string]bool{"watching": true, "environment": true, "api listening": true,
+	"mdshield daemon running": true, "reloading configuration, rules and lists": true}
+
+// ---- add a server ----
+
+type addData struct {
+	Groups   []Group
+	Tokens   []Token
+	Command  string
+	Expires  time.Time
+	AgentURL string
+	CAFP     string
+}
+
+func (s *Server) addPage(w http.ResponseWriter, r *http.Request, sess *webauth.Session) {
+	ts, err := s.hub.Store.Tokens()
+	msg := ""
+	if err != nil {
+		msg = err.Error()
+	}
+	s.view(w, sess, "add", "add", "Add a server", addData{Groups: s.hub.Store.Groups(), Tokens: ts,
+		AgentURL: s.cfg.AgentURL(r.Host), CAFP: s.hub.CA.Fingerprint()}, msg)
+}
+
+func (s *Server) addPost(w http.ResponseWriter, r *http.Request, sess *webauth.Session) {
+	ttl := 24 * time.Hour
+	switch r.PostFormValue("ttl") {
+	case "1h":
+		ttl = time.Hour
+	case "7d":
+		ttl = 7 * 24 * time.Hour
+	}
+	name := strings.TrimSpace(r.PostFormValue("name"))
+	tok, err := s.hub.Store.NewToken(s.hub.CA.Fingerprint(), name, r.PostFormValue("group"), sess.User, ttl)
+	ts, _ := s.hub.Store.Tokens()
+	d := addData{Groups: s.hub.Store.Groups(), Tokens: ts, AgentURL: s.cfg.AgentURL(r.Host), CAFP: s.hub.CA.Fingerprint()}
+	if err != nil {
+		s.view(w, sess, "add", "add", "Add a server", d, err.Error())
+		return
+	}
+	s.hub.Log("INFO", "join token created", map[string]string{"user": sess.User, "group": r.PostFormValue("group"), "name": name})
+	d.Command = "mdshield join " + d.AgentURL + " " + tok
+	d.Expires = time.Now().Add(ttl)
+	s.view(w, sess, "add", "add", "Add a server", d, "")
+}
+
+func (s *Server) revokeToken(w http.ResponseWriter, r *http.Request, sess *webauth.Session) {
+	if err := s.hub.Store.RevokeToken(r.PostFormValue("hash")); err != nil {
+		s.flash(sess, false, "%s", err.Error())
+	} else {
+		s.flash(sess, true, "Token revoked. It can no longer be used to join.")
+	}
+	http.Redirect(w, r, "/servers/add", http.StatusSeeOther)
+}
+
+// ---- groups ----
+
+type groupsData struct {
+	Groups []Group
+	Count  map[string]int
+}
+
+func (s *Server) groupsPage(w http.ResponseWriter, r *http.Request, sess *webauth.Session) {
+	d := groupsData{Groups: s.hub.Store.Groups(), Count: map[string]int{}}
+	for _, n := range s.hub.Store.Nodes() {
+		d.Count[n.Group]++
+	}
+	s.view(w, sess, "groups", "groups", "Groups", d, "")
+}
+
+func (s *Server) groupsPost(w http.ResponseWriter, r *http.Request, sess *webauth.Session) {
+	name := strings.TrimSpace(r.PostFormValue("name"))
+	var err error
+	switch r.PostFormValue("op") {
+	case "create":
+		if _, exists := s.hub.Store.Group(name); exists {
+			err = fmt.Errorf("group %s already exists", name)
+		} else if err = s.hub.Store.PutGroup(Group{Name: name, ShareBans: r.PostFormValue("share") == "on"}); err == nil {
+			s.flash(sess, true, "Created group %s.", name)
+		}
+	case "share", "unshare":
+		g, ok := s.hub.Store.Group(name)
+		if !ok {
+			err = fmt.Errorf("no group %q", name)
+			break
+		}
+		g.ShareBans = r.PostFormValue("op") == "share"
+		if err = s.hub.Store.PutGroup(g); err == nil {
+			if g.ShareBans {
+				s.flash(sess, true, "Servers in %s now share their bans: an address banned on one is blocked on the others too.", name)
+			} else {
+				s.flash(sess, true, "Servers in %s keep their bans to themselves.", name)
+			}
+		}
+	case "delete":
+		if err = s.hub.Store.DeleteGroup(name); err == nil {
+			s.flash(sess, true, "Deleted group %s.", name)
+		}
+	default:
+		err = errors.New("unknown operation")
+	}
+	if err != nil {
+		s.flash(sess, false, "%s", err.Error())
+	} else {
+		s.hub.Log("INFO", "group changed", map[string]string{"user": sess.User, "group": name, "op": r.PostFormValue("op")})
+	}
+	http.Redirect(w, r, "/groups", http.StatusSeeOther)
+}
+
+// ---- one server ----
+
+type nodeData struct {
+	Node    nodeRow
+	Groups  []Group
+	Deny    []api.ListEntry
+	Allow   []api.ListEntry
+	ListErr string
+	Events  []FleetEvent
+}
+
+func (s *Server) node(w http.ResponseWriter, r *http.Request) (Node, bool) {
+	n, ok := s.hub.Store.Node(r.PathValue("id"))
+	if !ok {
+		http.NotFound(w, r)
+	}
+	return n, ok
+}
+
+func (s *Server) nodePage(w http.ResponseWriter, r *http.Request, sess *webauth.Session) {
+	n, ok := s.node(w, r)
+	if !ok {
+		return
+	}
+	d := nodeData{Node: nodeRow{Node: n, StateName: n.State(), Pending: s.hub.Pending(n.ID)}, Groups: s.hub.Store.Groups(),
+		Events: s.hub.Store.Events(n.ID, 15, func(e FleetEvent) bool { return !noise[e.Msg] })}
+	if n.Online() {
+		c := s.hub.Client(n.ID, sess.User)
+		var err error
+		if d.Deny, err = c.List("deny"); err == nil {
+			d.Allow, err = c.List("allow")
+		}
+		if err != nil {
+			d.ListErr = err.Error()
+		}
+	}
+	s.view(w, sess, "node", "server:"+n.ID, n.Name, d, "")
+}
+
+func (s *Server) nodeSettings(w http.ResponseWriter, r *http.Request, sess *webauth.Session) {
+	n, ok := s.node(w, r)
+	if !ok {
+		return
+	}
+	name, group := strings.TrimSpace(r.PostFormValue("name")), r.PostFormValue("group")
+	var err error
+	if name != n.Name {
+		err = s.hub.Store.Rename(n.ID, name)
+	}
+	if err == nil && group != n.Group {
+		err = s.hub.Store.SetGroup(n.ID, group)
+	}
+	if err != nil {
+		s.flash(sess, false, "%s", err.Error())
+	} else {
+		s.flash(sess, true, "Saved.")
+	}
+	http.Redirect(w, r, "/server/"+n.ID, http.StatusSeeOther)
+}
+
+func (s *Server) nodeRemove(w http.ResponseWriter, r *http.Request, sess *webauth.Session) {
+	n, ok := s.node(w, r)
+	if !ok {
+		return
+	}
+	if err := s.hub.Store.Remove(n.ID); err != nil {
+		s.flash(sess, false, "%s", err.Error())
+		http.Redirect(w, r, "/server/"+n.ID, http.StatusSeeOther)
+		return
+	}
+	s.hub.Drop(n.ID)
+	s.hub.Log("WARN", "server removed", map[string]string{"user": sess.User, "server": n.Name})
+	s.flash(sess, true, "Removed %s. Its certificate no longer works; on the server run 'mdshield leave' to stop it trying.", n.Name)
+	http.Redirect(w, r, "/", http.StatusSeeOther)
+}
+
+func (s *Server) nodeUnlist(w http.ResponseWriter, r *http.Request, sess *webauth.Session) {
+	n, ok := s.node(w, r)
+	if !ok {
+		return
+	}
+	list, ip := r.PostFormValue("list"), r.PostFormValue("ip")
+	if list != "deny" && list != "allow" && list != "temp" {
+		http.Error(w, "unknown list", http.StatusBadRequest)
+		return
+	}
+	res, err := s.hub.Client(n.ID, sess.User).Remove(list, ip)
+	switch {
+	case err != nil:
+		s.flash(sess, false, "%s", err.Error())
+	case res.Count == 0:
+		s.flash(sess, false, "%s was not on that list.", ip)
+	default:
+		s.flash(sess, true, "Removed %s on %s.", ip, n.Name)
+	}
+	back(w, r, "/server/"+n.ID)
+}
+
+func (s *Server) nodeFirewall(w http.ResponseWriter, r *http.Request, sess *webauth.Session) {
+	n, ok := s.node(w, r)
+	if !ok {
+		return
+	}
+	action := r.PathValue("action")
+	if action != "restart" && action != "confirm" && action != "start" && action != "stop" {
+		http.NotFound(w, r)
+		return
+	}
+	res, err := s.hub.Client(n.ID, sess.User).Firewall(action)
+	switch {
+	case err != nil:
+		s.flash(sess, false, "%s", err.Error())
+	case res.Testing:
+		s.flash(sess, true, "%s: new rules loaded in testing mode. Confirm on the server page within the countdown, or they roll back.", n.Name)
+	case action == "stop":
+		s.flash(sess, false, "%s: firewall stopped.", n.Name)
+	default:
+		s.flash(sess, true, "%s: done.", n.Name)
+	}
+	http.Redirect(w, r, "/server/"+n.ID, http.StatusSeeOther)
+}
+
+func (s *Server) nodeFeeds(w http.ResponseWriter, r *http.Request, sess *webauth.Session) {
+	n, ok := s.node(w, r)
+	if !ok {
+		return
+	}
+	if err := s.hub.Client(n.ID, sess.User).UpdateFeeds(); err != nil {
+		s.flash(sess, false, "%s", err.Error())
+	} else {
+		s.flash(sess, true, "%s is downloading its blocklists and country data.", n.Name)
+	}
+	http.Redirect(w, r, "/server/"+n.ID, http.StatusSeeOther)
+}
+
+type configData struct {
+	Node nodeRow
+	Text string
+}
+
+func (s *Server) nodeConfig(w http.ResponseWriter, r *http.Request, sess *webauth.Session) {
+	n, ok := s.node(w, r)
+	if !ok {
+		return
+	}
+	text, err := s.hub.Client(n.ID, sess.User).Config()
+	msg := ""
+	if err != nil {
+		msg = err.Error()
+	}
+	s.view(w, sess, "nodeconfig", "server:"+n.ID, n.Name+" configuration", configData{Node: nodeRow{Node: n, StateName: n.State()}, Text: text}, msg)
+}
+
+func (s *Server) nodeConfigSave(w http.ResponseWriter, r *http.Request, sess *webauth.Session) {
+	n, ok := s.node(w, r)
+	if !ok {
+		return
+	}
+	text := strings.ReplaceAll(r.PostFormValue("text"), "\r\n", "\n")
+	c := s.hub.Client(n.ID, sess.User)
+	data := configData{Node: nodeRow{Node: n, StateName: n.State()}, Text: text}
+	if r.PostFormValue("op") == "check" {
+		if err := c.CheckConfig(text); err != nil {
+			s.view(w, sess, "nodeconfig", "server:"+n.ID, n.Name+" configuration", data, err.Error())
+			return
+		}
+		s.flash(sess, true, "No problems found. The configuration is not saved yet.")
+		s.view(w, sess, "nodeconfig", "server:"+n.ID, n.Name+" configuration", data, "")
+		return
+	}
+	res, err := c.SaveConfig(text, true)
+	if err != nil {
+		s.view(w, sess, "nodeconfig", "server:"+n.ID, n.Name+" configuration", data, err.Error())
+		return
+	}
+	if res.Testing {
+		s.flash(sess, true, "Saved and loaded on %s in testing mode. Confirm within the countdown or the previous rules come back.", n.Name)
+	} else {
+		s.flash(sess, true, "Saved and loaded on %s.", n.Name)
+	}
+	http.Redirect(w, r, "/server/"+n.ID, http.StatusSeeOther)
+}

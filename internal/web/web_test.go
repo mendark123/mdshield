@@ -176,14 +176,14 @@ func TestLoginActionsAndProtections(t *testing.T) {
 func TestLockout(t *testing.T) {
 	ts, _ := setup(t, "")
 	c := client()
-	for i := 0; i < maxFailures; i++ {
+	for i := 0; i < 5; /* webauth.maxFailures */ i++ {
 		if r, _ := login(c, ts, "000000"); r.StatusCode != http.StatusUnauthorized {
 			t.Fatalf("attempt %d: %d", i, r.StatusCode)
 		}
 	}
 	code, _ := auth.TOTPCode(secret, time.Now())
 	if r, _ := login(c, ts, code); r.StatusCode != http.StatusTooManyRequests {
-		t.Fatalf("not locked out after %d failures: %d", maxFailures, r.StatusCode)
+		t.Fatalf("not locked out after %d failures: %d", 5 /* webauth.maxFailures */, r.StatusCode)
 	}
 }
 

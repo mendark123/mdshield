@@ -1,0 +1,31 @@
+{{define "content"}}
+<header class="head">
+  <h1>Activity</h1>
+  <p>Events reported by the servers and changes made in the panel, newest first.</p>
+</header>
+<section class="panel">
+  <form method="get" action="/activity" class="inline">
+    <label>Server<select name="server"><option value="">All servers</option>{{range .Data.Nodes}}<option value="{{.ID}}" {{if eq .ID $.Data.Filter}}selected{{end}}>{{.Name}}</option>{{end}}</select></label>
+    <label>Show<select name="only">
+      <option value="">Everything</option>
+      <option value="bans" {{if eq .Data.Only "bans"}}selected{{end}}>Bans</option>
+      <option value="warnings" {{if eq .Data.Only "warnings"}}selected{{end}}>Warnings</option>
+      <option value="panel" {{if eq .Data.Only "panel"}}selected{{end}}>Panel changes</option>
+    </select></label>
+    <button class="btn quiet">Filter</button>
+  </form>
+</section>
+<section class="panel">
+  {{if .Data.Events}}
+  <table>
+    <thead><tr><th>When</th><th>Where</th><th>Event</th><th>Details</th></tr></thead>
+    <tbody>{{range .Data.Events}}
+      <tr class="lvl-{{.Level}}"><td class="nowrap">{{clock .Time}}</td>
+      <td>{{$id := .Node}}{{if .Node}}{{with index $.Data.Names .Node}}<a href="/server/{{$id}}">{{.}}</a>{{else}}<span class="muted">removed server</span>{{end}}{{else}}<span class="tag">panel</span>{{end}}</td>
+      <td>{{.Msg}}</td>
+      <td class="small">{{range $k, $val := .Attrs}}<span class="kv"><span class="muted">{{$k}}</span> <span class="mono">{{$val}}</span></span> {{end}}</td></tr>
+    {{end}}</tbody>
+  </table>
+  {{else}}<p class="empty">Nothing recorded yet.</p>{{end}}
+</section>
+{{end}}

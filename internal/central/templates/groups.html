@@ -1,0 +1,29 @@
+{{define "content"}}
+<header class="head">
+  <h1>Groups</h1>
+  <p>Group servers to act on them together. Each server always bans attackers itself; in a group that shares bans, an address banned on one server is also blocked on the others, for the same length of time.</p>
+</header>
+<section class="panel">
+  <table>
+    <thead><tr><th>Group</th><th>Servers</th><th>Bans</th><th><span class="sr">Actions</span></th></tr></thead>
+    <tbody>{{range .Data.Groups}}
+      <tr><td>{{.Name}}</td><td>{{index $.Data.Count .Name}}</td>
+      <td>{{if .ShareBans}}<span class="tag good">shared in the group</span>{{else}}<span class="tag">each server keeps its own</span>{{end}}</td>
+      <td class="act"><div class="buttons">
+        <form method="post" action="/groups"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="name" value="{{.Name}}">
+        {{if .ShareBans}}<button class="link" name="op" value="unshare">Stop sharing bans</button>{{else}}<button class="link" name="op" value="share">Share bans</button>{{end}}</form>
+        {{if ne .Name "default"}}<form method="post" action="/groups"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="name" value="{{.Name}}"><button class="link danger" name="op" value="delete">Delete</button></form>{{end}}
+      </div></td></tr>
+    {{end}}</tbody>
+  </table>
+</section>
+<section class="panel needs-admin">
+  <h2>New group</h2>
+  <form method="post" action="/groups" class="inline">
+    <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="op" value="create">
+    <label class="grow">Name<input name="name" placeholder="web, mail, clients-eu" required></label>
+    <label class="check"><input type="checkbox" name="share"> Share bans in this group</label>
+    <button class="btn">Create</button>
+  </form>
+</section>
+{{end}}

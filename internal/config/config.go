@@ -110,6 +110,18 @@ type Config struct {
 	Knock      []Knock     `toml:"port_knocking"`
 	Paths      Paths       `toml:"paths"`
 	Web        Web         `toml:"web"`
+	Central    Central     `toml:"central"`
+}
+
+// Central connects this server to an MDShield central panel. Set it up
+// with 'mdshield join <panel> <token>'; the panel never connects here, this
+// server connects out to it.
+type Central struct {
+	Enabled     bool   `toml:"enabled"`
+	URL         string `toml:"url"`          // https://panel:8445
+	ReadOnly    bool   `toml:"read_only"`    // the panel can look but not change anything
+	AllowConfig bool   `toml:"allow_config"` // the panel may edit mdshield.toml, rules and blocklists
+	Dir         string `toml:"dir"`          // certificates from 'mdshield join'
 }
 
 // Blocklist is an external list of addresses to block (CSF csf.blocklists).
@@ -375,6 +387,7 @@ func Default() *Config {
 			AllowFrom:      []string{},
 			SessionTimeout: Duration{30 * time.Minute},
 		},
+		Central: Central{AllowConfig: true, Dir: "/etc/mdshield/central"},
 	}
 }
 
@@ -682,6 +695,14 @@ func (c *Config) Validate() error {
 	}
 	if c.Accounts.Interval.Duration < 10*time.Second {
 		add("accounts.interval must be at least 10s")
+	}
+	if c.Central.Enabled {
+		if u, err := url.Parse(c.Central.URL); err != nil || u.Scheme != "https" || u.Host == "" {
+			add("central.url must look like https://panel.example.com:8445")
+		}
+		if c.Central.Dir == "" {
+			add("central.dir must not be empty")
+		}
 	}
 	tcpIn, _ := ParsePorts(c.Ports.TCPIn)
 	udpIn, _ := ParsePorts(c.Ports.UDPIn)

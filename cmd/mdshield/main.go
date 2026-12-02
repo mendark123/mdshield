@@ -73,7 +73,13 @@ Detection:
 
 Web interface:
   web                            run the web interface (mdshield-web.service)
-  web-user add|reset|del|list    manage web interface users
+  web-user add|reset|2fa|role|del|list   manage web interface users
+
+Central panel (optional, manages several servers):
+  join <panel> <token> [--read-only]   connect this server to a panel
+  leave                          disconnect this server from the panel
+  central [token]                run the panel / create a join token
+  central-user add|reset|2fa|role|del|list   manage panel users
 
   version
 
@@ -140,12 +146,20 @@ func run(cfgPath, cmd string, args []string) error {
 		return nil
 	case "knock": // a client command: no configuration, no root
 		return cmdKnock(args)
+	case "central": // the panel has its own configuration file
+		return cmdCentral(args)
+	case "central-user":
+		return cmdCentralUser(args)
 	}
 	switch cmd {
 	case "web":
 		return cmdWeb(cfgPath)
 	case "web-user":
 		return cmdWebUser(cfgPath, args)
+	case "join":
+		return cmdJoin(cfgPath, args)
+	case "leave":
+		return cmdLeave(cfgPath)
 	}
 	eng, err := engine.Load(cfgPath)
 	if err != nil {

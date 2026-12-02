@@ -17,6 +17,7 @@ import (
 
 	"github.com/mendark123/mdshield/internal/alert"
 	"github.com/mendark123/mdshield/internal/api"
+	"github.com/mendark123/mdshield/internal/central"
 	"github.com/mendark123/mdshield/internal/config"
 	"github.com/mendark123/mdshield/internal/engine"
 	"github.com/mendark123/mdshield/internal/lists"
@@ -131,6 +132,10 @@ func (d *Daemon) Run(ctx context.Context) error {
 	slog.Info("api listening", "socket", sock)
 	go d.feedLoop(ctx)
 	go d.sysLoop(ctx)
+	agent := &central.Agent{Version: d.version, Boot: d.started.UnixNano(),
+		Handler: api.NewServer(d, d.version).Handler(), Events: d.events.Since, Wake: d.events.Wake(),
+		Config: func() config.Central { return d.Engine().Cfg.Central }}
+	go agent.Run(ctx)
 
 	for {
 		runCtx, cancel := context.WithCancel(ctx)

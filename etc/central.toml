@@ -1,0 +1,44 @@
+# MDShield central panel: one place to watch and manage the firewalls of
+# several servers. Optional: only the machine that hosts the panel needs
+# this file and mdshield-central.service. The panel can run on a server that
+# also runs MDShield, or on a machine of its own.
+#
+#   mdshield central-user add admin        create the first administrator
+#   systemctl enable --now mdshield-central
+#
+# Then open https://<this machine>:8444, choose "Add a server" and run the
+# command it shows on each server. Servers connect out to the panel on the
+# agent port; the panel never connects to them.
+
+# The web interface. Open it only to your own address: with MDShield on
+# this machine, put your address in allow.list and leave 8444 out of
+# tcp_in, as with the local web interface.
+listen = "0.0.0.0:8444"
+
+# Addresses or networks allowed to open the web interface (empty = all).
+allow_from = []
+
+# Where servers connect (mutual TLS: each server has its own certificate
+# from the panel). Every server must reach this port. With MDShield on this
+# machine, allow your servers' addresses, or add 8445 to tcp_in.
+agent_listen = "0.0.0.0:8445"
+
+# The agent address servers should use, shown in join commands. Set it when
+# servers reach the panel by a name or through NAT, e.g.
+# public_url = "https://panel.example.com:8445". Empty: the address you
+# opened the web interface with, plus the agent port.
+public_url = ""
+
+# Certificate for the web interface. Empty: a self-signed one is created.
+# The agent port always uses the panel's own certificate authority.
+cert_file = ""
+key_file = ""
+
+session_timeout = "30m"
+
+# Users (manage with: mdshield central-user add|reset|2fa|role|del|list).
+# Administrators can do everything; viewers (--viewer) can only look.
+users = "/etc/mdshield-central/users.toml"
+
+# Servers, groups, ban history and the certificate authority.
+data_dir = "/var/lib/mdshield-central"

@@ -1,0 +1,16 @@
+{{define "content"}}
+<main class="login">
+  <div class="brand big"><span class="mark" aria-hidden="true"></span><span>MDShield</span></div>
+  <p class="hint">Central panel</p>
+  <form method="post" action="/login" class="card">
+    <h1>Sign in</h1>
+    {{if .Error}}<p class="flash bad" role="alert">{{.Error}}</p>{{end}}
+    <label>User name<input name="user" autocomplete="username" required autofocus></label>
+    <label>Password<input name="password" type="password" autocomplete="current-password" required></label>
+    <label>Authentication code<input name="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" aria-describedby="code-help"></label>
+    <p id="code-help" class="field-help">From your authenticator app. Leave empty if your account does not use two-factor authentication.</p>
+    <button class="btn">Sign in</button>
+  </form>
+  <p class="hint">No account yet? On the panel server, run <code>mdshield central-user add admin</code>.</p>
+</main>
+{{end}}

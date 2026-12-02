@@ -76,6 +76,8 @@ install -m 0644 etc/rules.d/*.toml %{buildroot}%{_sysconfdir}/mdshield/rules.d/
 install -D -m 0644 dist/mdshield.service %{buildroot}%{_unitdir}/mdshield.service
 install -D -m 0644 dist/mdshield-daemon.service %{buildroot}%{_unitdir}/mdshield-daemon.service
 install -D -m 0644 dist/mdshield-web.service %{buildroot}%{_unitdir}/mdshield-web.service
+install -D -m 0644 dist/mdshield-central.service %{buildroot}%{_unitdir}/mdshield-central.service
+install -D -m 0640 etc/central.toml %{buildroot}%{_sysconfdir}/mdshield-central/central.toml
 install -D -m 0644 dist/mdshield.sysusers %{buildroot}%{_sysusersdir}/mdshield.conf
 install -D -m 0644 dist/mdshield.repo %{buildroot}%{_sysconfdir}/yum.repos.d/mdshield.repo
 %if %{with selinux}
@@ -87,13 +89,17 @@ getent group mdshield-web >/dev/null || groupadd -r mdshield-web
 getent passwd mdshield-web >/dev/null || \
   useradd -r -g mdshield-web -d %{_sharedstatedir}/mdshield-web -s /sbin/nologin \
   -c "MDShield web interface" mdshield-web
+getent group mdshield-central >/dev/null || groupadd -r mdshield-central
+getent passwd mdshield-central >/dev/null || \
+  useradd -r -g mdshield-central -d %{_sharedstatedir}/mdshield-central -s /sbin/nologin \
+  -c "MDShield central panel" mdshield-central
 exit 0
 
 %post
-%systemd_post mdshield.service mdshield-daemon.service mdshield-web.service
+%systemd_post mdshield.service mdshield-daemon.service mdshield-web.service mdshield-central.service
 # Label files correctly when SELinux is enabled (no-op otherwise).
 if [ -x /usr/sbin/restorecon ]; then
-  /usr/sbin/restorecon -R %{_sbindir}/mdshield %{_sysconfdir}/mdshield %{_sharedstatedir}/mdshield >/dev/null 2>&1 || :
+  /usr/sbin/restorecon -R %{_sbindir}/mdshield %{_sysconfdir}/mdshield %{_sysconfdir}/mdshield-central %{_sharedstatedir}/mdshield >/dev/null 2>&1 || :
 fi
 if [ $1 -eq 1 ]; then
   echo "mdshield installed. Review /etc/mdshield/mdshield.toml (open ports!), then:"
@@ -102,23 +108,24 @@ if [ $1 -eq 1 ]; then
   echo "  systemctl enable --now mdshield mdshield-daemon"
   echo "Web interface: mdshield web-user add admin, set [web] enabled = true,"
   echo "  then systemctl enable --now mdshield-web"
+  echo "Central panel (optional, for several servers): see /etc/mdshield-central/central.toml"
 fi
 
 %preun
-%systemd_preun mdshield.service mdshield-daemon.service mdshield-web.service
+%systemd_preun mdshield.service mdshield-daemon.service mdshield-web.service mdshield-central.service
 
 %postun
-%systemd_postun_with_restart mdshield-daemon.service mdshield-web.service
+%systemd_postun_with_restart mdshield-daemon.service mdshield-web.service mdshield-central.service
 
 %if %{with selinux}
 %post selinux
 /usr/sbin/semodule -i %{_datadir}/selinux/packages/mdshield.pp >/dev/null 2>&1 || :
-/usr/sbin/restorecon -R %{_sbindir}/mdshield %{_sysconfdir}/mdshield %{_sharedstatedir}/mdshield >/dev/null 2>&1 || :
+/usr/sbin/restorecon -R %{_sbindir}/mdshield %{_sysconfdir}/mdshield %{_sysconfdir}/mdshield-central %{_sharedstatedir}/mdshield >/dev/null 2>&1 || :
 
 %postun selinux
 if [ $1 -eq 0 ]; then
   /usr/sbin/semodule -r mdshield >/dev/null 2>&1 || :
-  /usr/sbin/restorecon -R %{_sbindir}/mdshield %{_sysconfdir}/mdshield %{_sharedstatedir}/mdshield >/dev/null 2>&1 || :
+  /usr/sbin/restorecon -R %{_sbindir}/mdshield %{_sysconfdir}/mdshield %{_sysconfdir}/mdshield-central %{_sharedstatedir}/mdshield >/dev/null 2>&1 || :
 fi
 
 %files selinux
@@ -132,6 +139,7 @@ fi
 %{_unitdir}/mdshield.service
 %{_unitdir}/mdshield-daemon.service
 %{_unitdir}/mdshield-web.service
+%{_unitdir}/mdshield-central.service
 %{_sysusersdir}/mdshield.conf
 %config(noreplace) %{_sysconfdir}/yum.repos.d/mdshield.repo
 %dir %attr(0750,root,mdshield-web) %{_sysconfdir}/mdshield
@@ -143,6 +151,8 @@ fi
 %config(noreplace) %{_sysconfdir}/mdshield/rules.d/*.toml
 %config(noreplace) %attr(0644,root,root) %{_sysconfdir}/mdshield/blocklists.toml
 %dir %attr(0700,root,root) %{_sharedstatedir}/mdshield
+%dir %attr(0750,root,mdshield-central) %{_sysconfdir}/mdshield-central
+%config(noreplace) %attr(0640,root,mdshield-central) %{_sysconfdir}/mdshield-central/central.toml
 
 %changelog
 * Tue Dec 01 2026 mdshield maintainers - 0.1.0-1

@@ -21,11 +21,13 @@ type ring struct {
 	buf  []api.Event
 	next int
 	full bool
+	seq  uint64
+	wake chan struct{} // signalled on every stored event
 }
 
 // NewEventLog keeps size events; inner may be nil (store only).
 func NewEventLog(size int, inner slog.Handler) *EventLog {
-	return &EventLog{inner: inner, ring: &ring{buf: make([]api.Event, size)}}
+	return &EventLog{inner: inner, ring: &ring{buf: make([]api.Event, size), wake: make(chan struct{}, 1)}}
 }
 
 func (h *EventLog) Enabled(ctx context.Context, l slog.Level) bool {
@@ -46,12 +48,18 @@ func (h *EventLog) Handle(ctx context.Context, r slog.Record) error {
 	})
 	if r.Level >= slog.LevelInfo {
 		h.ring.mu.Lock()
+		h.ring.seq++
+		ev.Seq = h.ring.seq
 		h.ring.buf[h.ring.next] = ev
 		h.ring.next = (h.ring.next + 1) % len(h.ring.buf)
 		if h.ring.next == 0 {
 			h.ring.full = true
 		}
 		h.ring.mu.Unlock()
+		select {
+		case h.ring.wake <- struct{}{}:
+		default:
+		}
 	}
 	if h.inner != nil {
 		return h.inner.Handle(ctx, r)
@@ -91,3 +99,26 @@ func (h *EventLog) Snapshot() []api.Event {
 	}
 	return out
 }
+
+// Since returns up to max events newer than seq, oldest first, and the
+// latest sequence number. Events that already fell out of the buffer are
+// skipped.
+func (h *EventLog) Since(seq uint64, max int) ([]api.Event, uint64) {
+	all := h.Snapshot() // newest first
+	h.ring.mu.Lock()
+	last := h.ring.seq
+	h.ring.mu.Unlock()
+	var out []api.Event
+	for i := len(all) - 1; i >= 0; i-- {
+		if all[i].Seq > seq {
+			out = append(out, all[i])
+			if len(out) == max {
+				break
+			}
+		}
+	}
+	return out, last
+}
+
+// Wake is signalled when new events are stored (one listener).
+func (h *EventLog) Wake() <-chan struct{} { return h.ring.wake }

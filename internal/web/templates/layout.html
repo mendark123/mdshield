@@ -9,7 +9,7 @@
 <script src="/static/app.js" defer></script>
 </head>
 {{$state := "unknown"}}{{with .Status}}{{if .PendingDeadline}}{{$state = "testing"}}{{else if .Active}}{{$state = "ok"}}{{else}}{{$state = "off"}}{{end}}{{end}}
-<body data-state="{{$state}}">
+<body data-state="{{$state}}"{{if .Viewer}} class="viewer"{{end}}>
 <a class="skip" href="#main">Skip to content</a>
 <div class="shell">
   <nav class="rail" aria-label="Main">
@@ -30,7 +30,7 @@
       <li><a href="/activity" {{if eq .Nav "activity"}}aria-current="page"{{end}}>Activity</a></li>
     </ul>
     <div class="who">
-      <span>Signed in as <strong>{{.User}}</strong></span>
+      <span>Signed in as <strong>{{.User}}</strong>{{if .Viewer}} (view only){{end}}</span>
       <form method="post" action="/logout"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="link">Sign out</button></form>
       {{with .Status}}<span class="ver">MDShield {{.Version}}</span>{{end}}
     </div>

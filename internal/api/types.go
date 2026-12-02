@@ -120,6 +120,7 @@ type RuleTestResponse struct {
 }
 
 type Event struct {
+	Seq   uint64            `json:"seq,omitempty"`
 	Time  time.Time         `json:"time"`
 	Level string            `json:"level"`
 	Msg   string            `json:"msg"`

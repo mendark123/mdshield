@@ -168,3 +168,31 @@ body.bare { display: grid; place-items: center; min-height: 100vh; }
   .flash { animation: arrive .25s ease-out; }
   @keyframes arrive { from { opacity: 0; transform: translateY(-4px); } }
 }
+
+/* view-only accounts: hide forms that change something (the server refuses them anyway) */
+body.viewer main form[method="post"], body.viewer .needs-admin { display: none; }
+
+/* central panel: the fleet strip is the one bold element, one tile per
+   server in its state color */
+.st-ok { --st: var(--ok); }
+.st-testing { --st: #c27a00; }
+.st-off { --st: var(--bad); }
+.st-offline, .st-unknown { --st: #6b7684; }
+.dot { display: inline-block; width: .6rem; height: .6rem; border-radius: 50%; background: var(--st); margin-right: .45rem; vertical-align: .05rem; flex: none; }
+.rail a.srv { display: flex; align-items: center; }
+.rail a.srv[aria-current="page"] .dot { box-shadow: 0 0 0 2px #fff; }
+.rail .none { padding: .4rem .6rem; color: var(--muted); font-size: .9rem; }
+.fleet { display: grid; grid-template-columns: repeat(auto-fill, minmax(13.5rem, 1fr)); gap: .75rem; margin-bottom: .9rem; }
+.tile { display: grid; gap: .1rem; background: var(--st); color: #fff; text-decoration: none; border-radius: var(--radius-m); padding: 1rem 1.1rem 1.05rem; min-height: 8.2rem; align-content: start; }
+.tile:hover { filter: brightness(1.08); }
+.tile-name { font-size: 1.35rem; font-weight: 800; letter-spacing: -.02em; line-height: 1.15; word-break: break-all; }
+.tile-state { font-weight: 600; margin-bottom: .45rem; }
+.tile-facts, .tile-meta { font-size: .88rem; opacity: .92; }
+.tile.st-offline, .tile.st-unknown { background: repeating-linear-gradient(135deg, #6b7684 0 14px, #737e8c 14px 28px); }
+.fleet-sum { color: var(--muted); margin: 0 0 1.5rem; max-width: 60rem; }
+.bad-text { color: var(--bad); }
+.band.st-ok, .band.st-testing, .band.st-off, .band.st-offline, .band.st-unknown { background: var(--st); }
+.panel.ready { border: 2px solid var(--ok); }
+label.check { display: flex; align-items: center; gap: .45rem; color: var(--ink); padding-bottom: .55rem; }
+label.check input { width: 1.05rem; height: 1.05rem; }
+.strip code { color: inherit; }

@@ -60,6 +60,18 @@ window      = "15m"
 ban         = "1h"
 
 [[rule]]
+name        = "mdshield-central"
+description = "MDShield central panel login failures"
+journal     = ["mdshield-central.service"]
+patterns    = [
+  'level=WARN msg="central login failed" ip=%IP% user=',
+  'level=WARN msg="central enrollment refused" ip=%IP% ',
+]
+threshold   = 5
+window      = "15m"
+ban         = "1h"
+
+[[rule]]
 name        = "portscan"
 description = "Port scans (needs general.log_dropped = true)"
 enabled     = false

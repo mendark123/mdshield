@@ -17,6 +17,7 @@ type page struct {
 	Title   string
 	Nav     string
 	User    string
+	Viewer  bool
 	CSRF    string
 	Flash   string
 	FlashOK bool
@@ -41,6 +42,18 @@ var funcs = template.FuncMap{
 		return "No control panel"
 	},
 }
+
+// Funcs returns the template helpers (shared with the central panel).
+func Funcs() template.FuncMap {
+	out := template.FuncMap{}
+	for k, v := range funcs {
+		out[k] = v
+	}
+	return out
+}
+
+// Human formats a duration compactly.
+func Human(d time.Duration) string { return human(d) }
 
 // human formats a duration compactly: "45s", "12m", "3h 5m", "2d 4h".
 func human(d time.Duration) string {
@@ -96,7 +109,7 @@ func (s *Server) render(w http.ResponseWriter, name string, p page) {
 
 // view renders an authenticated page with status, flash and CSRF filled in.
 func (s *Server) view(w http.ResponseWriter, sess *session, name, nav, title string, data any, errMsg string) {
-	p := page{Title: title, Nav: nav, User: sess.user, CSRF: sess.csrf, Data: data, Error: errMsg}
+	p := page{Title: title, Nav: nav, User: sess.User, Viewer: sess.Viewer, CSRF: sess.CSRF, Data: data, Error: errMsg}
 	p.Flash, p.FlashOK = s.takeFlash(sess)
 	if st, err := s.client.Status(); err == nil {
 		p.Status = &st
@@ -106,7 +119,7 @@ func (s *Server) view(w http.ResponseWriter, sess *session, name, nav, title str
 	s.render(w, name, p)
 }
 
-func (s *Server) api(sess *session) *api.Client { return s.client.WithUser(sess.user) }
+func (s *Server) api(sess *session) *api.Client { return s.client.WithUser(sess.User) }
 
 func back(w http.ResponseWriter, r *http.Request, fallback string) {
 	to := r.PostFormValue("back")

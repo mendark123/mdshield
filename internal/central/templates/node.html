@@ -1,0 +1,127 @@
+{{define "content"}}
+{{with .Data.Node}}
+<section class="band st-{{.StateName}}">
+  <div>
+    <h1>{{.Name}}</h1>
+    <p>{{stateLabel .StateName}}.
+      {{if .Status}}{{if .Online}}Blocking {{.Status.Deny}} {{if eq .Status.Deny 1}}address{{else}}addresses{{end}} permanently and {{len .Status.TempDeny}} temporarily; {{.Status.BansLast24h}} {{if eq .Status.BansLast24h 1}}ban{{else}}bans{{end}} in 24 hours.{{end}}{{end}}
+      {{if not .Online}}{{if .LastSeen.IsZero}}It has not connected yet.{{else}}Last seen {{ago .LastSeen}} from <code>{{.Addr}}</code>. Requests wait until it reconnects.{{end}}{{end}}
+      {{if and .Status .Status.PendingDeadline}}Rules roll back in <strong data-deadline="{{unix .Status.PendingDeadline}}">{{until .Status.PendingDeadline}}</strong> unless confirmed.{{end}}
+    </p>
+  </div>
+  {{if .Online}}{{if and .Status .Status.PendingDeadline}}
+  <form method="post" action="/server/{{.ID}}/firewall/confirm"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="btn on-band">Keep new rules</button></form>
+  {{else if and .Status .Status.Active}}
+  <form method="post" action="/server/{{.ID}}/firewall/restart"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="btn on-band">Reload firewall</button></form>
+  {{else if .Status}}
+  <form method="post" action="/server/{{.ID}}/firewall/start"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="btn on-band">Start firewall</button></form>
+  {{end}}{{end}}
+</section>
+{{if .Policy.ReadOnly}}<div class="strip">This server lets the panel view only (<code>read_only = true</code> in its <code>[central]</code> section). Changes from here are refused.</div>{{end}}
+{{end}}
+
+<div class="grid">
+  <section class="panel needs-admin">
+    <h2>Block or allow an address on {{.Data.Node.Name}}</h2>
+    <form method="post" action="/act" class="inline">
+      <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="back" value="/server/{{.Data.Node.ID}}"><input type="hidden" name="target" value="server:{{.Data.Node.ID}}">
+      <label class="grow">IP address or range<input name="ip" placeholder="203.0.113.7 or 198.51.100.0/24" required class="mono"></label>
+      <label>Action<select name="action"><option value="block">Block</option><option value="allow">Allow</option></select></label>
+      <label>For<select name="duration">
+        <option value="1h">1 hour</option><option value="24h" selected>1 day</option><option value="7d">1 week</option><option value="30d">30 days</option><option value="perm">Permanently</option>
+      </select></label>
+      <label class="grow">Note<input name="comment" placeholder="Optional"></label>
+      <button class="btn">Apply</button>
+    </form>
+  </section>
+
+  <section class="panel">
+    <h2>Temporary bans</h2>
+    {{with .Data.Node.Status}}{{if .TempDeny}}
+    <table>
+      <thead><tr><th>Address</th><th class="hide-sm">Why</th><th>Ends in</th><th><span class="sr">Actions</span></th></tr></thead>
+      <tbody>{{range .TempDeny}}
+        <tr><td class="mono">{{.IP}}</td><td class="hide-sm">{{.Rule}}{{if .Reason}}: {{.Reason}}{{end}}</td><td>{{until .Until}}</td>
+        <td class="act"><form method="post" action="/server/{{$.Data.Node.ID}}/unlist"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="list" value="temp"><input type="hidden" name="ip" value="{{.IP}}"><button class="link">Unblock</button></form></td></tr>
+      {{end}}</tbody>
+    </table>
+    {{else}}<p class="empty">Nobody is banned on this server right now.</p>{{end}}{{else}}<p class="empty">No data from this server yet.</p>{{end}}
+  </section>
+
+  <section class="panel">
+    <h2>Recent activity</h2>
+    {{if .Data.Events}}
+    <ol class="events">
+      {{range .Data.Events}}<li class="lvl-{{.Level}}"><time>{{clock .Time}}</time> <span>{{.Msg}}</span>{{with .Attrs.ip}} <code>{{.}}</code>{{end}}{{with .Attrs.rule}} <em>{{.}}</em>{{end}}{{with .Attrs.user}} <em>by {{.}}</em>{{end}}</li>{{end}}
+    </ol>
+    <a href="/activity?server={{.Data.Node.ID}}">All activity of this server</a>
+    {{else}}<p class="empty">Nothing reported yet.</p>{{end}}
+  </section>
+
+  <section class="panel">
+    <h2>Blocked permanently</h2>
+    {{if .Data.ListErr}}<p class="empty">{{.Data.ListErr}}</p>
+    {{else if not .Data.Node.Online}}<p class="empty">Shown when the server is online.</p>
+    {{else if .Data.Deny}}
+    <table><tbody>{{range .Data.Deny}}
+      <tr><td class="mono wrap">{{.IP}}</td><td class="small muted">{{.Comment}}</td>
+      <td class="act"><form method="post" action="/server/{{$.Data.Node.ID}}/unlist"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="list" value="deny"><input type="hidden" name="ip" value="{{.IP}}"><button class="link">Unblock</button></form></td></tr>
+    {{end}}</tbody></table>
+    {{else}}<p class="empty">The deny list is empty.</p>{{end}}
+  </section>
+
+  <section class="panel">
+    <h2>Allowed</h2>
+    {{if or .Data.ListErr (not .Data.Node.Online)}}<p class="empty">Shown when the server is online.</p>
+    {{else if .Data.Allow}}
+    <table><tbody>{{range .Data.Allow}}
+      <tr><td class="mono wrap">{{.IP}}</td><td class="small muted">{{.Comment}}</td>
+      <td class="act"><form method="post" action="/server/{{$.Data.Node.ID}}/unlist"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="list" value="allow"><input type="hidden" name="ip" value="{{.IP}}"><button class="link">Remove</button></form></td></tr>
+    {{end}}</tbody></table>
+    {{else}}<p class="empty">The allow list is empty.</p>{{end}}
+  </section>
+
+  <section class="panel">
+    <h2>About this server</h2>
+    {{with .Data.Node}}
+    <dl class="facts">
+      <dt>Host name</dt><dd>{{.Hostname}}</dd>
+      <dt>Address</dt><dd><code>{{.Addr}}</code></dd>
+      <dt>MDShield</dt><dd>{{.Version}}</dd>
+      {{with .Status}}
+      <dt>Panel</dt><dd>{{panelName .Panel}}</dd>
+      <dt>SELinux</dt><dd>{{.SELinux}}</dd>
+      <dt>Docker</dt><dd>{{if .Docker}}containers protected{{else}}{{.DockerReason}}{{end}}</dd>
+      <dt>Allowed</dt><dd>{{.Allow}} addresses, {{.Ignore}} ignored</dd>
+      <dt>Daemon</dt><dd>running for {{since .DaemonSince}}</dd>
+      {{end}}
+      <dt>Panel access</dt><dd>{{if .Policy.ReadOnly}}view only{{else if .Policy.AllowConfig}}full, including configuration{{else}}lists and firewall, not configuration{{end}}</dd>
+      <dt>Joined</dt><dd>{{clock .Enrolled}}</dd>
+    </dl>
+    {{if .Online}}
+    <div class="buttons stop">
+      {{if .Policy.AllowConfig}}<a class="btn quiet small needs-admin" href="/server/{{.ID}}/config">Edit configuration</a>{{end}}
+      <form method="post" action="/server/{{.ID}}/feeds"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="btn quiet small">Update blocklists</button></form>
+      {{if and .Status .Status.Active}}<form method="post" action="/server/{{.ID}}/firewall/stop"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="link danger" data-confirm="Stop the firewall on {{.Name}}? It will accept traffic on every port until started again.">Stop firewall</button></form>{{end}}
+    </div>
+    {{end}}
+    {{end}}
+  </section>
+
+  <section class="panel needs-admin">
+    <h2>Settings</h2>
+    {{with .Data.Node}}
+    <form method="post" action="/server/{{.ID}}/settings" class="inline">
+      <input type="hidden" name="csrf" value="{{$.CSRF}}">
+      <label class="grow">Name<input name="name" value="{{.Name}}" required></label>
+      <label>Group<select name="group">{{$g := .Group}}{{range $.Data.Groups}}<option value="{{.Name}}" {{if eq .Name $g}}selected{{end}}>{{.Name}}</option>{{end}}</select></label>
+      <button class="btn quiet">Save</button>
+    </form>
+    <form method="post" action="/server/{{.ID}}/remove" class="stop">
+      <input type="hidden" name="csrf" value="{{$.CSRF}}">
+      <button class="link danger" data-confirm="Remove {{.Name}} from the panel? Its certificate stops working right away. The firewall on the server keeps running.">Remove from the panel</button>
+    </form>
+    {{end}}
+  </section>
+</div>
+{{end}}

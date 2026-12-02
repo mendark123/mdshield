@@ -1,0 +1,54 @@
+{{define "content"}}
+{{with .Data}}
+{{if .Nodes}}
+<section class="fleet" aria-label="Servers">
+  {{range .Nodes}}
+  <a class="tile st-{{.StateName}}" href="/server/{{.ID}}">
+    <span class="tile-name">{{.Name}}</span>
+    <span class="tile-state">{{stateLabel .StateName}}</span>
+    <span class="tile-facts">{{if .Status}}{{plural (len .Status.TempDeny) "ban" "bans"}} now, {{.Status.BansLast24h}} in 24h{{else}}no data yet{{end}}</span>
+    <span class="tile-meta">{{if .Online}}group {{.Group}}{{else if .LastSeen.IsZero}}never connected{{else}}seen {{ago .LastSeen}}{{end}}</span>
+  </a>
+  {{end}}
+</section>
+<p class="fleet-sum">
+  {{len .Nodes}} {{if eq (len .Nodes) 1}}server{{else}}servers{{end}}{{with index .Counts "ok"}}, {{.}} protected{{end}}{{with index .Counts "testing"}}, {{.}} testing{{end}}{{with index .Counts "off"}}, <strong class="bad-text">{{.}} with the firewall off</strong>{{end}}{{with index .Counts "offline"}}, <strong class="bad-text">{{.}} offline</strong>{{end}}.
+  {{.TempBans}} temporary {{if eq .TempBans 1}}ban{{else}}bans{{end}} across the fleet, {{.Bans24h}} in the last 24 hours.
+</p>
+{{else}}
+<section class="band"><div><h1>No servers yet</h1><p>Connect your first MDShield server: create a join token and run one command on the server.</p></div><a class="btn on-band" href="/servers/add">Add a server</a></section>
+{{end}}
+{{end}}
+
+{{if .Data.Nodes}}
+<div class="grid">
+  <section class="panel needs-admin">
+    <h2>Block or allow an address</h2>
+    {{template "actform" (dict "CSRF" .CSRF "Back" "/" "Data" .Data)}}
+  </section>
+
+  <section class="panel">
+    <h2>Latest bans</h2>
+    {{if .Data.RecentBans}}
+    <ol class="events">
+      {{range .Data.RecentBans}}<li class="lvl-{{.Level}}"><time>{{clock .Time}}</time> <strong>{{index $.Data.Names .Node}}</strong> <code>{{.Attrs.ip}}</code> <em>{{.Attrs.rule}}{{with .Attrs.duration}}, {{.}}{{end}}{{if eq .Msg "permanent ban"}}, permanent{{end}}</em></li>{{end}}
+    </ol>
+    <a href="/bans">All bans</a>
+    {{else}}<p class="empty">No bans reported yet. Bans by each server's detection rules appear here.</p>{{end}}
+  </section>
+
+  <section class="panel">
+    <h2>Servers</h2>
+    <table>
+      <thead><tr><th>Server</th><th>State</th><th class="hide-sm">Group</th><th class="hide-sm">Version</th><th>Last seen</th></tr></thead>
+      <tbody>{{range .Data.Nodes}}
+        <tr><td><a href="/server/{{.ID}}">{{.Name}}</a>{{if ne .Name .Hostname}} <span class="muted small">{{.Hostname}}</span>{{end}}</td>
+        <td><span class="dot st-{{.StateName}}"></span>{{stateLabel .StateName}}{{if .Policy.ReadOnly}} <span class="tag">view only</span>{{end}}</td>
+        <td class="hide-sm">{{.Group}}</td><td class="hide-sm">{{.Version}}</td>
+        <td>{{if .Online}}now{{else if .LastSeen.IsZero}}never{{else}}{{ago .LastSeen}}{{end}}{{if .Pending}} <span class="tag">{{.Pending}} queued</span>{{end}}</td></tr>
+      {{end}}</tbody>
+    </table>
+  </section>
+</div>
+{{end}}
+{{end}}
