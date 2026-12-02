@@ -307,12 +307,21 @@ ban = "10m"
 CFG
   c restart >/dev/null
   check "knock-protected port closed"            "! conn 8090 192.0.2.50"
-  ip netns exec mdclient $S knock 192.0.2.1 7101 7102 7103 >/dev/null
+  nft monitor > $T/nftmon.log 2>&1 & MON=$!
+  sleep 0.3
+  ip netns exec mdclient $S knock 192.0.2.1 7101 7102 7103 > $T/knock.out 2>&1
   check "open after the right knock sequence"    "conn 8090 192.0.2.50" || {
+    echo "    diag: knock client: $(cat $T/knock.out)"
+    echo "    diag: daemons: $(pgrep -af 'mdshield.* daemon' | tr '\n' ';')"
+    echo "    diag: nft monitor:"; head -c 3000 $T/nftmon.log | cut -c1-160 | sed 's/^/      /'
+    echo "    diag: counters:"; nft list chain inet mdshield input | grep -E 'counter packets [1-9]' | sed 's/^/      /'
+    echo "    diag: lo/routes in client:"; ip netns exec mdclient ip route | sed 's/^/      /'
+    echo "    diag: lists in host:"; nft list tables | sed 's/^/      /'
+
     echo "    diag: knock rules:"; nft -a list chain inet mdshield input | grep -nE 'knock|8090' | sed 's/^/      /'
     for st in 1 2 3; do echo "    diag: set s$st: $(nft list set inet mdshield knock_tcp8090_s${st}_4 2>&1 | grep -E 'elements|Error' | tr -s ' ')"; done
-    echo "    diag: input chain head:"; nft list chain inet mdshield input | head -40 | sed 's/^/      /'
   }
+  kill $MON 2>/dev/null
   check "...only for the knocking address"       "! conn 8090 192.0.2.51"
   kn() { ip netns exec mdclient python3 -c "
 import socket, sys, time

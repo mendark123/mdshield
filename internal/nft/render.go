@@ -342,12 +342,12 @@ func renderKnock(b *builder, knocks []config.Knock) {
 				if stage > 1 {
 					prev = fmt.Sprintf(" %s saddr @%s", f.fam, knockSet(k, stage-1, f.v))
 				}
-				b.line(2, "tcp dport %d%s add @%s { %s saddr } drop comment %q", kp, prev, knockSet(k, stage, f.v), f.fam,
+				b.line(2, "tcp dport %d%s add @%s { %s saddr } counter drop comment %q", kp, prev, knockSet(k, stage, f.v), f.fam,
 					fmt.Sprintf("port knock %d/%d for %s/%d", stage, n, k.Proto, k.Port))
 			}
 		}
-		b.line(2, "%s dport %d ct state new ip saddr @%s accept comment %q", k.Proto, k.Port, knockSet(k, n, "4"), "port knock: open")
-		b.line(2, "%s dport %d ct state new ip6 saddr @%s accept comment %q", k.Proto, k.Port, knockSet(k, n, "6"), "port knock: open")
+		b.line(2, "%s dport %d ct state new ip saddr @%s counter accept comment %q", k.Proto, k.Port, knockSet(k, n, "4"), "port knock: open")
+		b.line(2, "%s dport %d ct state new ip6 saddr @%s counter accept comment %q", k.Proto, k.Port, knockSet(k, n, "6"), "port knock: open")
 	}
 }
 
