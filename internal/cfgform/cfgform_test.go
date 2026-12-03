@@ -187,3 +187,15 @@ func TestLongListWraps(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestPanelChoicesIncludeWebuzo(t *testing.T) {
+	f, _ := Build(sample(t))
+	if p := find(f, "general.panel"); p == nil || !contains(p.Options, "webuzo") {
+		t.Fatalf("%+v", p)
+	}
+	c := config.Default()
+	c.General.Panel = "webuzo"
+	if err := c.Validate(); err != nil && strings.Contains(err.Error(), "general.panel") {
+		t.Fatal(err)
+	}
+}

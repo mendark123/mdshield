@@ -21,8 +21,8 @@ log_dropped = false
 log_level = "info"
 
 # Hosting control panel: auto | none | cpanel | directadmin | plesk |
-# cyberpanel | cwp | interworx | hestia. Panel-specific rules run only on
-# the matching panel.
+# cyberpanel | cwp | interworx | hestia | webuzo. Panel-specific rules run
+# only on the matching panel.
 panel = "auto"
 
 [ports]

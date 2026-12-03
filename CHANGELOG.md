@@ -10,6 +10,10 @@
   so comments and layout stay. The text editor is still there ("Text
   file"). The same form is available for every server in the central panel.
 
+### Fixes
+- `panel = "webuzo"` can be set by hand (it was detected automatically,
+  but refused when written in the configuration)
+
 ## 0.1.0 (first stable release)
 
 A firewall and intrusion detection system for Enterprise Linux 9 and 10,

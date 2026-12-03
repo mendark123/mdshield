@@ -4,6 +4,7 @@ package config
 import (
 	"errors"
 	"fmt"
+	"github.com/mendark123/mdshield/internal/panel"
 	"net"
 	"net/netip"
 	"net/url"
@@ -540,8 +541,14 @@ func ParsePorts(list []string) ([]PortSpec, error) {
 	return out, nil
 }
 
-var validPanels = map[string]bool{"auto": true, "none": true, "cpanel": true, "directadmin": true,
-	"plesk": true, "cyberpanel": true, "cwp": true, "interworx": true, "hestia": true}
+// validPanels are the panels the detection knows, plus auto and none.
+var validPanels = func() map[string]bool {
+	m := map[string]bool{"auto": true, "none": true}
+	for _, n := range panel.Names() {
+		m[n] = true
+	}
+	return m
+}()
 
 // Validate checks every value that ends up in the firewall ruleset.
 func (c *Config) Validate() error {

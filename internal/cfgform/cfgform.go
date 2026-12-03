@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/mendark123/mdshield/internal/config"
+	"github.com/mendark123/mdshield/internal/panel"
 	"github.com/mendark123/mdshield/internal/toml"
 )
 
@@ -89,7 +90,7 @@ var titles = map[string]string{
 
 var choices = map[string][]string{
 	"general.log_level": {"debug", "info", "warn", "error"},
-	"general.panel":     {"auto", "none", "cpanel", "directadmin", "plesk", "cyberpanel", "cwp", "interworx", "hestia"},
+	"general.panel":     append([]string{"auto", "none"}, panel.Names()...),
 	"ban.escalation":    {"none", "double"},
 	"docker.mode":       {"auto", "on", "off"},
 }
