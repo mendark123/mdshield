@@ -94,3 +94,22 @@ func TestUpToDateAndErrors(t *testing.T) {
 		t.Errorf("unsupported: %+v", i)
 	}
 }
+
+// systemd-run --wait with SuccessExitStatus=100 exits 0 even when dnf
+// found an update (seen on AlmaLinux 10): the output decides.
+func TestCheckExitZeroWithUpdate(t *testing.T) {
+	m := &Manager{StateDir: t.TempDir()}
+	fake(t, func(name string, args []string) (string, int) {
+		switch name {
+		case "rpm":
+			return "0.1.0-0.1.beta13.el10", 0
+		case "systemd-run":
+			return "\nmdshield.x86_64   0.1.0-0.1.beta14.el10   mdshield-testing\n", 0
+		}
+		return "", 0
+	})
+	m.Check(context.Background())
+	if i := m.Info(); i.Available != "0.1.0-0.1.beta14.el10" || i.CheckError != "" {
+		t.Errorf("info: %+v", i)
+	}
+}

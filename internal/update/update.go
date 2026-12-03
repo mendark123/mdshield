@@ -150,8 +150,15 @@ func (m *Manager) Check(ctx context.Context) {
 	out, code, err := Run(c, "systemd-run", "--unit="+Unit+"-check", "--wait", "--pipe", "--collect", "--quiet",
 		"--property=TimeoutStartSec=170", "--property=SuccessExitStatus=100",
 		"dnf", "-q", "--refresh", "check-update", "mdshield")
-	if err == nil && code != 0 && code != 100 && strings.Contains(string(out), "mdshield.") {
-		code = 100 // some systemd versions do not pass the exit status through
+	// With SuccessExitStatus=100 systemd reports success (0) for "updates
+	// available", and versions differ in passing the code through: decide
+	// by dnf's output, which lists the package when there is an update.
+	if err == nil && (code == 0 || code == 100) {
+		if hasPackageLine(string(out)) {
+			code = 100
+		} else {
+			code = 0
+		}
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -174,6 +181,15 @@ func (m *Manager) Check(ctx context.Context) {
 
 // CheckAsync starts a check in the background.
 func (m *Manager) CheckAsync() { go m.Check(context.Background()) }
+
+func hasPackageLine(out string) bool {
+	for _, l := range strings.Split(out, "\n") {
+		if f := strings.Fields(l); len(f) >= 2 && strings.HasPrefix(f[0], "mdshield.") {
+			return true
+		}
+	}
+	return false
+}
 
 func parseAvailable(out string) string {
 	for _, l := range strings.Split(out, "\n") {
