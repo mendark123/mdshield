@@ -452,7 +452,9 @@ func (s *Server) firewall(w http.ResponseWriter, r *http.Request) {
 	audit(r, map[string]string{"start": "firewall started", "restart": "firewall reloaded", "stop": "firewall stopped",
 		"confirm": "new rules confirmed"}[r.PathValue("action")])
 	if a := r.PathValue("action"); a == "confirm" || (a != "stop" && !res.Testing) {
-		e.TakeOver()
+		for _, d := range e.TakeOver() {
+			slog.Warn("other firewall turned off", "detail", d)
+		}
 	}
 	reply(w, res)
 }

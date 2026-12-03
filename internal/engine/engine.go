@@ -9,7 +9,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"log/slog"
 	"net"
 	"net/netip"
 	"os"
@@ -51,14 +50,8 @@ func (e *Engine) Warnings() []string {
 
 // TakeOver turns off other firewall managers (firewalld, ufw) once the
 // MDShield rules are in place for good: after a start outside testing mode,
-// or a confirm. Each action is logged and returned.
-func (e *Engine) TakeOver() []string {
-	done := hostenv.TakeOver()
-	for _, d := range done {
-		slog.Warn("other firewall turned off", "detail", d)
-	}
-	return done
-}
+// or a confirm. It returns what it did; the caller shows or logs it.
+func (e *Engine) TakeOver() []string { return hostenv.TakeOver() }
 
 // FeedWarnings lists blocklists and country data not loaded yet.
 func (e *Engine) FeedWarnings() []string {
