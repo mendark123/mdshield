@@ -538,7 +538,8 @@ func (e *Engine) Ban(a netip.Addr, d time.Duration, rule, reason string) (BanRes
 		return res, err
 	}
 	if live() {
-		return res, nft.AddElement(nft.SetFor("tempdeny", p), p, d)
+		// queued: added with any other bans of the same moment
+		nft.AddElementLater(nft.SetFor("tempdeny", p), p, d)
 	}
 	return res, nil
 }

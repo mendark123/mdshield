@@ -258,6 +258,7 @@ type Protection struct {
 	SMTPBlock      bool        `toml:"smtp_block"`
 	SMTPAllowUsers []string    `toml:"smtp_allow_users"`
 	SMTPPorts      []string    `toml:"smtp_ports"`
+	ListsNewOnly   bool        `toml:"lists_new_only"`
 }
 
 // ConnLimit caps concurrent connections per source IP to a port (CSF CONNLIMIT).

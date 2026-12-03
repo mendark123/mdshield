@@ -56,6 +56,13 @@ syn_flood       = false
 syn_flood_rate  = "100/second"
 syn_flood_burst = 150
 
+# Check blocklists and countries only for the first packet of a connection
+# (less work per packet on busy servers). An address that lands in a list
+# while it has a connection open keeps that one connection until it
+# closes; new connections are blocked as before. Bans and deny.list always
+# apply to every packet.
+lists_new_only  = false
+
 # Maximum concurrent connections per source IP to a port (CSF CONNLIMIT).
 # [[protection.conn_limit]]
 # port  = 80

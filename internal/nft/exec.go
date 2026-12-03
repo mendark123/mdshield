@@ -3,9 +3,11 @@ package nft
 import (
 	"bytes"
 	"fmt"
+	"log/slog"
 	"net/netip"
 	"os/exec"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/mendark123/mdshield/internal/lists"
@@ -73,18 +75,75 @@ func Flush() error {
 
 // AddElement adds an address to a set; timeout 0 means no timeout.
 func AddElement(set string, p netip.Prefix, timeout time.Duration) error {
+	_, err := run(elementCmd(set, p, timeout)+"\n", "-f", "-")
+	return err
+}
+
+func elementCmd(set string, p netip.Prefix, timeout time.Duration) string {
 	elem := lists.FormatPrefix(p)
-	args := []string{"add", "element", Family, Table, set, "{", elem}
 	if timeout > 0 {
 		secs := int64(timeout / time.Second)
 		if secs < 1 {
 			secs = 1
 		}
-		args = append(args, "timeout", fmt.Sprintf("%ds", secs))
+		elem += fmt.Sprintf(" timeout %ds", secs)
 	}
-	args = append(args, "}")
-	_, err := run("", args...)
-	return err
+	return fmt.Sprintf("add element %s %s %s { %s }", Family, Table, set, elem)
+}
+
+// Every nft command that adds an element first reads the elements of all
+// sets: about a second next to large blocklists. Bans from the daemon are
+// therefore queued and added together, one nft run per batch, so an attack
+// from many addresses does not hold the daemon up for a second per ban.
+var batch struct {
+	once sync.Once
+	ch   chan string
+	wg   sync.WaitGroup
+}
+
+// BatchWindow is how long the first queued element waits for others.
+var BatchWindow = 100 * time.Millisecond
+
+// AddElementLater queues an element; it is added within BatchWindow
+// together with the others queued meanwhile. Failures are logged.
+func AddElementLater(set string, p netip.Prefix, timeout time.Duration) {
+	batch.once.Do(func() {
+		batch.ch = make(chan string, 4096)
+		go batchLoop()
+	})
+	batch.wg.Add(1)
+	batch.ch <- elementCmd(set, p, timeout)
+}
+
+// WaitQueued waits until every queued element has been handed to nft.
+func WaitQueued() { batch.wg.Wait() }
+
+func batchLoop() {
+	for first := range batch.ch {
+		cmds := []string{first}
+		timer := time.NewTimer(BatchWindow)
+	collect:
+		for len(cmds) < 1000 {
+			select {
+			case c := <-batch.ch:
+				cmds = append(cmds, c)
+			case <-timer.C:
+				break collect
+			}
+		}
+		timer.Stop()
+		if _, err := run(strings.Join(cmds, "\n")+"\n", "-f", "-"); err != nil && len(cmds) > 1 {
+			// one bad element fails the whole batch: add them one by one
+			for _, c := range cmds {
+				if _, err := run(c+"\n", "-f", "-"); err != nil {
+					slog.Error("adding to the firewall failed", "cmd", c, "err", err)
+				}
+			}
+		} else if err != nil {
+			slog.Error("adding to the firewall failed", "cmd", first, "err", err)
+		}
+		batch.wg.Add(-len(cmds))
+	}
 }
 
 // GetElement reports whether an address matches an element in a set.

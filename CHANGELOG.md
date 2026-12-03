@@ -10,6 +10,16 @@
   so comments and layout stay. The text editor is still there ("Text
   file"). The same form is available for every server in the central panel.
 
+### Firewall
+- blocklists and country lists are joined before loading: duplicates and
+  addresses inside larger networks are dropped, neighbouring networks are
+  merged, so the sets are smaller and need no merging by nft
+- bans from the daemon are added in batches (one nft run for all the bans
+  of the same moment): with large blocklists every nft run takes about a
+  second, so an attack from many addresses no longer delays the daemon
+- new `[protection] lists_new_only` (off by default): blocklists and
+  countries are checked only for the first packet of a connection
+
 ### Fixes
 - the web interface and the central panel are fast again with large
   blocklists or country lists: checking whether the firewall is running

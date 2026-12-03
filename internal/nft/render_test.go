@@ -159,3 +159,21 @@ func TestSetContains(t *testing.T) {
 		t.Error("empty set")
 	}
 }
+
+func TestListsNewOnly(t *testing.T) {
+	c := config.Default()
+	in := Input{Cfg: c, Docker: true, Blocklist: []netip.Prefix{netip.MustParsePrefix("192.0.2.0/25"), netip.MustParsePrefix("192.0.2.128/25")}}
+	out, err := Render(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(out, "ct state { new, invalid, untracked } ip saddr @blocklist4") || !strings.Contains(out, "elements = { 192.0.2.0/24 }") {
+		t.Fatalf("default: %s", out)
+	}
+	c.Protection.ListsNewOnly = true
+	out, _ = Render(in)
+	if strings.Count(out, "ct state { new, invalid, untracked } ip saddr @blocklist4") != 2 ||
+		strings.Count(out, "ct state { new, invalid, untracked } ip6 saddr @ccdeny6") != 2 {
+		t.Fatalf("new only: %s", out)
+	}
+}
