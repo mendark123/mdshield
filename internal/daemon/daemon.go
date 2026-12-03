@@ -5,6 +5,7 @@ package daemon
 import (
 	"context"
 	"fmt"
+	"github.com/mendark123/mdshield/internal/update"
 	"log/slog"
 	"net"
 	"os"
@@ -44,7 +45,11 @@ type Daemon struct {
 	started   time.Time
 	version   string
 	agentKick chan struct{} // [central] may have changed: reconnect now
+	upd       *update.Manager
 }
+
+// Updates returns the update manager (api.Updater).
+func (d *Daemon) Updates() *update.Manager { return d.upd }
 
 // New creates a daemon. events may be nil.
 func New(eng *engine.Engine, events *EventLog, version string) *Daemon {
@@ -134,6 +139,8 @@ func (d *Daemon) Run(ctx context.Context) error {
 	slog.Info("api listening", "socket", sock)
 	go d.feedLoop(ctx)
 	go d.sysLoop(ctx)
+	d.upd = &update.Manager{StateDir: d.Engine().Cfg.Paths.StateDir}
+	go d.upd.Loop(ctx)
 	d.agentKick = make(chan struct{}, 1)
 	agent := &central.Agent{Version: d.version, Boot: d.started.UnixNano(), Kick: d.agentKick,
 		Handler: api.NewServer(d, d.version).Handler(), Events: d.events.Since, Wake: d.events.Wake(),

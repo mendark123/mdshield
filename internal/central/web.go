@@ -161,6 +161,7 @@ func (s *Server) Handler() http.Handler {
 	m.HandleFunc("GET /servers/add", a(s.addPage))
 	m.HandleFunc("POST /servers/add", a(s.addPost))
 	m.HandleFunc("POST /servers/tokens/revoke", a(s.revokeToken))
+	m.HandleFunc("POST /updates", a(s.updateAll))
 	m.HandleFunc("GET /shared", a(s.sharedPage))
 	m.HandleFunc("POST /shared", a(s.sharedPost))
 	m.HandleFunc("GET /groups", a(s.groupsPage))
@@ -344,14 +345,16 @@ type nodeRow struct {
 }
 
 type overviewData struct {
-	Nodes      []nodeRow
-	Groups     []Group
-	Counts     map[string]int
-	TempBans   int
-	Bans24h    int
-	Conflicts  int
-	RecentBans []FleetEvent
-	Names      map[string]string
+	Nodes       []nodeRow
+	Groups      []Group
+	Counts      map[string]int
+	TempBans    int
+	Bans24h     int
+	Conflicts   int
+	Updates     int
+	UpdateNames []string
+	RecentBans  []FleetEvent
+	Names       map[string]string
 }
 
 func (s *Server) rows() ([]nodeRow, map[string]string) {
@@ -375,6 +378,10 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request, sess *webauth.
 			d.Bans24h += n.Status.BansLast24h
 			if len(n.Status.Conflicts) > 0 {
 				d.Conflicts++
+			}
+			if u := n.Status.Update; u != nil && u.Available != "" && !u.Running && n.Online() && !n.Policy.ReadOnly {
+				d.Updates++
+				d.UpdateNames = append(d.UpdateNames, n.Name)
 			}
 		}
 	}
@@ -926,4 +933,24 @@ func (s *Server) sharedPost(w http.ResponseWriter, r *http.Request, sess *webaut
 		s.hub.WakeAll()
 	}
 	http.Redirect(w, r, "/shared", http.StatusSeeOther)
+}
+
+// updateAll asks every online server with a new version to update itself.
+func (s *Server) updateAll(w http.ResponseWriter, r *http.Request, sess *webauth.Session) {
+	var names []string
+	for _, n := range s.hub.Store.Nodes() {
+		if n.Status == nil || n.Status.Update == nil || n.Status.Update.Available == "" || n.Status.Update.Running || !n.Online() || n.Policy.ReadOnly {
+			continue
+		}
+		if err := s.hub.Send(n.ID, "POST", "/v1/update/install", nil, sess.User, "update to "+n.Status.Update.Available); err == nil {
+			names = append(names, n.Name)
+		}
+	}
+	if len(names) == 0 {
+		s.flash(sess, false, "No server needs an update right now.")
+	} else {
+		s.hub.Log("INFO", "update started", map[string]string{"user": sess.User, "servers": strings.Join(names, ", ")})
+		s.flash(sess, true, "Updating %s. Each server restarts its daemon when done; reload in a minute or two to see the new versions.", strings.Join(names, ", "))
+	}
+	http.Redirect(w, r, "/", http.StatusSeeOther)
 }

@@ -279,6 +279,13 @@ in `/etc/mdshield/central/shared-*.list`, apart from its own lists, and shows
 them marked "central panel". Offline servers catch up when they reconnect;
 servers with `read_only = true` refuse them.
 
+**Updates.** Every server checks for a new MDShield package every 6 hours
+(and on request, from its overview page). The panel marks servers with a
+new version and updates them one by one or all at once. The update runs
+`dnf upgrade` in its own systemd unit (`mdshield-update`), because upgrading
+the package restarts the daemon; the firewall rules stay in place meanwhile.
+Its output is kept in `/var/lib/mdshield/update.log`.
+
 **Bans.** Each server keeps banning attackers by itself. Its bans appear in
 the panel (Bans, Activity) within seconds. In a group with **Share bans**
 turned on, an address banned on one server is also blocked on the other

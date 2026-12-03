@@ -28,6 +28,14 @@
     {{template "actform" (dict "CSRF" .CSRF "Back" "/" "Data" .Data)}}
   </section>
 
+  {{if .Data.Updates}}
+  <section class="panel">
+    <h2>Updates</h2>
+    <p>{{plural .Data.Updates "server has" "servers have"}} a new MDShield version: {{range $i, $n := .Data.UpdateNames}}{{if $i}}, {{end}}{{$n}}{{end}}. Each updates its own package; the daemon restarts for a few seconds and the firewall rules stay in place.</p>
+    <form method="post" action="/updates" class="needs-admin"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn" data-confirm="Update MDShield on {{plural .Data.Updates "server" "servers"}} now?">Update all</button></form>
+  </section>
+  {{end}}
+
   <section class="panel">
     <h2>Latest bans</h2>
     {{if .Data.RecentBans}}
@@ -45,7 +53,7 @@
       <tbody>{{range .Data.Nodes}}
         <tr><td><a href="{{serverURL .Node}}">{{.Name}}</a>{{if ne .Name .Hostname}} <span class="muted small">{{.Hostname}}</span>{{end}}</td>
         <td><span class="dot st-{{.StateName}}"></span>{{stateLabel .StateName}}{{if .Policy.ReadOnly}} <span class="tag">view only</span>{{end}}</td>
-        <td class="hide-sm">{{.Group}}</td><td class="hide-sm">{{.Version}}</td>
+        <td class="hide-sm">{{.Group}}</td><td class="hide-sm">{{.Version}}{{with .Status}}{{with .Update}}{{if .Running}} <span class="tag">updating</span>{{else if .Available}} <span class="tag good">→ {{.Available}}</span>{{end}}{{end}}{{end}}</td>
         <td>{{if .Online}}now{{else if .LastSeen.IsZero}}never{{else}}{{ago .LastSeen}}{{end}}{{if .Pending}} <span class="tag">{{.Pending}} queued</span>{{end}}</td></tr>
       {{end}}</tbody>
     </table>

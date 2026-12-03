@@ -12,7 +12,7 @@
   {{else}}
   <p class="field-help">What changes if you restore it. Red lines are in the current file and would go away; green lines would come back from this version.</p>
   <div class="diff mono" role="table" aria-label="Differences">
-    {{range .Diff}}{{if .Gap}}<div class="d-gap" role="row">⋯</div>{{else}}<div class="d-line d-{{if eq .Kind 43}}old{{else if eq .Kind 45}}new{{else}}same{{end}}" role="row"><span class="d-num">{{if .NewLine}}{{.NewLine}}{{end}}</span><span class="d-sign">{{if eq .Kind 43}}−{{else if eq .Kind 45}}+{{end}}</span><span class="d-text">{{.Text}}</span></div>{{end}}{{end}}
+    {{range .Diff}}{{if .Gap}}<div class="d-gap" role="row">⋯</div>{{else}}<div class="d-line d-{{if eq .Kind 45}}old{{else if eq .Kind 43}}new{{else}}same{{end}}" role="row"><span class="d-num">{{if .OldLine}}{{.OldLine}}{{end}}</span><span class="d-sign">{{if eq .Kind 45}}−{{else if eq .Kind 43}}+{{end}}</span><span class="d-text">{{.Text}}</span></div>{{end}}{{end}}
   </div>
   <form method="post" action="{{$.Base}}/history/restore" class="stop">
     <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="key" value="{{.Version.Key}}"><input type="hidden" name="id" value="{{.Version.ID}}">

@@ -629,3 +629,19 @@ func (s *Server) historyRestore(w http.ResponseWriter, r *http.Request, sess *se
 	}
 	s.redirect(w, r, back)
 }
+
+func (s *Server) updateAction(w http.ResponseWriter, r *http.Request, sess *session) {
+	action := r.PathValue("action")
+	if action != "check" && action != "install" {
+		http.NotFound(w, r)
+		return
+	}
+	if _, err := s.api(r, sess).UpdateAction(action); err != nil {
+		s.setFlash(sess, false, "%s", err.Error())
+	} else if action == "check" {
+		s.setFlash(sess, true, "Looking for a new version. Reload this page in a few seconds.")
+	} else {
+		s.setFlash(sess, true, "Update started. The daemon restarts in a minute or two; reload this page to see the new version.")
+	}
+	s.redirect(w, r, "/")
+}

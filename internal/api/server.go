@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/mendark123/mdshield/internal/update"
 	"log/slog"
 	"net"
 	"net/http"
@@ -42,6 +43,18 @@ type Host interface {
 type Server struct {
 	host    Host
 	version string
+}
+
+// Updater is implemented by hosts that can update MDShield (the daemon).
+type Updater interface {
+	Updates() *update.Manager
+}
+
+func (s *Server) updates() *update.Manager {
+	if u, ok := s.host.(Updater); ok {
+		return u.Updates()
+	}
+	return nil
 }
 
 // Listen creates the socket (0660 root:mdshield-web) and serves until the
@@ -150,6 +163,8 @@ func (s *Server) routes() http.Handler {
 	m.HandleFunc("POST /v1/reload", s.reload)
 	m.HandleFunc("GET /v1/blocklists", s.getBlocklists)
 	m.HandleFunc("POST /v1/blocklists", s.saveBlocklists)
+	m.HandleFunc("GET /v1/update", s.getUpdate)
+	m.HandleFunc("POST /v1/update/{action}", s.updateAction)
 	m.HandleFunc("GET /v1/history", s.history)
 	m.HandleFunc("GET /v1/history/version", s.historyVersion)
 	return m
@@ -197,7 +212,50 @@ func (s *Server) status(w http.ResponseWriter, r *http.Request) {
 		Panel: panel.Detect(e.Cfg.General.Panel), Docker: d, DockerReason: why,
 		SELinux: hostenv.SELinuxSummary(), ConfigPath: e.CfgPath, DaemonSince: s.host.Started(),
 		ProcTracking: e.Cfg.Process.Enabled, ProcKill: e.Cfg.Process.Kill,
-		DirWatch: e.Cfg.DirWatch.Enabled, Quarantine: e.Cfg.DirWatch.Quarantine, Conflicts: hostenv.Conflicts()})
+		DirWatch: e.Cfg.DirWatch.Enabled, Quarantine: e.Cfg.DirWatch.Quarantine, Conflicts: hostenv.Conflicts(),
+		Update: s.updateInfo()})
+}
+
+func (s *Server) updateInfo() *update.Info {
+	u := s.updates()
+	if u == nil {
+		return nil
+	}
+	i := u.Info()
+	i.LastLog = "" // only on the update endpoint: keeps the status small
+	return &i
+}
+
+func (s *Server) getUpdate(w http.ResponseWriter, r *http.Request) {
+	u := s.updates()
+	if u == nil {
+		fail(w, http.StatusNotImplemented, errors.New("updates are handled by mdshield-daemon"))
+		return
+	}
+	reply(w, u.Info())
+}
+
+func (s *Server) updateAction(w http.ResponseWriter, r *http.Request) {
+	u := s.updates()
+	if u == nil {
+		fail(w, http.StatusNotImplemented, errors.New("updates are handled by mdshield-daemon"))
+		return
+	}
+	switch r.PathValue("action") {
+	case "check":
+		u.CheckAsync()
+		audit(r, "update check requested")
+	case "install":
+		if err := u.Install(); err != nil {
+			fail(w, http.StatusConflict, err)
+			return
+		}
+		audit(r, "update started")
+	default:
+		fail(w, http.StatusNotFound, errors.New("unknown action"))
+		return
+	}
+	reply(w, u.Info())
 }
 
 func listPath(c *config.Config, name string) (string, bool) {

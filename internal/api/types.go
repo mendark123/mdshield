@@ -4,6 +4,7 @@
 package api
 
 import (
+	"github.com/mendark123/mdshield/internal/update"
 	"time"
 
 	"github.com/mendark123/mdshield/internal/engine"
@@ -25,19 +26,20 @@ const UserHeader = "X-MDShield-User"
 
 type StatusResponse struct {
 	engine.Status
-	Version      string    `json:"version"`
-	Hostname     string    `json:"hostname"`
-	Panel        string    `json:"panel"`
-	Docker       bool      `json:"docker"`
-	DockerReason string    `json:"docker_reason"`
-	SELinux      string    `json:"selinux"`
-	ConfigPath   string    `json:"config_path"`
-	ProcTracking bool      `json:"proc_tracking"`
-	ProcKill     bool      `json:"proc_kill"`
-	DirWatch     bool      `json:"dir_watch"`
-	Quarantine   bool      `json:"quarantine"`
-	DaemonSince  time.Time `json:"daemon_since"`
-	Conflicts    []string  `json:"conflicts,omitempty"` // other firewalls running or enabled
+	Version      string       `json:"version"`
+	Hostname     string       `json:"hostname"`
+	Panel        string       `json:"panel"`
+	Docker       bool         `json:"docker"`
+	DockerReason string       `json:"docker_reason"`
+	SELinux      string       `json:"selinux"`
+	ConfigPath   string       `json:"config_path"`
+	ProcTracking bool         `json:"proc_tracking"`
+	ProcKill     bool         `json:"proc_kill"`
+	DirWatch     bool         `json:"dir_watch"`
+	Quarantine   bool         `json:"quarantine"`
+	DaemonSince  time.Time    `json:"daemon_since"`
+	Conflicts    []string     `json:"conflicts,omitempty"` // other firewalls running or enabled
+	Update       *update.Info `json:"update,omitempty"`
 }
 
 type ListEntry struct {

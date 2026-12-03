@@ -20,6 +20,7 @@ import (
 	"github.com/mendark123/mdshield/internal/api"
 	"github.com/mendark123/mdshield/internal/auth"
 	"github.com/mendark123/mdshield/internal/config"
+	"github.com/mendark123/mdshield/internal/update"
 )
 
 // fakeAPI stands in for a server's local API: it records requests and
@@ -490,4 +491,49 @@ func TestSharedLists(t *testing.T) {
 			t.Errorf("%s: version %q, want %q", n.Name, n.Shared, want)
 		}
 	}
+}
+
+type updAPI struct{ fakeAPI }
+
+func (u *updAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path == "/v1/status" {
+		json.NewEncoder(w).Encode(api.StatusResponse{Hostname: u.name, Version: "old",
+			Update: &update.Info{Supported: true, Installed: "0.1.0-0.1.beta12", Available: "0.1.0-0.1.beta13"}})
+		return
+	}
+	u.fakeAPI.ServeHTTP(w, r)
+}
+
+func TestUpdateAll(t *testing.T) {
+	s, webURL, panel := setupPanel(t)
+	st := s.Hub().Store
+	tok, _ := st.NewToken(s.Hub().CA.Fingerprint(), "old1", DefaultGroup, "test", time.Hour)
+	dir := t.TempDir()
+	if _, err := Join(panel, tok, dir); err != nil {
+		t.Fatal(err)
+	}
+	h := &updAPI{fakeAPI{name: "old1"}}
+	cfg := config.Central{Enabled: true, URL: panel, Dir: dir, AllowConfig: true}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go (&Agent{Version: "old", Boot: 1, Handler: h, Events: func(uint64, int) ([]api.Event, uint64) { return nil, 0 },
+		Config: func() config.Central { return cfg }}).Run(ctx)
+	waitFor(t, "server online", func() bool { n := st.Nodes(); return len(n) == 1 && n[0].Status != nil })
+
+	jar, _ := cookiejar.New(nil)
+	c := &http.Client{Jar: jar, Transport: &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}},
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	resp, _ := c.PostForm(webURL+"/login", url.Values{"user": {"admin"}, "password": {"correct horse battery"}})
+	resp.Body.Close()
+	resp, _ = c.Get(webURL + "/")
+	b, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	page := string(b)
+	if !strings.Contains(page, "→ 0.1.0-0.1.beta13") || !strings.Contains(page, "Update all") {
+		t.Fatal("overview does not offer the update")
+	}
+	csrf := regexp.MustCompile(`name="csrf" value="([^"]+)"`).FindStringSubmatch(page)[1]
+	resp, _ = c.PostForm(webURL+"/updates", url.Values{"csrf": {csrf}})
+	resp.Body.Close()
+	waitFor(t, "update requested", func() bool { return len(h.requests("POST /v1/update/install")) == 1 })
 }

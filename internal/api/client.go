@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/mendark123/mdshield/internal/history"
+	"github.com/mendark123/mdshield/internal/update"
 	"io"
 	"net"
 	"net/http"
@@ -206,6 +207,18 @@ func (c *Client) History(key string) ([]history.Version, error) {
 func (c *Client) HistoryVersion(key, id string) (HistoryVersion, error) {
 	var out HistoryVersion
 	return out, c.do("GET", "/v1/history/version?key="+url.QueryEscape(key)+"&id="+url.QueryEscape(id), nil, &out)
+}
+
+// Update returns the update state of the server.
+func (c *Client) Update() (update.Info, error) {
+	var out update.Info
+	return out, c.do("GET", "/v1/update", nil, &out)
+}
+
+// UpdateAction is "check" (look for a new version) or "install".
+func (c *Client) UpdateAction(action string) (update.Info, error) {
+	var out update.Info
+	return out, c.do("POST", "/v1/update/"+action, nil, &out)
 }
 
 func (c *Client) Reload() error { return c.do("POST", "/v1/reload", nil, nil) }

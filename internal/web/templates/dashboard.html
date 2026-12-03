@@ -74,7 +74,14 @@
       <dt>Temp folders</dt><dd>{{if .DirWatch}}watched{{if .Quarantine}}, findings quarantined{{else}}, reports only{{end}}{{else}}<span class="muted">not watched</span>{{end}}</dd>
       <dt>Daemon</dt><dd>running for {{since .DaemonSince}}</dd>
       <dt>Testing mode</dt><dd>{{if .Testing}}on: every reload must be confirmed{{else}}off{{end}}</dd>
+      <dt>MDShield</dt><dd>{{with .Update}}{{if .Supported}}{{.Installed}}{{if .Running}} <span class="tag">updating now</span>{{else if .Available}} <span class="tag good">{{.Available}} available</span>{{end}}{{if .Checking}} <span class="muted small">checking…</span>{{else if .CheckError}}<br><span class="muted small">last check failed: {{.CheckError}}</span>{{else if not .Checked.IsZero}}<br><span class="muted small">checked {{ago .Checked}}{{if .LastResult}}, last update: {{.LastResult}}{{end}}</span>{{end}}{{else}}{{$.Status.Version}}<br><span class="muted small">{{.Reason}}</span>{{end}}{{else}}{{.Version}}{{end}}</dd>
     </dl>
+    {{with .Update}}{{if and .Supported (not .Running)}}
+    <div class="buttons stop needs-admin">
+      {{if .Available}}<form method="post" action="{{$.Base}}/update/install"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="btn small" data-confirm="Update MDShield to {{.Available}}? The daemon restarts for a few seconds; the firewall rules stay in place.">Update to {{.Available}}</button></form>{{end}}
+      <form method="post" action="{{$.Base}}/update/check"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="btn quiet small">Check for updates</button></form>
+    </div>
+    {{end}}{{end}}
     {{if .Active}}
     <form method="post" action="{{$.Base}}/firewall/stop" class="stop">
       <input type="hidden" name="csrf" value="{{$.CSRF}}">

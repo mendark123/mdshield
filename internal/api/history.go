@@ -78,7 +78,7 @@ func recordSave(r *http.Request, e *engine.Engine, key, before, after string) {
 type HistoryVersion struct {
 	Version history.Version `json:"version"`
 	Text    string          `json:"text"`
-	Diff    []history.Line  `json:"diff"` // from this version to the current file
+	Diff    []history.Line  `json:"diff"` // what restoring changes: '-' lines leave the current file, '+' lines come back
 	Current bool            `json:"current"`
 }
 
@@ -112,6 +112,6 @@ func (s *Server) historyVersion(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusInternalServerError, err)
 		return
 	}
-	d := history.Diff(text, cur, 3)
+	d := history.Diff(cur, text, 3)
 	reply(w, HistoryVersion{Version: v, Text: text, Diff: d, Current: d == nil})
 }
