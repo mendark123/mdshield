@@ -233,15 +233,39 @@ func (s *Server) list(w http.ResponseWriter, r *http.Request) {
 	reply(w, out)
 }
 
+// source names who made a change: "web", "web:<user>" or, for requests
+// from the central panel (user "central:<name>"), "central:<name>".
+func source(user string) string {
+	switch {
+	case user == "":
+		return "web"
+	case strings.HasPrefix(user, "central"):
+		return user
+	}
+	return "web:" + user
+}
+
+// tempReason is the reason shown for a temporary ban made by hand.
+func tempReason(comment, user string) string {
+	c := strings.TrimSpace(comment)
+	if len(c) > 200 {
+		c = c[:200]
+	}
+	if user == "" {
+		return c
+	}
+	if c == "" {
+		return "by " + source(user)
+	}
+	return c + " (by " + source(user) + ")"
+}
+
 func stamp(comment, user string) string {
 	c := strings.TrimSpace(comment)
 	if len(c) > 200 {
 		c = c[:200]
 	}
-	by := "web"
-	if user != "" {
-		by = "web:" + user
-	}
+	by := source(user)
 	if c == "" {
 		return by + " - " + time.Now().Format("2006-01-02 15:04:05")
 	}
@@ -284,13 +308,17 @@ func (s *Server) add(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if req.Kind == "allow" {
-			err = e.TempAllow(p, d, strings.TrimSpace(req.Comment))
+			err = e.TempAllow(p, d, tempReason(req.Comment, user))
 		} else {
 			if prot, perr := e.Protected(); perr == nil && prot.Contains(p.Addr()) && !req.Force {
 				fail(w, http.StatusConflict, errors.New("this address is in the allow or ignore list"))
 				return
 			}
-			err = e.TempDeny(p, d, "web", strings.TrimSpace(req.Comment))
+			rule := "web"
+			if strings.HasPrefix(user, "central") {
+				rule = "central"
+			}
+			err = e.TempDeny(p, d, rule, tempReason(req.Comment, user))
 		}
 		added = err == nil
 	default:

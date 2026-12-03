@@ -291,6 +291,7 @@ curl -sk -b $CJ -c $CJ -o /dev/null -d "csrf=$(csrf)&ip=192.0.2.99&action=block&
 for i in $(seq 1 20); do nft get element inet mdshield tempdeny4 { 192.0.2.99 } >/dev/null 2>&1 && break; sleep 0.5; done
 check "block from the panel reached nft"   "nft get element inet mdshield tempdeny4 { 192.0.2.99 } >/dev/null 2>&1"
 check "server audit names the panel user"  "grep -q 'user=central:boss' $T/daemon-c.log"
+check "panel ban shows rule and who"       "$S -c $T/mdshield.toml -t | grep 192.0.2.99 | grep -q 'central .*by central:boss'"
 check "server page lists its deny list"    "curl -sk -b $CJ $CU/server/$SID | grep -q 'Blocked permanently'"
 check "look up runs on the server"         "curl -sk -b $CJ '$CU/search?ip=192.0.2.99' | grep -q 'temporary'"
 for i in 1 2 3; do echo "Dec  1 10:00:0$i web1 sshd[77]: Failed password for root from 198.18.0.98 port 4000 ssh2" >> $T/secure; done
