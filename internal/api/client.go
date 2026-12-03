@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/mendark123/mdshield/internal/history"
 	"io"
 	"net"
 	"net/http"
@@ -194,4 +195,17 @@ func (c *Client) SaveBlocklists(text string) error {
 }
 
 // Reload asks the daemon to re-read configuration, rules and lists.
+// History lists the saved versions of a file ("config", "blocklists",
+// "rules/<name>.toml").
+func (c *Client) History(key string) ([]history.Version, error) {
+	var out []history.Version
+	return out, c.do("GET", "/v1/history?key="+url.QueryEscape(key), nil, &out)
+}
+
+// HistoryVersion returns one version and its differences to the current file.
+func (c *Client) HistoryVersion(key, id string) (HistoryVersion, error) {
+	var out HistoryVersion
+	return out, c.do("GET", "/v1/history/version?key="+url.QueryEscape(key)+"&id="+url.QueryEscape(id), nil, &out)
+}
+
 func (c *Client) Reload() error { return c.do("POST", "/v1/reload", nil, nil) }

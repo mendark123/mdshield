@@ -1,0 +1,37 @@
+{{define "content"}}
+{{$v := .Data}}
+<header class="head">
+  <h1>History: {{$v.Label}}</h1>
+  <p>Every version saved through MDShield (here, the central panel or the command line), and changes made directly on the server, noticed at the next reload. The last 50 versions are kept. <a href="{{$.Base}}{{$v.Back}}">Back to the file</a></p>
+</header>
+{{if $v.Selected}}{{with $v.Selected}}
+<section class="panel">
+  <h2>{{clock .Version.Time}}, {{who .Version.User}}{{with .Version.Note}} ({{.}}){{end}}</h2>
+  {{if .Current}}
+  <p class="empty">This version is the same as the current file.</p>
+  {{else}}
+  <p class="field-help">What changes if you restore it. Red lines are in the current file and would go away; green lines would come back from this version.</p>
+  <div class="diff mono" role="table" aria-label="Differences">
+    {{range .Diff}}{{if .Gap}}<div class="d-gap" role="row">⋯</div>{{else}}<div class="d-line d-{{if eq .Kind 43}}old{{else if eq .Kind 45}}new{{else}}same{{end}}" role="row"><span class="d-num">{{if .NewLine}}{{.NewLine}}{{end}}</span><span class="d-sign">{{if eq .Kind 43}}−{{else if eq .Kind 45}}+{{end}}</span><span class="d-text">{{.Text}}</span></div>{{end}}{{end}}
+  </div>
+  <form method="post" action="{{$.Base}}/history/restore" class="stop">
+    <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="key" value="{{.Version.Key}}"><input type="hidden" name="id" value="{{.Version.ID}}">
+    <button class="btn" data-confirm="Restore the version from {{clock .Version.Time}}? It is checked like any change{{if eq .Version.Key "config"}} and loaded at once (in testing mode, if it is on){{end}}.">Restore this version</button>
+  </form>
+  {{end}}
+  <details class="stop"><summary>Full text of this version</summary><pre class="samples">{{.Text}}</pre></details>
+</section>
+{{end}}{{end}}
+<section class="panel">
+  <h2>Versions</h2>
+  {{if $v.Versions}}
+  <table>
+    <thead><tr><th>Saved</th><th>By</th><th class="hide-sm">Note</th><th>Size</th><th><span class="sr">Actions</span></th></tr></thead>
+    <tbody>{{range $i, $x := $v.Versions}}
+      <tr{{if and $v.Selected (eq $x.ID $v.Selected.Version.ID)}} class="selected"{{end}}><td class="nowrap">{{clock $x.Time}}{{if eq $i 0}} <span class="tag">newest</span>{{end}}</td><td>{{who $x.User}}</td><td class="hide-sm muted">{{$x.Note}}</td><td>{{$x.Size}} bytes</td>
+      <td class="act"><a href="{{$.Base}}/history?key={{$x.Key}}&amp;id={{$x.ID}}">Compare with current</a></td></tr>
+    {{end}}</tbody>
+  </table>
+  {{else}}<p class="empty">No versions yet. The first one is recorded at the next save, or when the daemon starts or reloads.</p>{{end}}
+</section>
+{{end}}

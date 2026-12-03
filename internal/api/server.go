@@ -150,6 +150,8 @@ func (s *Server) routes() http.Handler {
 	m.HandleFunc("POST /v1/reload", s.reload)
 	m.HandleFunc("GET /v1/blocklists", s.getBlocklists)
 	m.HandleFunc("POST /v1/blocklists", s.saveBlocklists)
+	m.HandleFunc("GET /v1/history", s.history)
+	m.HandleFunc("GET /v1/history/version", s.historyVersion)
 	return m
 }
 
@@ -423,10 +425,12 @@ func (s *Server) saveConfig(w http.ResponseWriter, r *http.Request) {
 	}
 	cur := s.host.Engine()
 	e := &engine.Engine{Cfg: cur.Cfg, CfgPath: cur.CfgPath, Now: time.Now}
+	before, _ := cur.ConfigText()
 	if err := e.SaveConfig(req.Text); err != nil {
 		fail(w, http.StatusUnprocessableEntity, err)
 		return
 	}
+	recordSave(r, cur, "config", before, req.Text)
 	if req.Apply {
 		audit(r, "configuration saved and loaded")
 	} else {
@@ -569,6 +573,7 @@ func (s *Server) saveRuleFile(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusUnprocessableEntity, err)
 		return
 	}
+	recordSave(r, s.host.Engine(), "rules/"+req.Name, string(old), req.Text)
 	audit(r, "rule file saved", "file", req.Name)
 	if err := s.host.Reload(); err != nil {
 		slog.Error("daemon reload after rule change failed", "err", err)
@@ -664,10 +669,12 @@ func (s *Server) saveBlocklists(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	cur := s.host.Engine()
+	before, _ := cur.BlocklistsText()
 	if err := cur.SaveBlocklists(req.Text); err != nil {
 		fail(w, http.StatusUnprocessableEntity, err)
 		return
 	}
+	recordSave(r, cur, "blocklists", before, req.Text)
 	audit(r, "blocklists saved")
 	if e, err := engine.Load(cur.CfgPath); err == nil {
 		e.Version = cur.Version

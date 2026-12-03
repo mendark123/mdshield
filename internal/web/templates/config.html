@@ -2,7 +2,7 @@
 {{$v := .Data}}
 <header class="head">
   <h1>Configuration</h1>
-  <p>{{with .Status}}<span class="mono">{{.ConfigPath}}</span>. {{end}}Changes are checked before saving. Loading them uses testing mode when it is on, so a mistake rolls back on its own.</p>
+  <p>{{with .Status}}<span class="mono">{{.ConfigPath}}</span>. {{end}}Changes are checked before saving. Loading them uses testing mode when it is on, so a mistake rolls back on its own. Every saved version is kept: <a href="{{$.Base}}/history?key=config">history</a>.</p>
 </header>
 <section class="panel">
   <form method="post" action="{{$.Base}}/config" class="stack">

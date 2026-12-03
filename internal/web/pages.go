@@ -1,8 +1,11 @@
 package web
 
 import (
+	"net/url"
+
 	"bytes"
 	"fmt"
+	"github.com/mendark123/mdshield/internal/history"
 	"html/template"
 	"log/slog"
 	"net/http"
@@ -29,6 +32,21 @@ type page struct {
 }
 
 var funcs = template.FuncMap{
+	"who": func(u string) string {
+		switch {
+		case u == "server":
+			return "on the server"
+		case u == "cli":
+			return "command line"
+		case strings.HasPrefix(u, "central:"):
+			return strings.TrimPrefix(u, "central:") + " (central panel)"
+		case strings.HasPrefix(u, "web:"):
+			return strings.TrimPrefix(u, "web:") + " (web interface)"
+		case u == "web":
+			return "web interface"
+		}
+		return u
+	},
 	"until": func(t time.Time) string { return human(time.Until(t)) },
 	"ago":   func(t time.Time) string { return human(time.Since(t)) + " ago" },
 	"since": func(t time.Time) string { return human(time.Since(t)) },
@@ -87,7 +105,7 @@ func (s *Server) loadTemplates() error {
 	for k, v := range s.extraFuncs {
 		fm[k] = v
 	}
-	names := []string{"login", "dashboard", "lists", "search", "rules", "rulefile", "config", "activity", "feeds", "blocklists"}
+	names := []string{"login", "dashboard", "lists", "search", "rules", "rulefile", "config", "activity", "feeds", "blocklists", "history"}
 	for _, n := range names {
 		t := template.New("").Funcs(fm)
 		var err error
@@ -524,4 +542,90 @@ func (s *Server) firewallAction(w http.ResponseWriter, r *http.Request, sess *se
 		s.setFlash(sess, true, "Firewall reloaded.")
 	}
 	s.back(w, r, "/")
+}
+
+// ---- history ----
+
+type historyView struct {
+	Key      string
+	Label    string
+	Back     string
+	Versions []history.Version
+	Selected *api.HistoryVersion
+}
+
+func historyLabel(key string) (label, back string) {
+	switch {
+	case key == "config":
+		return "mdshield.toml", "/config"
+	case key == "blocklists":
+		return "blocklists.toml", "/feeds/edit"
+	}
+	name := strings.TrimPrefix(key, "rules/")
+	return "rules.d/" + name, "/rules/edit?file=" + url.QueryEscape(name)
+}
+
+func (s *Server) historyPage(w http.ResponseWriter, r *http.Request, sess *session) {
+	key := r.URL.Query().Get("key")
+	if !history.ValidKey(key) {
+		http.NotFound(w, r)
+		return
+	}
+	label, back := historyLabel(key)
+	v := historyView{Key: key, Label: label, Back: back}
+	vs, err := s.cl(r).History(key)
+	if err != nil {
+		s.view(w, r, sess, "history", "config", "History", v, err.Error())
+		return
+	}
+	v.Versions = vs
+	if id := r.URL.Query().Get("id"); id != "" {
+		hv, err := s.cl(r).HistoryVersion(key, id)
+		if err != nil {
+			s.view(w, r, sess, "history", "config", "History", v, err.Error())
+			return
+		}
+		v.Selected = &hv
+	}
+	s.view(w, r, sess, "history", "config", "History: "+label, v, "")
+}
+
+func (s *Server) historyRestore(w http.ResponseWriter, r *http.Request, sess *session) {
+	key, id := r.PostFormValue("key"), r.PostFormValue("id")
+	hv, err := s.cl(r).HistoryVersion(key, id)
+	if err != nil {
+		s.setFlash(sess, false, "%s", err.Error())
+		s.redirect(w, r, "/history?key="+url.QueryEscape(key))
+		return
+	}
+	c := s.api(r, sess)
+	label, back := historyLabel(key)
+	when := hv.Version.Time.Local().Format("2006-01-02 15:04")
+	switch {
+	case key == "config":
+		res, err := c.SaveConfig(hv.Text, true)
+		if err != nil {
+			s.setFlash(sess, false, "Not restored: %s", err.Error())
+			break
+		}
+		if res.Testing {
+			s.setFlash(sess, true, "Restored the version from %s and loaded it in testing mode. Confirm within the countdown or the previous rules come back.", when)
+			s.redirect(w, r, "/")
+			return
+		}
+		s.setFlash(sess, true, "Restored the version from %s and loaded it.", when)
+	case key == "blocklists":
+		if err := c.SaveBlocklists(hv.Text); err != nil {
+			s.setFlash(sess, false, "Not restored: %s", err.Error())
+		} else {
+			s.setFlash(sess, true, "Restored %s from %s.", label, when)
+		}
+	default:
+		if err := c.SaveRuleFile(strings.TrimPrefix(key, "rules/"), hv.Text); err != nil {
+			s.setFlash(sess, false, "Not restored: %s", err.Error())
+		} else {
+			s.setFlash(sess, true, "Restored %s from %s.", label, when)
+		}
+	}
+	s.redirect(w, r, back)
 }

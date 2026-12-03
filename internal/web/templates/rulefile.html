@@ -2,7 +2,7 @@
 {{$v := .Data}}
 <header class="head">
   <h1>{{if $v.IsNew}}New rule file{{else}}{{$v.Name}}{{end}}</h1>
-  <p>Saved only if every rule file still loads. The daemon picks up the change immediately.</p>
+  <p>Saved only if every rule file still loads. The daemon picks up the change immediately.{{if not $v.IsNew}} Earlier versions: <a href="{{$.Base}}/history?key=rules/{{$v.Name}}">history</a>.{{end}}</p>
 </header>
 <section class="panel">
   <form method="post" action="{{$.Base}}/rules/edit" class="stack">

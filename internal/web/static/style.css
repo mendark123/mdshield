@@ -208,3 +208,13 @@ label.check input { width: 1.05rem; height: 1.05rem; }
 .tabs a:hover { color: var(--ink); background: var(--surface); }
 .tabs a[aria-current="page"] { color: var(--ink); background: var(--surface); border-color: var(--line); }
 .tabs a:focus-visible { outline: 3px solid var(--focus, #2a6df4); outline-offset: 1px; }
+
+/* history: differences between a saved version and the current file */
+.diff { border: 1px solid var(--line); border-radius: var(--radius-s); overflow-x: auto; font-size: .86rem; line-height: 1.45; background: var(--surface); margin: .75rem 0 1rem; }
+.d-line { display: grid; grid-template-columns: 3.2rem 1.4rem 1fr; white-space: pre; }
+.d-num { color: var(--muted); text-align: right; padding-right: .6rem; user-select: none; }
+.d-sign { user-select: none; font-weight: 700; }
+.d-old { background: #fdecea; color: #7d1a14; }
+.d-new { background: #e6f4ea; color: #14532d; }
+.d-gap { color: var(--muted); padding: .1rem 0 .1rem 4.6rem; background: var(--bg, #f3f4f6); }
+tr.selected td { background: #eef4ff; }

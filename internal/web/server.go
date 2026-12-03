@@ -150,6 +150,8 @@ func (s *Server) pageRoutes(m *http.ServeMux) {
 	m.HandleFunc("GET /feeds/edit", a(s.blocklistsPage))
 	m.HandleFunc("POST /feeds/edit", a(s.blocklistsSave))
 	m.HandleFunc("POST /firewall/{action}", a(s.firewallAction))
+	m.HandleFunc("GET /history", a(s.historyPage))
+	m.HandleFunc("POST /history/restore", a(s.historyRestore))
 }
 
 func (s *Server) setFlash(sess *session, ok bool, format string, a ...any) {

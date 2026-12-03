@@ -212,6 +212,7 @@ func (d *Daemon) start(ctx context.Context, lines chan tail.Line) (int, error) {
 	}
 	pn := panel.Detect(cfg.General.Panel)
 	slog.Info("environment", "panel", orNone(pn), "rules", len(rs))
+	api.SnapshotAll(d.Engine()) // notes edits made on the server since the last start or reload
 	for _, w := range hostenv.Conflicts() {
 		slog.Warn("another firewall is active", "detail", w)
 	}

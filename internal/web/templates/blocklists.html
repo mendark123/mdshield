@@ -2,7 +2,7 @@
 {{$v := .Data}}
 <header class="head">
   <h1>Edit blocklists</h1>
-  <p>Set <code>enabled = true</code> on the lists you want. The file is checked before saving; the firewall reloads at once and newly enabled lists are downloaded.</p>
+  <p>Set <code>enabled = true</code> on the lists you want. The file is checked before saving; the firewall reloads at once and newly enabled lists are downloaded. Earlier versions: <a href="{{$.Base}}/history?key=blocklists">history</a>.</p>
 </header>
 <section class="panel">
   <form method="post" action="{{$.Base}}/feeds/edit" class="stack">

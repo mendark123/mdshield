@@ -298,6 +298,16 @@ curl -sk -b $CJ -c $CJ -o /dev/null -d "csrf=$(csrf)&ip=192.0.2.95&comment=full-
 for i in $(seq 1 10); do nft get element inet mdshield deny4 { 192.0.2.95 } >/dev/null 2>&1 && break; sleep 0.5; done
 check "full server view: deny reaches nft" "nft get element inet mdshield deny4 { 192.0.2.95 } >/dev/null 2>&1"
 check "full server view: audit names user" "grep -q '192.0.2.95.*central:boss' $T/deny.list"
+{ cat $T/mdshield.toml; echo "# e2e history marker"; } > $T/cfg-edit.toml
+curl -sk -b $CJ -c $CJ -o /dev/null --data-urlencode "csrf=$(csrf)" --data-urlencode "action=save" --data-urlencode "text@$T/cfg-edit.toml" $CU/server/$SID/ui/config
+check "history: panel save recorded"       "curl -sk -b $CJ '$CU/server/$SID/ui/history?key=config' | grep -q 'boss (central panel)'"
+echo "# edited by hand" >> $T/mdshield.toml
+$S -c $T/mdshield.toml -r >/dev/null 2>&1; sleep 2
+check "history: hand edit noticed"         "curl -sk -b $CJ '$CU/server/$SID/ui/history?key=config' | grep -q 'changed on the server'"
+HID=$(curl -sk -b $CJ "$CU/server/$SID/ui/history?key=config" | grep -o 'id=[0-9]\+' | sed -n 2p | cut -d= -f2)
+check "history: diff shows the change"     "curl -sk -b $CJ '$CU/server/$SID/ui/history?key=config&id=$HID' | grep -q 'edited by hand'"
+curl -sk -b $CJ -c $CJ -o /dev/null -d "csrf=$(csrf)&key=config&id=$HID" $CU/server/$SID/ui/history/restore
+check "history: restore puts it back"      "! grep -q 'edited by hand' $T/mdshield.toml && grep -q 'e2e history marker' $T/mdshield.toml"
 check "look up runs on the server"         "curl -sk -b $CJ '$CU/search?ip=192.0.2.99' | grep -q 'temporary'"
 for i in 1 2 3; do echo "Dec  1 10:00:0$i web1 sshd[77]: Failed password for root from 198.18.0.98 port 4000 ssh2" >> $T/secure; done
 for i in $(seq 1 20); do curl -sk -b $CJ $CU/bans | grep -q '198.18.0.98' && break; sleep 0.5; done
