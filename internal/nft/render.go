@@ -316,7 +316,7 @@ func Render(in Input) (string, error) {
 	b.line(1, "}")
 
 	if in.Docker {
-		renderForward(&b, c)
+		renderForward(&b, c, in)
 	}
 	b.line(0, "}")
 	return b.String(), nil
@@ -354,7 +354,7 @@ func renderKnock(b *builder, knocks []config.Knock) {
 // renderForward filters forwarded traffic (containers, VMs). It only drops:
 // an accept here does not override Docker's own chains, and Docker's tables
 // are never touched, so restarting either side is safe.
-func renderForward(b *builder, c *config.Config) {
+func renderForward(b *builder, c *config.Config, in Input) {
 	d := c.Docker
 	b.line(0, "")
 	b.line(1, "chain forward {")
@@ -377,6 +377,11 @@ func renderForward(b *builder, c *config.Config) {
 		b.line(2, "ip6 saddr @blocklist6 counter drop")
 		b.line(2, "ip saddr @ccdeny4 counter drop")
 		b.line(2, "ip6 saddr @ccdeny6 counter drop")
+		for _, f := range in.DenyFilters {
+			if m, ok := f.ForwardNFT(); ok {
+				b.line(2, "%s counter drop comment %q", m, "deny filter "+f.Raw)
+			}
+		}
 	}
 	if d.RestrictPublished {
 		b.line(2, "ct state established,related accept")
@@ -388,6 +393,11 @@ func renderForward(b *builder, c *config.Config) {
 		}
 		if len(d.PublishedUDP) > 0 {
 			b.line(2, "ct status dnat meta l4proto udp ct original proto-dst { %s } accept", portList(d.PublishedUDP))
+		}
+		for _, f := range in.AllowFilters { // tcp|in|d=8080|s=IP also opens a published port for IP
+			if m, ok := f.ForwardNFT(); ok {
+				b.line(2, "%s accept comment %q", m, "allow filter "+f.Raw)
+			}
 		}
 		b.line(2, "ct status dnat counter drop comment \"published container port not in docker.published_tcp/udp\"")
 	}

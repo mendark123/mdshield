@@ -83,3 +83,27 @@ patterns    = [
 threshold   = 20
 window      = "1m"
 ban         = "1h"
+
+[[rule]]
+name        = "vaultwarden"
+description = "Vaultwarden (Bitwarden) login, admin token and 2FA failures"
+# Vaultwarden writes these only with LOG_FILE set (common in Docker setups:
+# LOG_FILE=/data/vaultwarden.log on a mounted volume). Add your path here.
+# Behind a reverse proxy, set IP_HEADER in Vaultwarden (e.g. X-Real-IP) so
+# it logs the visitor's address, not the proxy's.
+files       = [
+  "/opt/vaultwarden/vw-data/vaultwarden.log",
+  "/opt/vaultwarden/data/vaultwarden.log",
+  "/srv/vaultwarden/data/vaultwarden.log",
+  "/var/lib/vaultwarden/vaultwarden.log",
+  "/var/log/vaultwarden/vaultwarden.log",
+]
+journal     = ["vaultwarden.service"]
+patterns    = [
+  'Username or password is incorrect\. Try again\. IP: %IP%',
+  'Invalid admin token\. IP: %IP%',
+  'Invalid TOTP code!.* IP: %IP%',
+]
+threshold   = 5
+window      = "10m"
+ban         = "1h"

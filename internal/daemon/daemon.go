@@ -199,7 +199,7 @@ func (d *Daemon) reloadEngine() bool {
 
 func (d *Daemon) start(ctx context.Context, lines chan tail.Line) (int, error) {
 	cfg := d.Engine().Cfg
-	d.mailer = alert.Mailer{To: cfg.Alerts.Email, From: cfg.Alerts.From, Sendmail: cfg.Alerts.Sendmail}
+	d.mailer = NewMailer(cfg)
 	rs, err := rules.LoadDir(cfg.Paths.RulesDir)
 	if err != nil {
 		return 0, err
@@ -324,11 +324,12 @@ func (d *Daemon) Handle(l tail.Line) {
 						addr, r.Name, r.Description, reason, cfg.Ban.PermWindow, res.Count, l.Text))
 			}
 		} else {
-			slog.Warn("temporary ban", "ip", addr, "rule", r.Name, "duration", r.Ban.String(), "reason", reason)
+			dur := config.Duration{Duration: res.Duration}
+			slog.Warn("temporary ban", "ip", addr, "rule", r.Name, "duration", dur.String(), "reason", reason, "bans", res.Count)
 			if cfg.Alerts.OnBan {
-				d.alert(fmt.Sprintf("%s blocked for %s (%s)", addr, r.Ban, r.Name),
-					fmt.Sprintf("Address: %s\nRule: %s (%s)\nReason: %s\nDuration: %s\nLast line:\n%s\n",
-						addr, r.Name, r.Description, reason, r.Ban, l.Text))
+				d.alert(fmt.Sprintf("%s blocked for %s (%s)", addr, dur, r.Name),
+					fmt.Sprintf("Address: %s\nRule: %s (%s)\nReason: %s\nDuration: %s (ban %d in %s)\nLast line:\n%s\n",
+						addr, r.Name, r.Description, reason, dur, res.Count, cfg.Ban.PermWindow, l.Text))
 			}
 		}
 	}
@@ -429,10 +430,11 @@ func (d *Daemon) connectionLimit(cfg *config.Config) {
 		if res.Permanent {
 			kind = "permanent ban"
 		}
-		slog.Warn(kind, "ip", addr, "rule", "connection-limit", "duration", cfg.ConnTrack.Ban.String(), "reason", reason)
+		dur := config.Duration{Duration: res.Duration}
+		slog.Warn(kind, "ip", addr, "rule", "connection-limit", "duration", dur.String(), "reason", reason)
 		if (res.Permanent && cfg.Alerts.OnPermBan) || (!res.Permanent && cfg.Alerts.OnBan) {
 			d.alert(fmt.Sprintf("%s blocked: %s", addr, reason),
-				fmt.Sprintf("Address: %s\nRule: connection-limit\nReason: %s\nBan: %s\n", addr, reason, cfg.ConnTrack.Ban))
+				fmt.Sprintf("Address: %s\nRule: connection-limit\nReason: %s\nBan: %s\n", addr, reason, dur))
 		}
 	}
 }
@@ -541,6 +543,12 @@ func (d *Daemon) alert(subject, body string) {
 			slog.Warn("alert not sent", "err", err)
 		}
 	}()
+}
+
+// NewMailer builds the alert mailer from [alerts].
+func NewMailer(cfg *config.Config) alert.Mailer {
+	a := cfg.Alerts
+	return alert.Mailer{To: a.Email, From: a.From, Sendmail: a.Sendmail, SMTP: a.SMTP, User: a.SMTPUser, PasswordFile: a.SMTPPasswordFile}
 }
 
 // LogLevel maps the configured level to slog.

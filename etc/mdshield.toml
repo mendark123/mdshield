@@ -81,14 +81,33 @@ smtp_ports       = ["25", "465", "587"]
 perm_after  = 4
 perm_window = "24h"
 
+# Longer bans for repeat offenders (BFD BAN_ESCALATION): "none" or
+# "double". With "double", every ban of the same address within
+# perm_window after the first escalate_after bans lasts twice as long as
+# the previous one (4h, 8h, 16h, ...), never longer than escalation_cap.
+# Combine with perm_after = 0 to never block permanently, like BFD.
+escalation     = "none"
+escalate_after = 1
+escalation_cap = "24h"
+
 # Never ban the server's own addresses.
 ignore_server_ips = true
 
 [alerts]
-# Where alerts go (empty = no e-mail). Sent through the local MTA.
+# Where alerts go (empty = no e-mail); several addresses: "a@x.ro, b@y.ro".
+# Test with: mdshield test-alert
 email       = ""
 from        = ""
+# Sent through the local MTA, unless smtp is set.
 sendmail    = "/usr/sbin/sendmail"
+# Or through a mail server (no local MTA needed). Encrypted only:
+#   smtps://mail.example.com:465   (SSL)
+#   smtp://mail.example.com:587    (STARTTLS, required)
+# The password lives in its own file readable only by root (this file is
+# readable by the web interface): create it with 'mdshield smtp-password'.
+smtp               = ""
+smtp_user          = ""
+smtp_password_file = "/etc/mdshield/smtp.secret"
 on_ban      = false
 on_perm_ban = true
 # Logins found by alert rules (rules.d/alerts.toml: SSH, su to root, web).
@@ -104,7 +123,9 @@ max_per_hour = 30
 # and UFW "do not protect" containers. MDShield adds a forward chain:
 #   - deny lists and bans also apply to containers (apply_lists)
 #   - optionally, only the published ports listed here are reachable from
-#     outside (restrict_published); allow-listed IPs can reach all of them.
+#     outside (restrict_published); allow-listed IPs can reach all of them,
+#     and an allow filter like tcp|in|d=8080|s=192.0.2.31 in allow.list
+#     opens one published port for one address.
 # MDShield never touches Docker's own tables, so restarting MDShield or
 # Docker in any order is safe.
 #

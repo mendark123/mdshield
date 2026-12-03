@@ -296,6 +296,31 @@ Security design:
 - **Unprivileged.** The panel runs as the `mdshield-central` user in a
   hardened systemd sandbox, with no access to the local firewall.
 
+## Alerts by e-mail
+
+Alerts go through the local MTA (`sendmail`), or straight to a mail server
+when the server has none:
+
+```toml
+[alerts]
+email     = "admin@example.com"
+smtp      = "smtps://mail.example.com:465"   # or smtp://...:587 (STARTTLS)
+smtp_user = "noreply@example.com"
+```
+
+Store the password with `mdshield smtp-password` (it goes to
+`/etc/mdshield/smtp.secret`, readable by root only, not in `mdshield.toml`)
+and check everything with `mdshield test-alert`. Only encrypted connections
+are used: a server that does not offer TLS gets no password.
+
+## Repeat offenders
+
+Besides `perm_after` (CSF LF_PERMBLOCK), bans can grow like BFD's
+escalation: with `escalation = "double"` in `[ban]`, every ban of the same
+address within `perm_window` lasts twice as long as the previous one
+(4h, 8h, 16h...), up to `escalation_cap`. Set `perm_after = 0` to never
+block permanently.
+
 ## Advanced filters
 
 `allow.list` and `deny.list` accept CSF's advanced syntax as well as plain

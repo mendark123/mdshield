@@ -154,6 +154,9 @@ check "forward chain loaded" "nft list chain inet mdshield forward >/dev/null 2>
 check "deny lists apply to containers" "nft list chain inet mdshield forward | grep -q 'ip saddr @deny4'"
 check "published ports allowed" "nft list chain inet mdshield forward | grep -q 'ct original proto-dst { 8080, 9000-9010 }'"
 check "other published ports dropped" "nft list chain inet mdshield forward | grep -q 'ct status dnat counter packets 0 bytes 0 drop'"
+c allow 'tcp|in|d=7080|s=192.0.2.31' container-filter >/dev/null
+check "filter opens a published port for one IP" "nft list chain inet mdshield forward | grep -Eq 'ip saddr 192.0.2.31 ct status dnat meta l4proto tcp ct original proto-dst (\{ )?7080( \})? accept'"
+c remove-allow 'tcp|in|d=7080|s=192.0.2.31' >/dev/null
 c status | grep -E "Docker|SELinux"
 
 echo "=== blocklists and countries"

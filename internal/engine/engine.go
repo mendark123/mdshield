@@ -467,7 +467,8 @@ func (e *Engine) Remove(p netip.Prefix) (int, error) {
 type BanResult struct {
 	Already   bool
 	Permanent bool
-	Count     int // bans within the escalation window, including this one
+	Count     int           // bans within the escalation window, including this one
+	Duration  time.Duration // length of a temporary ban, after escalation
 }
 
 // Ban is used by the daemon: temporary ban, escalated to a permanent deny
@@ -497,6 +498,8 @@ func (e *Engine) Ban(a netip.Addr, d time.Duration, rule, reason string) (BanRes
 		_, err := e.Deny(p, comment, true)
 		return res, err
 	}
+	d = e.Cfg.Ban.BanDuration(d, res.Count)
+	res.Duration = d
 	st.AddTempDeny(state.Temp{IP: ip, Until: now.Add(d), Created: now, Rule: rule, Reason: reason})
 	if err := st.Save(); err != nil {
 		return res, err

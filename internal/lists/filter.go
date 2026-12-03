@@ -222,3 +222,20 @@ func (f Filter) NFT() string {
 	}
 	return strings.Join(b, " ")
 }
+
+// ForwardNFT renders an incoming filter for traffic to published container
+// ports (DNAT-ed, so it goes through the forward chain): the port is the
+// host-side port the client connected to. Only "in" filters with
+// destination ports, and without source ports, local addresses or uid,
+// apply there.
+func (f Filter) ForwardNFT() (string, bool) {
+	if f.Dir != "in" || f.DPorts == nil || f.SPorts != nil || f.Dst.IsValid() || f.UID >= 0 {
+		return "", false
+	}
+	var b []string
+	if f.Src.IsValid() {
+		b = append(b, f.Family()+" saddr "+FormatPrefix(f.Src))
+	}
+	b = append(b, "ct status dnat meta l4proto "+f.Proto+" ct original proto-dst "+nftPorts(f.DPorts))
+	return strings.Join(b, " "), true
+}

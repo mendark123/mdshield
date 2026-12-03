@@ -277,14 +277,44 @@ type Ban struct {
 	PermAfter       int      `toml:"perm_after"`
 	PermWindow      Duration `toml:"perm_window"`
 	IgnoreServerIPs bool     `toml:"ignore_server_ips"`
+	// Escalation lengthens repeated temporary bans (BFD BAN_ESCALATION):
+	// "none", or "double" (each ban after escalate_after lasts twice as
+	// long as the previous one, up to escalation_cap).
+	Escalation    string   `toml:"escalation"`
+	EscalateAfter int      `toml:"escalate_after"`
+	EscalationCap Duration `toml:"escalation_cap"`
+}
+
+// BanDuration is how long the count-th ban (within perm_window) of a rule
+// with base duration d lasts.
+func (b Ban) BanDuration(d time.Duration, count int) time.Duration {
+	if b.Escalation != "double" || count <= b.EscalateAfter || d <= 0 {
+		return d
+	}
+	limit := b.EscalationCap.Duration
+	if limit < d {
+		limit = d
+	}
+	for i := b.EscalateAfter; i < count && d < limit; i++ {
+		d *= 2
+	}
+	if d > limit {
+		d = limit
+	}
+	return d
 }
 
 type Alerts struct {
-	Email     string `toml:"email"`
-	From      string `toml:"from"`
-	Sendmail  string `toml:"sendmail"`
-	OnBan     bool   `toml:"on_ban"`
-	OnPermBan bool   `toml:"on_perm_ban"`
+	Email    string `toml:"email"`
+	From     string `toml:"from"`
+	Sendmail string `toml:"sendmail"`
+	// SMTP sends through a mail server instead of sendmail:
+	// smtps://host:465 or smtp://host:587 (STARTTLS).
+	SMTP             string `toml:"smtp"`
+	SMTPUser         string `toml:"smtp_user"`
+	SMTPPasswordFile string `toml:"smtp_password_file"`
+	OnBan            bool   `toml:"on_ban"`
+	OnPermBan        bool   `toml:"on_perm_ban"`
 	// OnLogin e-mails matches of alert rules (SSH login, su to root, web login).
 	OnLogin bool `toml:"on_login"`
 	// OnSystem e-mails process tracking and directory watch findings.
@@ -343,14 +373,18 @@ func Default() *Config {
 		Ban: Ban{
 			PermAfter:       4,
 			PermWindow:      Duration{24 * time.Hour},
+			Escalation:      "none",
+			EscalateAfter:   1,
+			EscalationCap:   Duration{24 * time.Hour},
 			IgnoreServerIPs: true,
 		},
 		Alerts: Alerts{
-			Sendmail:   "/usr/sbin/sendmail",
-			OnPermBan:  true,
-			OnLogin:    true,
-			OnSystem:   true,
-			MaxPerHour: 30,
+			Sendmail:         "/usr/sbin/sendmail",
+			SMTPPasswordFile: "/etc/mdshield/smtp.secret",
+			OnPermBan:        true,
+			OnLogin:          true,
+			OnSystem:         true,
+			MaxPerHour:       30,
 		},
 		Docker: Docker{
 			Mode:         "auto",
@@ -640,6 +674,20 @@ func (c *Config) Validate() error {
 	}
 	if c.Countries.Interval.Duration < 24*time.Hour {
 		add("countries.interval must be at least 24h (the data changes monthly)")
+	}
+	if c.Alerts.SMTP != "" {
+		if u, err := url.Parse(c.Alerts.SMTP); err != nil || (u.Scheme != "smtps" && u.Scheme != "smtp") || u.Hostname() == "" || u.User != nil {
+			add(`alerts.smtp must look like "smtps://mail.example.com:465" or "smtp://mail.example.com:587"`)
+		}
+		if c.Alerts.SMTPUser != "" && c.Alerts.SMTPPasswordFile == "" {
+			add("alerts.smtp_password_file must be set when smtp_user is")
+		}
+	}
+	if c.Ban.Escalation != "none" && c.Ban.Escalation != "double" {
+		add(`ban.escalation must be "none" or "double"`)
+	}
+	if c.Ban.EscalateAfter < 1 {
+		add("ban.escalate_after must be at least 1")
 	}
 	if c.Ban.PermAfter < 0 {
 		add("ban.perm_after must be >= 0 (0 disables)")

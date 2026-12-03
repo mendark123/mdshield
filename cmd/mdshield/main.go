@@ -75,6 +75,10 @@ Web interface:
   web                            run the web interface (mdshield-web.service)
   web-user add|reset|2fa|role|del|list   manage web interface users
 
+Alerts:
+  test-alert                     send a test e-mail with the [alerts] settings
+  smtp-password                  store the SMTP password (alerts.smtp_password_file)
+
 Central panel (optional, manages several servers):
   join <panel> <token> [--read-only]   connect this server to a panel
   leave                          disconnect this server from the panel
@@ -156,6 +160,10 @@ func run(cfgPath, cmd string, args []string) error {
 		return cmdWeb(cfgPath)
 	case "web-user":
 		return cmdWebUser(cfgPath, args)
+	case "smtp-password":
+		return cmdSMTPPassword(cfgPath)
+	case "test-alert":
+		return cmdTestAlert(cfgPath)
 	case "join":
 		return cmdJoin(cfgPath, args)
 	case "leave":

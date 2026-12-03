@@ -39,3 +39,16 @@ patterns    = [
 threshold   = 5
 window      = "10m"
 ban         = "1h"
+
+[[rule]]
+name        = "webmin"
+description = "Webmin / Usermin login failures"
+files       = ["/var/log/secure", "/var/log/auth.log"]
+journal     = ["webmin.service"]
+patterns    = [
+  'webmin(?:\[\d+\])?: (?:Invalid|Non-existent) login as .* from %IP%',
+  'usermin(?:\[\d+\])?: (?:Invalid|Non-existent) login as .* from %IP%',
+]
+threshold   = 5
+window      = "10m"
+ban         = "1h"
