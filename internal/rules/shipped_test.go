@@ -46,6 +46,8 @@ var shippedCases = []struct{ rule, line, want string }{
 	{"mdshield-web", `time=2026-12-02T00:04:29.438+02:00 level=WARN msg="web login failed" ip=203.0.113.29 user="x ip=9.9.9.9 user="`, "203.0.113.29"},
 	{"mdshield-central", `time=2026-12-02T22:10:00.000+02:00 level=WARN msg="central login failed" ip=203.0.113.30 user=admin`, "203.0.113.30"},
 	{"mdshield-central", `time=2026-12-02T22:10:00.000+02:00 level=WARN msg="central enrollment refused" ip=203.0.113.31 hostname=evil`, "203.0.113.31"},
+	{"dovecot", "Dec 02 20:09:41 imap-login: Info: Login aborted: Inactivity (auth failed, 1 attempts in 179 secs) (auth_failed): user=<office@example.ro>, method=PLAIN, rip=203.0.113.60, lip=198.51.100.1, TLS, session=<U69Igaphb9lRxD34>", "203.0.113.60"}, // Webuzo: no host name, no "dovecot:" tag
+	{"pure-ftpd", "Nov 30 14:11:52 srv2 pure-ftpd[740812]: (?@203.0.113.61) [WARNING] Authentication failed for user [anonymous]", "203.0.113.61"},
 	{"webmin", "Dec  3 08:01:02 pass1 webmin[2211]: Invalid login as root from 203.0.113.40", "203.0.113.40"},
 	{"webmin", "Dec  3 08:01:03 pass1 webmin[2211]: Non-existent login as admin from 203.0.113.41", "203.0.113.41"},
 	{"vaultwarden", "[2026-12-03 08:02:00.123][vaultwarden::api::identity][ERROR] Username or password is incorrect. Try again. IP: 203.0.113.42. Username: a@b.ro.", "203.0.113.42"},

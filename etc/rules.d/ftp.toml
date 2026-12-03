@@ -2,8 +2,8 @@
 
 [[rule]]
 name        = "pure-ftpd"
-description = "Pure-FTPd login failures (cPanel default)"
-requires    = ["/usr/sbin/pure-ftpd", "/usr/local/sbin/pure-ftpd"]
+description = "Pure-FTPd login failures (cPanel and Webuzo default)"
+requires    = ["/usr/sbin/pure-ftpd", "/usr/local/sbin/pure-ftpd", "/usr/local/apps/pureftpd/sbin/pure-ftpd"]
 files       = ["/var/log/messages", "/var/log/syslog"]
 journal     = ["pure-ftpd.service"]
 patterns    = [

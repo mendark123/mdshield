@@ -17,7 +17,7 @@ ban         = "1h"
 [[rule]]
 name        = "dovecot"
 description = "Dovecot IMAP/POP3 login failures"
-requires    = ["/usr/sbin/dovecot"]
+requires    = ["/usr/sbin/dovecot", "/usr/local/apps/dovecot/sbin/dovecot"]
 files       = ["/var/log/maillog", "/var/log/mail.log", "/var/log/dovecot.log"]
 journal     = ["dovecot.service"]
 patterns    = [
@@ -31,9 +31,9 @@ ban         = "1h"
 
 [[rule]]
 name        = "exim-auth"
-description = "Exim SMTP AUTH failures (cPanel, DirectAdmin, CWP)"
-requires    = ["/usr/sbin/exim", "/usr/sbin/exim4"]
-files       = ["/var/log/exim_mainlog", "/var/log/exim/mainlog", "/var/log/exim4/mainlog"]
+description = "Exim SMTP AUTH failures (cPanel, DirectAdmin, CWP, Webuzo)"
+requires    = ["/usr/sbin/exim", "/usr/sbin/exim4", "/usr/local/apps/exim/bin/exim", "/usr/local/apps/exim/sbin/exim"]
+files       = ["/var/log/exim_mainlog", "/var/log/exim/mainlog", "/var/log/exim/main.log", "/var/log/exim4/mainlog"]
 journal     = ["exim.service"]
 patterns    = [
   # HELO is attacker-controlled: allow it only without spaces or brackets.

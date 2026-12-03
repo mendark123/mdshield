@@ -17,6 +17,7 @@ var markers = []struct {
 	{"cwp", []string{"/usr/local/cwpsrv"}},
 	{"interworx", []string{"/usr/local/interworx/iworx.ini"}},
 	{"hestia", []string{"/usr/local/hestia/bin"}},
+	{"webuzo", []string{"/usr/local/webuzo/universal.php", "/usr/local/webuzo/cli.php"}},
 }
 
 // Root allows tests to point detection at a fake filesystem.
