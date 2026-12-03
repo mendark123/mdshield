@@ -50,3 +50,23 @@ func TestTakeOver(t *testing.T) {
 		t.Errorf("masked firewalld touched: %v %v", done, calls)
 	}
 }
+
+func TestSuitesReportedNotTakenOver(t *testing.T) {
+	oldU, oldS := UnitState, Systemctl
+	defer func() { UnitState, Systemctl = oldU, oldS }()
+	UnitState = func(u string) (string, string) {
+		if u == "seclayer-firewall.service" || u == "csf.service" {
+			return "active", "enabled"
+		}
+		return "", "not-found"
+	}
+	var calls []string
+	Systemctl = func(a ...string) error { calls = append(calls, strings.Join(a, " ")); return nil }
+	c := Conflicts()
+	if len(c) != 2 || !strings.Contains(c[0], "SecLayer is running") || !strings.Contains(c[1], "CSF") {
+		t.Errorf("conflicts: %v", c)
+	}
+	if done := TakeOver(); len(done) != 0 || len(calls) != 0 {
+		t.Errorf("a security suite was turned off: %v %v", done, calls)
+	}
+}

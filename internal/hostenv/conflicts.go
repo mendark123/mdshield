@@ -25,9 +25,18 @@ var UnitState = func(unit string) (active, enabled string) {
 }
 
 // otherFirewalls are firewall managers that must not run next to MDShield.
-var otherFirewalls = []struct{ unit, name, fix string }{
-	{"firewalld.service", "firewalld", "systemctl disable --now firewalld && systemctl mask firewalld"},
-	{"ufw.service", "ufw", "ufw disable && systemctl disable --now ufw && systemctl mask ufw"},
+// takeOver: MDShield turns them off itself once its rules are loaded (plain
+// firewall managers); full security suites are only reported, the admin
+// decides.
+var otherFirewalls = []struct {
+	unit, name, fix string
+	takeOver        bool
+}{
+	{"firewalld.service", "firewalld", "systemctl disable --now firewalld && systemctl mask firewalld", true},
+	{"ufw.service", "ufw", "ufw disable && systemctl disable --now ufw && systemctl mask ufw", true},
+	{"seclayer-firewall.service", "SecLayer", "systemctl disable --now seclayer-lfd seclayer-firewall", false},
+	{"csf.service", "CSF", "csf -x && systemctl disable --now lfd csf", false},
+	{"apf.service", "APF", "systemctl disable --now apf (and remove its cron jobs in /etc/cron.d)", false},
 }
 
 // Conflicts lists other firewall managers that are running, or will start
@@ -59,6 +68,9 @@ var Systemctl = func(args ...string) error {
 func TakeOver() []string {
 	var done []string
 	for _, f := range otherFirewalls {
+		if !f.takeOver {
+			continue
+		}
 		active, enabled := UnitState(f.unit)
 		running := active == "active" || active == "activating" || active == "reloading"
 		if !running && enabled != "enabled" && enabled != "enabled-runtime" && enabled != "disabled" {

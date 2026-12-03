@@ -82,7 +82,9 @@ masks firewalld, so it cannot start again at boot next to MDShield (with two
 firewalls, a packet must pass both and ports open in MDShield would stay
 closed). firewalld keeps running until `mdshield start` loads MDShield's
 rules, so the server is never left unfiltered; then MDShield stops it (in
-testing mode, at `mdshield confirm`). ufw is handled the same way. If
+testing mode, at `mdshield confirm`). ufw is handled the same way.
+CSF, APF and SecLayer are full security suites: MDShield does not turn them
+off itself, but warns while they run next to it and shows how to stop them. If
 another firewall is running or enabled anyway, `mdshield status`,
 `mdshield check`, the web interface and the central panel say so. To go
 back: `systemctl unmask firewalld && systemctl enable --now firewalld`.
