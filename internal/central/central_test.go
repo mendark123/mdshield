@@ -283,7 +283,7 @@ func TestPolicy(t *testing.T) {
 func TestWebRolesAndPages(t *testing.T) {
 	s, webURL, panel := setupPanel(t)
 	tok, _ := s.Hub().Store.NewToken(s.Hub().CA.Fingerprint(), "alpha", DefaultGroup, "test", time.Hour)
-	startAgent(t, "alpha", panel, tok, false)
+	fa := startAgent(t, "alpha", panel, tok, false).api
 	waitFor(t, "server online", func() bool {
 		n := s.Hub().Store.Nodes()
 		return len(n) == 1 && n[0].Online() && n[0].Status != nil
@@ -348,8 +348,28 @@ func TestWebRolesAndPages(t *testing.T) {
 		}
 	}
 	id := s.Hub().Store.Nodes()[0].ID
-	if code, body := get(admin, "/server/"+id); code != 200 || !strings.Contains(body, "198.51.100.9") {
-		t.Errorf("server page: %d (deny list from the server missing)", code)
+	if code, body := get(admin, "/server/"+id); code != 200 || !strings.Contains(body, "Panel settings") {
+		t.Errorf("panel settings page: %d", code)
+	}
+	// The full server view: the standalone pages, through the hub.
+	ui := "/server/" + id + "/ui"
+	for _, p := range []string{"/", "/lists/deny", "/lists/temp", "/search?q=198.51.100.9", "/rules", "/config", "/feeds", "/activity"} {
+		code, body := get(admin, ui+p)
+		if code != 200 {
+			t.Errorf("%s%s: %d", ui, p, code)
+		}
+		if !strings.Contains(body, `href="`+ui+`/lists/allow"`) {
+			t.Errorf("%s%s: links lack the server prefix", ui, p)
+		}
+	}
+	if _, body := get(admin, ui+"/lists/deny"); !strings.Contains(body, "198.51.100.9") {
+		t.Error("deny list of the server missing")
+	}
+	if code, loc := post(admin, ui+"/lists/deny/add", url.Values{"ip": {"203.0.113.77"}, "comment": {"from panel"}}); code != http.StatusSeeOther || !strings.HasPrefix(loc, ui+"/lists/deny") {
+		t.Errorf("add through the server view: %d %s", code, loc)
+	}
+	if got := fa.requests("POST /v1/lists/deny "); len(got) != 1 || !strings.Contains(got[0], "203.0.113.77") || !strings.Contains(got[0], "user=central:admin") {
+		t.Errorf("server got: %v", got)
 	}
 	code, body := post(admin, "/servers/add", url.Values{"group": {"default"}, "ttl": {"1h"}})
 	if code != 200 || !strings.Contains(body, "mdshield join https://") {
@@ -371,5 +391,12 @@ func TestWebRolesAndPages(t *testing.T) {
 	}
 	if _, body := get(viewer, "/"); !strings.Contains(body, "can view only") {
 		t.Error("viewer got no explanation")
+	}
+	if code, _ := get(viewer, ui+"/lists/deny"); code != 200 {
+		t.Errorf("viewer cannot see the server view: %d", code)
+	}
+	post(viewer, ui+"/lists/deny/add", url.Values{"ip": {"203.0.113.78"}})
+	if got := fa.requests("POST /v1/lists/deny "); len(got) != 1 {
+		t.Errorf("viewer changed the server: %v", got)
 	}
 }

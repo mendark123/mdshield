@@ -36,6 +36,7 @@ type Agent struct {
 	Events  func(seq uint64, max int) ([]api.Event, uint64) // events newer than seq
 	Config  func() config.Central                           // current [central] (changes on reload)
 	Wake    <-chan struct{}                                 // new events: push them now (optional)
+	Kick    <-chan struct{}                                 // configuration reloaded: stop waiting (optional)
 
 	mu     sync.Mutex
 	client *http.Client
@@ -110,7 +111,7 @@ func (a *Agent) Run(ctx context.Context) {
 			a.mu.Lock()
 			a.client = nil
 			a.mu.Unlock()
-			sleep(ctx, 10*time.Second)
+			a.wait(ctx, 10*time.Second)
 			continue
 		}
 		if k := cfg.URL + "|" + cfg.Dir; k != key || client == nil {
@@ -120,7 +121,7 @@ func (a *Agent) Run(ctx context.Context) {
 					slog.Warn("central panel: not joined", "err", err)
 					failing = true
 				}
-				sleep(ctx, time.Minute)
+				a.wait(ctx, time.Minute)
 				continue
 			}
 			key, client = k, c
@@ -147,7 +148,7 @@ func (a *Agent) Run(ctx context.Context) {
 			if errors.As(err, &unauth) {
 				wait = 5 * time.Minute
 			}
-			sleep(ctx, wait)
+			a.wait(ctx, wait)
 			if backoff < time.Minute {
 				backoff *= 2
 			}
@@ -289,6 +290,17 @@ func NodeClient(dir string) (*http.Client, error) {
 	return &http.Client{Timeout: PollWait + 35*time.Second, Transport: &http.Transport{
 		TLSClientConfig: tc, ForceAttemptHTTP2: false, MaxIdleConns: 2, IdleConnTimeout: 90 * time.Second,
 		Proxy: http.ProxyFromEnvironment, TLSHandshakeTimeout: 15 * time.Second}}, nil
+}
+
+// wait sleeps for d, or until the configuration is reloaded.
+func (a *Agent) wait(ctx context.Context, d time.Duration) {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+	case <-t.C:
+	case <-a.Kick: // nil channel when unset: never ready
+	}
 }
 
 func sleep(ctx context.Context, d time.Duration) {

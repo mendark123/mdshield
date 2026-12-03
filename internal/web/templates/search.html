@@ -5,7 +5,7 @@
   <p>Shows every list, ban and live firewall set that contains it.</p>
 </header>
 <section class="panel">
-  <form method="get" action="/search" class="inline">
+  <form method="get" action="{{$.Base}}/search" class="inline">
     <label class="grow">IP address<input name="ip" value="{{$v.Query}}" required class="mono" autofocus></label>
     <button class="btn">Look up</button>
   </form>

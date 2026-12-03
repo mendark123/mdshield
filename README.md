@@ -229,8 +229,12 @@ Security design:
 
 One place to watch and manage several MDShield servers: the state of every
 firewall at a glance, bans from all servers, looking up an address
-everywhere, blocking or allowing an address on one server, a group or all
-of them, and editing each server's configuration. It is optional: a server
+everywhere, and blocking or allowing an address on one server, a group or
+all of them. Each server also has its **full interface** inside the panel,
+the same pages as its local web interface (lists, temporary bans, lookup,
+detection rules with the editor and tester, blocklists and countries,
+configuration, activity, firewall start/stop/confirm), so day-to-day work
+needs no login on the server and no local web interface. It is optional: a server
 that never joins a panel works exactly as before.
 
 **Servers connect to the panel, never the other way around.** They need no

@@ -11,26 +11,7 @@
 <body data-state="{{.State}}" class="central{{if .Viewer}} viewer{{end}}">
 <a class="skip" href="#main">Skip to content</a>
 <div class="shell">
-  <nav class="rail" aria-label="Main">
-    <a class="brand" href="/"><span class="mark" aria-hidden="true"></span><span>MDShield</span></a>
-    <p class="host">Central panel</p>
-    <ul>
-      <li><a href="/" {{if eq .Nav "overview"}}aria-current="page"{{end}}>Overview</a></li>
-      <li><a href="/bans" {{if eq .Nav "bans"}}aria-current="page"{{end}}>Bans</a></li>
-      <li><a href="/search" {{if eq .Nav "search"}}aria-current="page"{{end}}>Look up</a></li>
-      <li><a href="/activity" {{if eq .Nav "activity"}}aria-current="page"{{end}}>Activity</a></li>
-      <li class="group">Servers</li>
-      {{range .Rail}}<li><a href="/server/{{.ID}}" class="srv" {{if eq $.Nav (printf "server:%s" .ID)}}aria-current="page"{{end}}><span class="dot st-{{.StateName}}" title="{{stateLabel .StateName}}"></span>{{.Name}}</a></li>{{else}}<li class="none">None yet</li>{{end}}
-      <li class="group">Manage</li>
-      <li><a href="/servers/add" {{if eq .Nav "add"}}aria-current="page"{{end}}>Add a server</a></li>
-      <li><a href="/groups" {{if eq .Nav "groups"}}aria-current="page"{{end}}>Groups</a></li>
-    </ul>
-    <div class="who">
-      <span>Signed in as <strong>{{.User}}</strong>{{if .Viewer}} (view only){{end}}</span>
-      <form method="post" action="/logout" class="keep"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="link">Sign out</button></form>
-      <span class="ver">MDShield {{.Version}}</span>
-    </div>
-  </nav>
+  {{template "rail" (dict "Nav" .Nav "Rail" .Rail "User" .User "Viewer" .Viewer "CSRF" .CSRF "Version" .Version)}}
   <main id="main">
     {{if .Flash}}<div class="flash {{if .FlashOK}}good{{else}}bad{{end}}" role="status">{{.Flash}}</div>{{end}}
     {{if .Error}}<div class="flash bad" role="alert"><pre>{{.Error}}</pre></div>{{end}}

@@ -14,6 +14,8 @@ import (
 
 // page is the data every template receives.
 type page struct {
+	Base    string // URL prefix: "" standalone, "/server/<id>/ui" in the central panel
+	Chrome  any    // extra data for the embedding layout (central panel)
 	Title   string
 	Nav     string
 	User    string
@@ -81,13 +83,27 @@ func human(d time.Duration) string {
 
 func (s *Server) loadTemplates() error {
 	s.pages = map[string]*template.Template{}
+	fm := Funcs()
+	for k, v := range s.extraFuncs {
+		fm[k] = v
+	}
 	names := []string{"login", "dashboard", "lists", "search", "rules", "rulefile", "config", "activity", "feeds", "blocklists"}
 	for _, n := range names {
-		base := "templates/layout.html"
-		if n == "login" {
-			base = "templates/bare.html"
+		t := template.New("").Funcs(fm)
+		var err error
+		switch {
+		case n == "login" && s.layout != nil:
+			continue // the panel signs users in itself
+		case n == "login":
+			t, err = t.ParseFS(assets, "templates/bare.html")
+		case s.layout != nil:
+			t, err = t.ParseFS(s.layout, s.layoutFiles...)
+		default:
+			t, err = t.ParseFS(assets, "templates/layout.html")
 		}
-		t, err := template.New("").Funcs(funcs).ParseFS(assets, base, "templates/"+n+".html")
+		if err == nil {
+			t, err = t.ParseFS(assets, "templates/"+n+".html")
+		}
 		if err != nil {
 			return fmt.Errorf("template %s: %w", n, err)
 		}
@@ -108,10 +124,13 @@ func (s *Server) render(w http.ResponseWriter, name string, p page) {
 }
 
 // view renders an authenticated page with status, flash and CSRF filled in.
-func (s *Server) view(w http.ResponseWriter, sess *session, name, nav, title string, data any, errMsg string) {
-	p := page{Title: title, Nav: nav, User: sess.User, Viewer: sess.Viewer, CSRF: sess.CSRF, Data: data, Error: errMsg}
+func (s *Server) view(w http.ResponseWriter, r *http.Request, sess *session, name, nav, title string, data any, errMsg string) {
+	p := page{Title: title, Nav: nav, User: sess.User, Viewer: sess.Viewer, CSRF: sess.CSRF, Data: data, Error: errMsg, Base: baseOf(r)}
+	if s.chrome != nil {
+		p.Chrome = s.chrome(r, sess)
+	}
 	p.Flash, p.FlashOK = s.takeFlash(sess)
-	if st, err := s.client.Status(); err == nil {
+	if st, err := s.cl(r).Status(); err == nil {
 		p.Status = &st
 	} else if p.Error == "" {
 		p.Error = err.Error()
@@ -119,12 +138,17 @@ func (s *Server) view(w http.ResponseWriter, sess *session, name, nav, title str
 	s.render(w, name, p)
 }
 
-func (s *Server) api(sess *session) *api.Client { return s.client.WithUser(sess.User) }
+// api is the client for changes, tagged with the user for the audit log.
+func (s *Server) api(r *http.Request, sess *session) *api.Client {
+	return s.cl(r).WithUser(s.userPrefix + sess.User)
+}
 
-func back(w http.ResponseWriter, r *http.Request, fallback string) {
+// back returns to the page named in the form's "back" field (already
+// carrying the URL prefix), or to fallback (without it).
+func (s *Server) back(w http.ResponseWriter, r *http.Request, fallback string) {
 	to := r.PostFormValue("back")
 	if to == "" || !strings.HasPrefix(to, "/") || strings.HasPrefix(to, "//") {
-		to = fallback
+		to = baseOf(r) + fallback
 	}
 	http.Redirect(w, r, to, http.StatusSeeOther)
 }
@@ -161,8 +185,8 @@ var noise = map[string]bool{"watching": true, "environment": true, "api listenin
 	"mdshield daemon running": true, "reloading configuration, rules and lists": true}
 
 func (s *Server) dashboard(w http.ResponseWriter, r *http.Request, sess *session) {
-	feedInfo, _ := s.client.Feeds()
-	all, _ := s.client.Events()
+	feedInfo, _ := s.cl(r).Feeds()
+	all, _ := s.cl(r).Events()
 	var events []api.Event
 	for _, e := range all {
 		if noise[e.Msg] {
@@ -173,7 +197,7 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request, sess *session
 			break
 		}
 	}
-	s.view(w, sess, "dashboard", "dashboard", "Overview", dashData{Events: events, Feeds: feedInfo}, "")
+	s.view(w, r, sess, "dashboard", "dashboard", "Overview", dashData{Events: events, Feeds: feedInfo}, "")
 }
 
 // ---- lists ----
@@ -208,7 +232,7 @@ func (s *Server) listPage(w http.ResponseWriter, r *http.Request, sess *session)
 	v := listView{Name: name, Label: info[0], Help: info[1]}
 	var errMsg string
 	if name == "temp" {
-		st, err := s.client.Status()
+		st, err := s.cl(r).Status()
 		if err != nil {
 			errMsg = err.Error()
 		}
@@ -219,13 +243,13 @@ func (s *Server) listPage(w http.ResponseWriter, r *http.Request, sess *session)
 			v.Temp = append(v.Temp, tempRow{IP: t.IP, Kind: "Allowed", Rule: t.Rule, Reason: t.Reason, Until: t.Until})
 		}
 	} else {
-		es, err := s.client.List(name)
+		es, err := s.cl(r).List(name)
 		if err != nil {
 			errMsg = err.Error()
 		}
 		v.Entries = es
 	}
-	s.view(w, sess, "lists", name, v.Label+" addresses", v, errMsg)
+	s.view(w, r, sess, "lists", name, v.Label+" addresses", v, errMsg)
 }
 
 func (s *Server) listAdd(w http.ResponseWriter, r *http.Request, sess *session) {
@@ -235,7 +259,7 @@ func (s *Server) listAdd(w http.ResponseWriter, r *http.Request, sess *session) 
 	if name == "temp" && req.Duration == "perm" && req.Kind != "allow" {
 		name, req.Duration, req.Kind = "deny", "", "" // "Permanently" in the quick-block form
 	}
-	res, err := s.api(sess).Add(name, req)
+	res, err := s.api(r, sess).Add(name, req)
 	verb := map[string]string{"deny": "Blocked", "allow": "Allowed", "ignore": "Ignoring", "temp": "Blocked"}[name]
 	if name == "temp" {
 		if req.Kind == "allow" {
@@ -251,13 +275,13 @@ func (s *Server) listAdd(w http.ResponseWriter, r *http.Request, sess *session) 
 	default:
 		s.setFlash(sess, true, "%s %s.", verb, req.IP)
 	}
-	back(w, r, "/lists/"+name)
+	s.back(w, r, "/lists/"+name)
 }
 
 func (s *Server) listRemove(w http.ResponseWriter, r *http.Request, sess *session) {
 	name := r.PathValue("name")
 	ip := r.PostFormValue("ip")
-	res, err := s.api(sess).Remove(name, ip)
+	res, err := s.api(r, sess).Remove(name, ip)
 	switch {
 	case err != nil:
 		s.setFlash(sess, false, "%s", err.Error())
@@ -266,7 +290,7 @@ func (s *Server) listRemove(w http.ResponseWriter, r *http.Request, sess *sessio
 	default:
 		s.setFlash(sess, true, "Removed %s.", ip)
 	}
-	back(w, r, "/lists/"+name)
+	s.back(w, r, "/lists/"+name)
 }
 
 // ---- search ----
@@ -283,14 +307,14 @@ func (s *Server) searchPage(w http.ResponseWriter, r *http.Request, sess *sessio
 	var errMsg string
 	if q != "" {
 		v.Searched = true
-		f, err := s.client.Grep(q)
+		f, err := s.cl(r).Grep(q)
 		if err != nil {
 			errMsg = err.Error()
 			v.Searched = false
 		}
 		v.Findings = f
 	}
-	s.view(w, sess, "search", "search", "Look up an address", v, errMsg)
+	s.view(w, r, sess, "search", "search", "Look up an address", v, errMsg)
 }
 
 // ---- rules ----
@@ -304,18 +328,18 @@ type rulesView struct {
 }
 
 func (s *Server) rulesPage(w http.ResponseWriter, r *http.Request, sess *session) {
-	s.showRules(w, sess, rulesView{})
+	s.showRules(w, r, sess, rulesView{})
 }
 
-func (s *Server) showRules(w http.ResponseWriter, sess *session, v rulesView) {
+func (s *Server) showRules(w http.ResponseWriter, r *http.Request, sess *session, v rulesView) {
 	var errMsg string
-	rs, err := s.client.Rules()
+	rs, err := s.cl(r).Rules()
 	if err != nil {
 		errMsg = err.Error()
 	}
 	v.Rules = rs
-	v.Files, _ = s.client.RuleFiles()
-	s.view(w, sess, "rules", "rules", "Detection rules", v, errMsg)
+	v.Files, _ = s.cl(r).RuleFiles()
+	s.view(w, r, sess, "rules", "rules", "Detection rules", v, errMsg)
 }
 
 func (s *Server) rulesTest(w http.ResponseWriter, r *http.Request, sess *session) {
@@ -326,13 +350,13 @@ func (s *Server) rulesTest(w http.ResponseWriter, r *http.Request, sess *session
 		req.Rule = r.PostFormValue("rule")
 	}
 	v := rulesView{Test: req}
-	res, err := s.client.TestRule(req)
+	res, err := s.cl(r).TestRule(req)
 	if err != nil {
 		v.TestErr = err.Error()
 	} else {
 		v.Result = &res
 	}
-	s.showRules(w, sess, v)
+	s.showRules(w, r, sess, v)
 }
 
 type ruleFileView struct {
@@ -360,28 +384,28 @@ enabled     = false
 func (s *Server) ruleEdit(w http.ResponseWriter, r *http.Request, sess *session) {
 	name := r.URL.Query().Get("name")
 	if name == "" {
-		s.view(w, sess, "rulefile", "rules", "New rule file", ruleFileView{Name: "custom.toml", Text: newRuleTemplate, IsNew: true}, "")
+		s.view(w, r, sess, "rulefile", "rules", "New rule file", ruleFileView{Name: "custom.toml", Text: newRuleTemplate, IsNew: true}, "")
 		return
 	}
-	text, err := s.client.RuleFile(name)
+	text, err := s.cl(r).RuleFile(name)
 	if err != nil {
 		s.setFlash(sess, false, "%s", err.Error())
-		http.Redirect(w, r, "/rules", http.StatusSeeOther)
+		s.redirect(w, r, "/rules")
 		return
 	}
-	s.view(w, sess, "rulefile", "rules", name, ruleFileView{Name: name, Text: text}, "")
+	s.view(w, r, sess, "rulefile", "rules", name, ruleFileView{Name: name, Text: text}, "")
 }
 
 func (s *Server) ruleSave(w http.ResponseWriter, r *http.Request, sess *session) {
 	name := strings.TrimSpace(r.PostFormValue("name"))
 	text := strings.ReplaceAll(r.PostFormValue("text"), "\r\n", "\n")
-	if err := s.api(sess).SaveRuleFile(name, text); err != nil {
-		s.view(w, sess, "rulefile", "rules", name, ruleFileView{Name: name, Text: text, IsNew: r.PostFormValue("new") == "1"},
+	if err := s.api(r, sess).SaveRuleFile(name, text); err != nil {
+		s.view(w, r, sess, "rulefile", "rules", name, ruleFileView{Name: name, Text: text, IsNew: r.PostFormValue("new") == "1"},
 			"Not saved: "+err.Error())
 		return
 	}
 	s.setFlash(sess, true, "Saved %s. The daemon reloaded its rules.", name)
-	http.Redirect(w, r, "/rules", http.StatusSeeOther)
+	s.redirect(w, r, "/rules")
 }
 
 // ---- configuration ----
@@ -392,101 +416,101 @@ type configView struct {
 }
 
 func (s *Server) configPage(w http.ResponseWriter, r *http.Request, sess *session) {
-	text, err := s.client.Config()
+	text, err := s.cl(r).Config()
 	msg := ""
 	if err != nil {
 		msg = err.Error()
 	}
-	s.view(w, sess, "config", "config", "Configuration", configView{Text: text}, msg)
+	s.view(w, r, sess, "config", "config", "Configuration", configView{Text: text}, msg)
 }
 
 func (s *Server) configSave(w http.ResponseWriter, r *http.Request, sess *session) {
 	text := strings.ReplaceAll(r.PostFormValue("text"), "\r\n", "\n")
 	switch r.PostFormValue("action") {
 	case "check":
-		if err := s.client.CheckConfig(text); err != nil {
-			s.view(w, sess, "config", "config", "Configuration", configView{Text: text}, "Problems found:\n"+err.Error())
+		if err := s.cl(r).CheckConfig(text); err != nil {
+			s.view(w, r, sess, "config", "config", "Configuration", configView{Text: text}, "Problems found:\n"+err.Error())
 			return
 		}
 		p := configView{Text: text, Checked: true}
 		s.setFlash(sess, true, "No problems found. The configuration is not saved yet.")
-		s.view(w, sess, "config", "config", "Configuration", p, "")
+		s.view(w, r, sess, "config", "config", "Configuration", p, "")
 	default:
 		apply := r.PostFormValue("action") == "apply"
-		res, err := s.api(sess).SaveConfig(text, apply)
+		res, err := s.api(r, sess).SaveConfig(text, apply)
 		if err != nil {
-			s.view(w, sess, "config", "config", "Configuration", configView{Text: text}, "Not saved:\n"+err.Error())
+			s.view(w, r, sess, "config", "config", "Configuration", configView{Text: text}, "Not saved:\n"+err.Error())
 			return
 		}
 		switch {
 		case apply && res.Testing:
 			s.setFlash(sess, true, "Saved and loaded in testing mode. Confirm within the countdown or the previous rules come back.")
-			http.Redirect(w, r, "/", http.StatusSeeOther)
+			s.redirect(w, r, "/")
 			return
 		case apply:
 			s.setFlash(sess, true, "Saved and loaded.")
 		default:
 			s.setFlash(sess, true, "Saved. The firewall still runs the previous rules until you reload it.")
 		}
-		http.Redirect(w, r, "/config", http.StatusSeeOther)
+		s.redirect(w, r, "/config")
 	}
 }
 
 // ---- blocklists and countries ----
 
 func (s *Server) feedsPage(w http.ResponseWriter, r *http.Request, sess *session) {
-	f, err := s.client.Feeds()
+	f, err := s.cl(r).Feeds()
 	msg := ""
 	if err != nil {
 		msg = err.Error()
 	}
-	s.view(w, sess, "feeds", "feeds", "Blocklists and countries", f, msg)
+	s.view(w, r, sess, "feeds", "feeds", "Blocklists and countries", f, msg)
 }
 
 func (s *Server) feedsUpdate(w http.ResponseWriter, r *http.Request, sess *session) {
-	if err := s.api(sess).UpdateFeeds(); err != nil {
+	if err := s.api(r, sess).UpdateFeeds(); err != nil {
 		s.setFlash(sess, false, "%s", err.Error())
 	} else {
 		s.setFlash(sess, true, "Download started in the background. Reload this page in a minute to see the result.")
 	}
-	http.Redirect(w, r, "/feeds", http.StatusSeeOther)
+	s.redirect(w, r, "/feeds")
 }
 
 func (s *Server) blocklistsPage(w http.ResponseWriter, r *http.Request, sess *session) {
-	text, err := s.client.Blocklists()
+	text, err := s.cl(r).Blocklists()
 	msg := ""
 	if err != nil {
 		msg = err.Error()
 	}
-	s.view(w, sess, "blocklists", "feeds", "Edit blocklists", configView{Text: text}, msg)
+	s.view(w, r, sess, "blocklists", "feeds", "Edit blocklists", configView{Text: text}, msg)
 }
 
 func (s *Server) blocklistsSave(w http.ResponseWriter, r *http.Request, sess *session) {
 	text := strings.ReplaceAll(r.PostFormValue("text"), "\r\n", "\n")
-	if err := s.api(sess).SaveBlocklists(text); err != nil {
-		s.view(w, sess, "blocklists", "feeds", "Edit blocklists", configView{Text: text}, "Not saved:\n"+err.Error())
+	if err := s.api(r, sess).SaveBlocklists(text); err != nil {
+		s.view(w, r, sess, "blocklists", "feeds", "Edit blocklists", configView{Text: text}, "Not saved:\n"+err.Error())
 		return
 	}
 	s.setFlash(sess, true, "Blocklists saved. Disabled lists stopped blocking; newly enabled lists are downloading now.")
-	http.Redirect(w, r, "/feeds", http.StatusSeeOther)
+	s.redirect(w, r, "/feeds")
 }
 
 // ---- activity ----
 
 func (s *Server) activityPage(w http.ResponseWriter, r *http.Request, sess *session) {
-	events, err := s.client.Events()
+	events, err := s.cl(r).Events()
 	msg := ""
 	if err != nil {
 		msg = err.Error()
 	}
-	s.view(w, sess, "activity", "activity", "Activity", events, msg)
+	s.view(w, r, sess, "activity", "activity", "Activity", events, msg)
 }
 
 // ---- firewall actions ----
 
 func (s *Server) firewallAction(w http.ResponseWriter, r *http.Request, sess *session) {
 	action := r.PathValue("action")
-	res, err := s.api(sess).Firewall(action)
+	res, err := s.api(r, sess).Firewall(action)
 	switch {
 	case err != nil:
 		s.setFlash(sess, false, "%s", err.Error())
@@ -499,5 +523,5 @@ func (s *Server) firewallAction(w http.ResponseWriter, r *http.Request, sess *se
 	default:
 		s.setFlash(sess, true, "Firewall reloaded.")
 	}
-	back(w, r, "/")
+	s.back(w, r, "/")
 }

@@ -43,6 +43,7 @@ type Daemon struct {
 	seenMu    sync.Mutex
 	started   time.Time
 	version   string
+	agentKick chan struct{} // [central] may have changed: reconnect now
 }
 
 // New creates a daemon. events may be nil.
@@ -133,7 +134,8 @@ func (d *Daemon) Run(ctx context.Context) error {
 	slog.Info("api listening", "socket", sock)
 	go d.feedLoop(ctx)
 	go d.sysLoop(ctx)
-	agent := &central.Agent{Version: d.version, Boot: d.started.UnixNano(),
+	d.agentKick = make(chan struct{}, 1)
+	agent := &central.Agent{Version: d.version, Boot: d.started.UnixNano(), Kick: d.agentKick,
 		Handler: api.NewServer(d, d.version).Handler(), Events: d.events.Since, Wake: d.events.Wake(),
 		Config: func() config.Central { return d.Engine().Cfg.Central }}
 	go agent.Run(ctx)
@@ -192,6 +194,10 @@ func (d *Daemon) reloadEngine() bool {
 	d.mu.Unlock()
 	select { // new lists or countries in the config are fetched right away
 	case d.feedCh <- false:
+	default:
+	}
+	select {
+	case d.agentKick <- struct{}{}:
 	default:
 	}
 	return true

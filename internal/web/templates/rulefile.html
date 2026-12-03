@@ -5,14 +5,14 @@
   <p>Saved only if every rule file still loads. The daemon picks up the change immediately.</p>
 </header>
 <section class="panel">
-  <form method="post" action="/rules/edit" class="stack">
+  <form method="post" action="{{$.Base}}/rules/edit" class="stack">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
     {{if $v.IsNew}}<input type="hidden" name="new" value="1">
     <label>File name<input name="name" value="{{$v.Name}}" class="mono" pattern="[a-z0-9][a-z0-9_\-]{0,40}\.toml" required></label>
     {{else}}<input type="hidden" name="name" value="{{$v.Name}}">{{end}}
     <label class="sr" for="editor">Rule file</label>
     <textarea id="editor" name="text" rows="28" class="mono code" spellcheck="false">{{$v.Text}}</textarea>
-    <div class="buttons"><button class="btn">Save rules</button> <a href="/rules">Cancel</a></div>
+    <div class="buttons"><button class="btn">Save rules</button> <a href="{{$.Base}}/rules">Cancel</a></div>
   </form>
 </section>
 {{end}}

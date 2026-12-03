@@ -38,10 +38,17 @@ type session = webauth.Session
 
 type Server struct {
 	cfg     *config.Config
-	client  *api.Client
+	client  *api.Client // standalone: the local daemon
 	pages   map[string]*template.Template
 	allowed func(netip.Addr) bool
 	auth    *webauth.Manager
+
+	// Embedded in the central panel (see embed.go).
+	layout      fs.FS
+	layoutFiles []string
+	extraFuncs  template.FuncMap
+	chrome      func(*http.Request, *session) any
+	userPrefix  string
 }
 
 // New prepares the web server from the main configuration.
@@ -119,6 +126,13 @@ func (s *Server) Handler() http.Handler {
 	m.HandleFunc("GET /login", s.loginPage)
 	m.HandleFunc("POST /login", s.loginPost)
 	m.HandleFunc("POST /logout", a(s.logout))
+	s.pageRoutes(m)
+	return webauth.Secure(s.allowed, m)
+}
+
+// pageRoutes are the pages shared with the central panel.
+func (s *Server) pageRoutes(m *http.ServeMux) {
+	a := s.auth.Authed
 	m.HandleFunc("GET /{$}", a(s.dashboard))
 	m.HandleFunc("GET /lists/{name}", a(s.listPage))
 	m.HandleFunc("POST /lists/{name}/add", a(s.listAdd))
@@ -136,7 +150,6 @@ func (s *Server) Handler() http.Handler {
 	m.HandleFunc("GET /feeds/edit", a(s.blocklistsPage))
 	m.HandleFunc("POST /feeds/edit", a(s.blocklistsSave))
 	m.HandleFunc("POST /firewall/{action}", a(s.firewallAction))
-	return webauth.Secure(s.allowed, m)
 }
 
 func (s *Server) setFlash(sess *session, ok bool, format string, a ...any) {

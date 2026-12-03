@@ -36,6 +36,7 @@ type Server struct {
 	allowed func(netip.Addr) bool
 	pages   map[string]*template.Template
 	version string
+	local   http.Handler // the standalone pages, for one server at a time
 }
 
 // NewServer opens the data directory and prepares both listeners.
@@ -57,6 +58,13 @@ func NewServer(cfg *Config, version string) (*Server, error) {
 	if err := s.loadTemplates(); err != nil {
 		return nil, err
 	}
+	lw, err := web.NewEmbedded(web.EmbedOptions{Auth: s.auth, Layout: templates,
+		LayoutFiles: []string{"templates/local.html", "templates/rail.html"},
+		Funcs:       s.funcs(), Chrome: s.chrome, UserPrefix: "central:"})
+	if err != nil {
+		return nil, err
+	}
+	s.local = lw.EmbeddedHandler()
 	return s, nil
 }
 
@@ -160,9 +168,7 @@ func (s *Server) Handler() http.Handler {
 	m.HandleFunc("POST /server/{id}/remove", a(s.nodeRemove))
 	m.HandleFunc("POST /server/{id}/unlist", a(s.nodeUnlist))
 	m.HandleFunc("POST /server/{id}/firewall/{action}", a(s.nodeFirewall))
-	m.HandleFunc("POST /server/{id}/feeds", a(s.nodeFeeds))
-	m.HandleFunc("GET /server/{id}/config", a(s.nodeConfig))
-	m.HandleFunc("POST /server/{id}/config", a(s.nodeConfigSave))
+	m.HandleFunc("/server/{id}/ui/", s.localUI) // the full server view
 	return webauth.Secure(s.allowed, m)
 }
 
@@ -184,7 +190,31 @@ type page struct {
 }
 
 func (s *Server) loadTemplates() error {
+	funcs := s.funcs()
+	s.pages = map[string]*template.Template{}
+	for _, n := range []string{"login", "overview", "node", "bans", "search", "activity", "add", "groups"} {
+		files := []string{"templates/layout.html", "templates/rail.html", "templates/" + n + ".html"}
+		if n == "login" {
+			files = []string{"templates/bare.html", "templates/login.html"}
+		}
+		t, err := template.New("").Funcs(funcs).ParseFS(templates, files...)
+		if err != nil {
+			return fmt.Errorf("template %s: %w", n, err)
+		}
+		s.pages[n] = t
+	}
+	return nil
+}
+
+// funcs are the template helpers of the panel's pages and frame.
+func (s *Server) funcs() template.FuncMap {
 	funcs := web.Funcs()
+	funcs["serverURL"] = func(n Node) string {
+		if n.Online() {
+			return "/server/" + n.ID + "/ui/"
+		}
+		return "/server/" + n.ID
+	}
 	funcs["stateLabel"] = stateLabel
 	funcs["plural"] = func(n int, one, many string) string {
 		if n == 1 {
@@ -206,19 +236,7 @@ func (s *Server) loadTemplates() error {
 		}
 		return m, nil
 	}
-	s.pages = map[string]*template.Template{}
-	for _, n := range []string{"login", "overview", "node", "nodeconfig", "bans", "search", "activity", "add", "groups"} {
-		base := "templates/layout.html"
-		if n == "login" {
-			base = "templates/bare.html"
-		}
-		t, err := template.New("").Funcs(funcs).ParseFS(templates, base, "templates/"+n+".html")
-		if err != nil {
-			return fmt.Errorf("template %s: %w", n, err)
-		}
-		s.pages[n] = t
-	}
-	return nil
+	return funcs
 }
 
 func (s *Server) render(w http.ResponseWriter, name string, p page) {
@@ -676,12 +694,9 @@ func (s *Server) groupsPost(w http.ResponseWriter, r *http.Request, sess *webaut
 // ---- one server ----
 
 type nodeData struct {
-	Node    nodeRow
-	Groups  []Group
-	Deny    []api.ListEntry
-	Allow   []api.ListEntry
-	ListErr string
-	Events  []FleetEvent
+	Node   nodeRow
+	Groups []Group
+	Events []FleetEvent
 }
 
 func (s *Server) node(w http.ResponseWriter, r *http.Request) (Node, bool) {
@@ -699,16 +714,6 @@ func (s *Server) nodePage(w http.ResponseWriter, r *http.Request, sess *webauth.
 	}
 	d := nodeData{Node: nodeRow{Node: n, StateName: n.State(), Pending: s.hub.Pending(n.ID)}, Groups: s.hub.Store.Groups(),
 		Events: s.hub.Store.Events(n.ID, 15, func(e FleetEvent) bool { return !noise[e.Msg] })}
-	if n.Online() {
-		c := s.hub.Client(n.ID, sess.User)
-		var err error
-		if d.Deny, err = c.List("deny"); err == nil {
-			d.Allow, err = c.List("allow")
-		}
-		if err != nil {
-			d.ListErr = err.Error()
-		}
-	}
 	s.view(w, sess, "node", "server:"+n.ID, n.Name, d, "")
 }
 
@@ -795,63 +800,43 @@ func (s *Server) nodeFirewall(w http.ResponseWriter, r *http.Request, sess *weba
 	http.Redirect(w, r, "/server/"+n.ID, http.StatusSeeOther)
 }
 
-func (s *Server) nodeFeeds(w http.ResponseWriter, r *http.Request, sess *webauth.Session) {
-	n, ok := s.node(w, r)
-	if !ok {
-		return
-	}
-	if err := s.hub.Client(n.ID, sess.User).UpdateFeeds(); err != nil {
-		s.flash(sess, false, "%s", err.Error())
-	} else {
-		s.flash(sess, true, "%s is downloading its blocklists and country data.", n.Name)
-	}
-	http.Redirect(w, r, "/server/"+n.ID, http.StatusSeeOther)
+// ---- the full server view: the standalone pages, through the hub ----
+
+type nodeKey struct{}
+
+// Chrome is what the frame around the server pages shows.
+type Chrome struct {
+	Rail       []nodeRow
+	Node       nodeRow
+	FleetState string
+	Version    string
 }
 
-type configData struct {
-	Node nodeRow
-	Text string
+func (s *Server) chrome(r *http.Request, sess *webauth.Session) any {
+	rail, _ := s.rows()
+	n, _ := r.Context().Value(nodeKey{}).(Node)
+	return Chrome{Rail: rail, Node: nodeRow{Node: n, StateName: n.State(), Pending: s.hub.Pending(n.ID)},
+		FleetState: fleetState(s.hub.Store.Nodes()), Version: s.version}
 }
 
-func (s *Server) nodeConfig(w http.ResponseWriter, r *http.Request, sess *webauth.Session) {
-	n, ok := s.node(w, r)
+func (s *Server) localUI(w http.ResponseWriter, r *http.Request) {
+	n, ok := s.hub.Store.Node(r.PathValue("id"))
 	if !ok {
+		http.NotFound(w, r)
 		return
 	}
-	text, err := s.hub.Client(n.ID, sess.User).Config()
-	msg := ""
-	if err != nil {
-		msg = err.Error()
-	}
-	s.view(w, sess, "nodeconfig", "server:"+n.ID, n.Name+" configuration", configData{Node: nodeRow{Node: n, StateName: n.State()}, Text: text}, msg)
-}
-
-func (s *Server) nodeConfigSave(w http.ResponseWriter, r *http.Request, sess *webauth.Session) {
-	n, ok := s.node(w, r)
-	if !ok {
+	if sess := s.auth.Get(r); sess != nil && !n.Online() {
+		s.flash(sess, false, "%s is offline, so its pages cannot be shown. This is what the panel knows from its last report.", n.Name)
+		http.Redirect(w, r, "/server/"+n.ID, http.StatusSeeOther)
 		return
 	}
-	text := strings.ReplaceAll(r.PostFormValue("text"), "\r\n", "\n")
-	c := s.hub.Client(n.ID, sess.User)
-	data := configData{Node: nodeRow{Node: n, StateName: n.State()}, Text: text}
-	if r.PostFormValue("op") == "check" {
-		if err := c.CheckConfig(text); err != nil {
-			s.view(w, sess, "nodeconfig", "server:"+n.ID, n.Name+" configuration", data, err.Error())
-			return
-		}
-		s.flash(sess, true, "No problems found. The configuration is not saved yet.")
-		s.view(w, sess, "nodeconfig", "server:"+n.ID, n.Name+" configuration", data, "")
-		return
+	prefix := "/server/" + n.ID + "/ui"
+	r2 := r.Clone(context.WithValue(r.Context(), nodeKey{}, n))
+	r2.URL.Path = strings.TrimPrefix(r.URL.Path, prefix)
+	r2.URL.RawPath = ""
+	if r2.URL.Path == "" {
+		r2.URL.Path = "/"
 	}
-	res, err := c.SaveConfig(text, true)
-	if err != nil {
-		s.view(w, sess, "nodeconfig", "server:"+n.ID, n.Name+" configuration", data, err.Error())
-		return
-	}
-	if res.Testing {
-		s.flash(sess, true, "Saved and loaded on %s in testing mode. Confirm within the countdown or the previous rules come back.", n.Name)
-	} else {
-		s.flash(sess, true, "Saved and loaded on %s.", n.Name)
-	}
-	http.Redirect(w, r, "/server/"+n.ID, http.StatusSeeOther)
+	r2 = web.WithBackend(r2, s.hub.RawClient(n.ID), prefix)
+	s.local.ServeHTTP(w, r2)
 }

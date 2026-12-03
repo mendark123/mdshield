@@ -286,13 +286,18 @@ curl -sk -c $CJ -b $CJ -o /dev/null -d 'user=boss&password=e2e-password-123' $CU
 for i in $(seq 1 20); do curl -sk -b $CJ $CU/ | grep -q 'tile st-ok' && break; sleep 0.5; done
 check "panel shows the server protected"   "curl -sk -b $CJ $CU/ | grep -q 'e2e-server'"
 check "panel shows the state tile"         "curl -sk -b $CJ $CU/ | grep -q 'tile st-ok'"
-SID=$(curl -sk -b $CJ $CU/ | grep -o 'href="/server/[a-z0-9]*"' | head -1 | sed 's#.*/server/##; s/"//')
+SID=$(curl -sk -b $CJ $CU/ | grep -o '/server/[a-z0-9]*/ui/' | head -1 | cut -d/ -f3)
 curl -sk -b $CJ -c $CJ -o /dev/null -d "csrf=$(csrf)&ip=192.0.2.99&action=block&duration=1h&target=all" $CU/act
 for i in $(seq 1 20); do nft get element inet mdshield tempdeny4 { 192.0.2.99 } >/dev/null 2>&1 && break; sleep 0.5; done
 check "block from the panel reached nft"   "nft get element inet mdshield tempdeny4 { 192.0.2.99 } >/dev/null 2>&1"
 check "server audit names the panel user"  "grep -q 'user=central:boss' $T/daemon-c.log"
 check "panel ban shows rule and who"       "$S -c $T/mdshield.toml -t | grep 192.0.2.99 | grep -q 'central .*by central:boss'"
-check "server page lists its deny list"    "curl -sk -b $CJ $CU/server/$SID | grep -q 'Blocked permanently'"
+check "full server view: deny list page"   "curl -sk -b $CJ $CU/server/$SID/ui/lists/deny | grep -q 'Blocked addresses'"
+check "full server view: rules page"       "curl -sk -b $CJ $CU/server/$SID/ui/rules | grep -q 'Detection rules'"
+curl -sk -b $CJ -c $CJ -o /dev/null -d "csrf=$(csrf)&ip=192.0.2.95&comment=full-view" $CU/server/$SID/ui/lists/deny/add
+for i in $(seq 1 10); do nft get element inet mdshield deny4 { 192.0.2.95 } >/dev/null 2>&1 && break; sleep 0.5; done
+check "full server view: deny reaches nft" "nft get element inet mdshield deny4 { 192.0.2.95 } >/dev/null 2>&1"
+check "full server view: audit names user" "grep -q '192.0.2.95.*central:boss' $T/deny.list"
 check "look up runs on the server"         "curl -sk -b $CJ '$CU/search?ip=192.0.2.99' | grep -q 'temporary'"
 for i in 1 2 3; do echo "Dec  1 10:00:0$i web1 sshd[77]: Failed password for root from 198.18.0.98 port 4000 ssh2" >> $T/secure; done
 for i in $(seq 1 20); do curl -sk -b $CJ $CU/bans | grep -q '198.18.0.98' && break; sleep 0.5; done

@@ -14,17 +14,17 @@
         <td>{{if .Active}}<span class="tag good">active</span> <span class="mono small">{{join .Sources ", "}}</span>{{else}}<span class="tag">inactive</span> <span class="muted">{{.Reason}}</span>{{end}}</td>
         <td>{{.Threshold}} in {{.Window}}</td>
         <td>{{.Ban}}</td>
-        <td><a href="/rules/edit?name={{.File}}" class="mono small">{{.File}}</a></td>
+        <td><a href="{{$.Base}}/rules/edit?name={{.File}}" class="mono small">{{.File}}</a></td>
       </tr>{{end}}
     </tbody>
   </table>
-  <p class="files">Rule files: {{range $i, $f := $v.Files}}{{if $i}}, {{end}}<a href="/rules/edit?name={{$f}}" class="mono">{{$f}}</a>{{end}}. <a href="/rules/edit">Create a rule file</a></p>
+  <p class="files">Rule files: {{range $i, $f := $v.Files}}{{if $i}}, {{end}}<a href="{{$.Base}}/rules/edit?name={{$f}}" class="mono">{{$f}}</a>{{end}}. <a href="{{$.Base}}/rules/edit">Create a rule file</a></p>
 </section>
 
 <section class="panel" id="tester">
   <h2>Test against a log</h2>
   <p class="muted">Paste log lines and check what a rule, or a pattern you are writing, would catch. Use <code>%IP%</code> where the address appears.</p>
-  <form method="post" action="/rules/test#tester" class="stack">
+  <form method="post" action="{{$.Base}}/rules/test#tester" class="stack">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
     <div class="inline">
       <label>Existing rule<select name="rule">{{range $v.Rules}}<option value="{{.Name}}" {{if eq .Name $v.Test.Rule}}selected{{end}}>{{.Name}}</option>{{end}}</select></label>

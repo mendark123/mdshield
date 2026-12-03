@@ -5,11 +5,11 @@
   <p>Set <code>enabled = true</code> on the lists you want. The file is checked before saving; the firewall reloads at once and newly enabled lists are downloaded.</p>
 </header>
 <section class="panel">
-  <form method="post" action="/feeds/edit" class="stack">
+  <form method="post" action="{{$.Base}}/feeds/edit" class="stack">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
     <label class="sr" for="bl">Blocklists file</label>
     <textarea id="bl" name="text" rows="34" class="mono code" spellcheck="false">{{$v.Text}}</textarea>
-    <div class="buttons"><button class="btn">Save blocklists</button> <a href="/feeds">Cancel</a></div>
+    <div class="buttons"><button class="btn">Save blocklists</button> <a href="{{$.Base}}/feeds">Cancel</a></div>
   </form>
 </section>
 {{end}}

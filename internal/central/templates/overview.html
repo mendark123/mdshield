@@ -3,7 +3,7 @@
 {{if .Nodes}}
 <section class="fleet" aria-label="Servers">
   {{range .Nodes}}
-  <a class="tile st-{{.StateName}}" href="/server/{{.ID}}">
+  <a class="tile st-{{.StateName}}" href="{{serverURL .Node}}">
     <span class="tile-name">{{.Name}}</span>
     <span class="tile-state">{{stateLabel .StateName}}</span>
     <span class="tile-facts">{{if .Status}}{{plural (len .Status.TempDeny) "ban" "bans"}} now, {{.Status.BansLast24h}} in 24h{{else}}no data yet{{end}}</span>
@@ -43,7 +43,7 @@
     <table>
       <thead><tr><th>Server</th><th>State</th><th class="hide-sm">Group</th><th class="hide-sm">Version</th><th>Last seen</th></tr></thead>
       <tbody>{{range .Data.Nodes}}
-        <tr><td><a href="/server/{{.ID}}">{{.Name}}</a>{{if ne .Name .Hostname}} <span class="muted small">{{.Hostname}}</span>{{end}}</td>
+        <tr><td><a href="{{serverURL .Node}}">{{.Name}}</a>{{if ne .Name .Hostname}} <span class="muted small">{{.Hostname}}</span>{{end}}</td>
         <td><span class="dot st-{{.StateName}}"></span>{{stateLabel .StateName}}{{if .Policy.ReadOnly}} <span class="tag">view only</span>{{end}}</td>
         <td class="hide-sm">{{.Group}}</td><td class="hide-sm">{{.Version}}</td>
         <td>{{if .Online}}now{{else if .LastSeen.IsZero}}never{{else}}{{ago .LastSeen}}{{end}}{{if .Pending}} <span class="tag">{{.Pending}} queued</span>{{end}}</td></tr>

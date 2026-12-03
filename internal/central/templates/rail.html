@@ -1,0 +1,41 @@
+{{define "rail"}}
+  <nav class="rail" aria-label="Main">
+    <a class="brand" href="/"><span class="mark" aria-hidden="true"></span><span>MDShield</span></a>
+    <p class="host">Central panel</p>
+    <ul>
+      <li><a href="/" {{if eq .Nav "overview"}}aria-current="page"{{end}}>Overview</a></li>
+      <li><a href="/bans" {{if eq .Nav "bans"}}aria-current="page"{{end}}>Bans</a></li>
+      <li><a href="/search" {{if eq .Nav "search"}}aria-current="page"{{end}}>Look up</a></li>
+      <li><a href="/activity" {{if eq .Nav "activity"}}aria-current="page"{{end}}>Activity</a></li>
+      <li class="group">Servers</li>
+      {{range .Rail}}<li><a href="{{serverURL .Node}}" class="srv" {{if eq $.Nav (printf "server:%s" .ID)}}aria-current="page"{{end}}><span class="dot st-{{.StateName}}" title="{{stateLabel .StateName}}"></span>{{.Name}}</a></li>{{else}}<li class="none">None yet</li>{{end}}
+      <li class="group">Manage</li>
+      <li><a href="/servers/add" {{if eq .Nav "add"}}aria-current="page"{{end}}>Add a server</a></li>
+      <li><a href="/groups" {{if eq .Nav "groups"}}aria-current="page"{{end}}>Groups</a></li>
+    </ul>
+    <div class="who">
+      <span>Signed in as <strong>{{.User}}</strong>{{if .Viewer}} (view only){{end}}</span>
+      <form method="post" action="/logout" class="keep"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="link">Sign out</button></form>
+      <span class="ver">MDShield {{.Version}}</span>
+    </div>
+  </nav>
+{{end}}
+
+{{define "servertabs"}}
+<nav class="tabs" aria-label="{{.Node.Name}}">
+  {{$u := printf "/server/%s/ui" .Node.ID}}
+  {{if .Node.Online}}
+  <a href="{{$u}}/" {{if eq .Tab "dashboard"}}aria-current="page"{{end}}>Overview</a>
+  <a href="{{$u}}/lists/deny" {{if eq .Tab "deny"}}aria-current="page"{{end}}>Blocked</a>
+  <a href="{{$u}}/lists/temp" {{if eq .Tab "temp"}}aria-current="page"{{end}}>Temporary</a>
+  <a href="{{$u}}/lists/allow" {{if eq .Tab "allow"}}aria-current="page"{{end}}>Allowed</a>
+  <a href="{{$u}}/lists/ignore" {{if eq .Tab "ignore"}}aria-current="page"{{end}}>Ignored</a>
+  <a href="{{$u}}/search" {{if eq .Tab "search"}}aria-current="page"{{end}}>Look up</a>
+  <a href="{{$u}}/rules" {{if eq .Tab "rules"}}aria-current="page"{{end}}>Detection rules</a>
+  <a href="{{$u}}/feeds" {{if eq .Tab "feeds"}}aria-current="page"{{end}}>Blocklists &amp; countries</a>
+  <a href="{{$u}}/config" {{if eq .Tab "config"}}aria-current="page"{{end}}>Configuration</a>
+  <a href="{{$u}}/activity" {{if eq .Tab "activity"}}aria-current="page"{{end}}>Activity</a>
+  {{end}}
+  <a href="/server/{{.Node.ID}}" {{if eq .Tab "panel"}}aria-current="page"{{end}}>Panel settings</a>
+</nav>
+{{end}}

@@ -1,4 +1,8 @@
 {{define "content"}}
+<header class="srvhead">
+  <p class="crumb"><span class="dot st-{{.Data.Node.StateName}}"></span>{{.Data.Node.Name}} <span class="muted">{{stateLabel .Data.Node.StateName}}</span></p>
+  {{template "servertabs" (dict "Node" .Data.Node.Node "Tab" "panel")}}
+</header>
 {{with .Data.Node}}
 <section class="band st-{{.StateName}}">
   <div>
@@ -22,19 +26,6 @@
 {{end}}
 
 <div class="grid">
-  <section class="panel needs-admin">
-    <h2>Block or allow an address on {{.Data.Node.Name}}</h2>
-    <form method="post" action="/act" class="inline">
-      <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="back" value="/server/{{.Data.Node.ID}}"><input type="hidden" name="target" value="server:{{.Data.Node.ID}}">
-      <label class="grow">IP address or range<input name="ip" placeholder="203.0.113.7 or 198.51.100.0/24" required class="mono"></label>
-      <label>Action<select name="action"><option value="block">Block</option><option value="allow">Allow</option></select></label>
-      <label>For<select name="duration">
-        <option value="1h">1 hour</option><option value="24h" selected>1 day</option><option value="7d">1 week</option><option value="30d">30 days</option><option value="perm">Permanently</option>
-      </select></label>
-      <label class="grow">Note<input name="comment" placeholder="Optional"></label>
-      <button class="btn">Apply</button>
-    </form>
-  </section>
 
   <section class="panel">
     <h2>Temporary bans</h2>
@@ -60,29 +51,6 @@
   </section>
 
   <section class="panel">
-    <h2>Blocked permanently</h2>
-    {{if .Data.ListErr}}<p class="empty">{{.Data.ListErr}}</p>
-    {{else if not .Data.Node.Online}}<p class="empty">Shown when the server is online.</p>
-    {{else if .Data.Deny}}
-    <table><tbody>{{range .Data.Deny}}
-      <tr><td class="mono wrap">{{.IP}}</td><td class="small muted">{{.Comment}}</td>
-      <td class="act"><form method="post" action="/server/{{$.Data.Node.ID}}/unlist"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="list" value="deny"><input type="hidden" name="ip" value="{{.IP}}"><button class="link">Unblock</button></form></td></tr>
-    {{end}}</tbody></table>
-    {{else}}<p class="empty">The deny list is empty.</p>{{end}}
-  </section>
-
-  <section class="panel">
-    <h2>Allowed</h2>
-    {{if or .Data.ListErr (not .Data.Node.Online)}}<p class="empty">Shown when the server is online.</p>
-    {{else if .Data.Allow}}
-    <table><tbody>{{range .Data.Allow}}
-      <tr><td class="mono wrap">{{.IP}}</td><td class="small muted">{{.Comment}}</td>
-      <td class="act"><form method="post" action="/server/{{$.Data.Node.ID}}/unlist"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="list" value="allow"><input type="hidden" name="ip" value="{{.IP}}"><button class="link">Remove</button></form></td></tr>
-    {{end}}</tbody></table>
-    {{else}}<p class="empty">The allow list is empty.</p>{{end}}
-  </section>
-
-  <section class="panel">
     <h2>About this server</h2>
     {{with .Data.Node}}
     <dl class="facts">
@@ -100,11 +68,8 @@
       <dt>Joined</dt><dd>{{clock .Enrolled}}</dd>
     </dl>
     {{if .Online}}
-    <div class="buttons stop">
-      {{if .Policy.AllowConfig}}<a class="btn quiet small needs-admin" href="/server/{{.ID}}/config">Edit configuration</a>{{end}}
-      <form method="post" action="/server/{{.ID}}/feeds"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="btn quiet small">Update blocklists</button></form>
-      {{if and .Status .Status.Active}}<form method="post" action="/server/{{.ID}}/firewall/stop"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="link danger" data-confirm="Stop the firewall on {{.Name}}? It will accept traffic on every port until started again.">Stop firewall</button></form>{{end}}
-    </div>
+    <p class="stop"><a class="btn quiet small" href="/server/{{.ID}}/ui/">Open the full server view</a></p>
+    {{if and .Status .Status.Active}}<form method="post" action="/server/{{.ID}}/firewall/stop" class="stop"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="link danger" data-confirm="Stop the firewall on {{.Name}}? It will accept traffic on every port until started again.">Stop firewall</button></form>{{end}}
     {{end}}
     {{end}}
   </section>

@@ -198,3 +198,13 @@ label.check input { width: 1.05rem; height: 1.05rem; }
 .strip code { color: inherit; }
 .strip.conflict { background: var(--bad-bg); color: #7d1a14; border-color: #efbdb8; }
 .tile-warn { font-size: .88rem; font-weight: 700; background: rgba(0,0,0,.22); border-radius: var(--radius-s); padding: .05rem .4rem; justify-self: start; margin: .15rem 0; }
+
+/* central panel: one server's pages */
+.srvhead { margin: -.25rem 0 1.25rem; }
+.crumb { display: flex; align-items: center; gap: .1rem; font-size: 1.5rem; font-weight: 800; letter-spacing: -.02em; margin: 0 0 .6rem; }
+.crumb .muted { font-size: 1rem; font-weight: 500; letter-spacing: 0; margin-left: .6rem; }
+.tabs { display: flex; flex-wrap: wrap; gap: .25rem; border-bottom: 1px solid var(--line); }
+.tabs a { padding: .5rem .6rem; text-decoration: none; color: var(--muted); border: 1px solid transparent; border-bottom: none; border-radius: var(--radius-s) var(--radius-s) 0 0; margin-bottom: -1px; font-weight: 600; font-size: .92rem; white-space: nowrap; }
+.tabs a:hover { color: var(--ink); background: var(--surface); }
+.tabs a[aria-current="page"] { color: var(--ink); background: var(--surface); border-color: var(--line); }
+.tabs a:focus-visible { outline: 3px solid var(--focus, #2a6df4); outline-offset: 1px; }

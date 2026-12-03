@@ -6,7 +6,7 @@
 </header>
 
 <section class="panel">
-  <form method="post" action="/lists/{{$v.Name}}/add" class="inline">
+  <form method="post" action="{{$.Base}}/lists/{{$v.Name}}/add" class="inline">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
     <label class="grow">IP address, range{{if or (eq $v.Name "allow") (eq $v.Name "deny")}} or filter{{end}}<input name="ip" required class="mono" placeholder="{{if or (eq $v.Name "allow") (eq $v.Name "deny")}}203.0.113.7 or tcp|in|d=22|s=203.0.113.7{{else}}203.0.113.7 or 2001:db8::/32{{end}}"></label>
     {{if eq $v.Name "temp"}}
@@ -27,7 +27,7 @@
     <tbody>{{range $v.Temp}}
       <tr><td class="mono">{{.IP}}</td><td><span class="tag {{if eq .Kind "Blocked"}}bad{{else}}good{{end}}">{{.Kind}}</span></td>
       <td>{{.Rule}}{{if .Reason}}{{if .Rule}}: {{end}}{{.Reason}}{{end}}</td><td>{{until .Until}}</td>
-      <td class="act"><form method="post" action="/lists/temp/remove"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="ip" value="{{.IP}}"><button class="link">Remove</button></form></td></tr>
+      <td class="act"><form method="post" action="{{$.Base}}/lists/temp/remove"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="ip" value="{{.IP}}"><button class="link">Remove</button></form></td></tr>
     {{end}}</tbody>
   </table>
   {{else}}<p class="empty">No temporary entries. Add one above, or let the detection rules do it.</p>{{end}}
@@ -37,7 +37,7 @@
     <thead><tr><th>Address</th><th>Note</th><th><span class="sr">Actions</span></th></tr></thead>
     <tbody>{{range $v.Entries}}
       <tr><td class="mono">{{.IP}}</td><td>{{.Comment}}</td>
-      <td class="act"><form method="post" action="/lists/{{$v.Name}}/remove"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="ip" value="{{.IP}}"><button class="link" data-confirm="Remove {{.IP}} from this list?">Remove</button></form></td></tr>
+      <td class="act"><form method="post" action="{{$.Base}}/lists/{{$v.Name}}/remove"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="ip" value="{{.IP}}"><button class="link" data-confirm="Remove {{.IP}} from this list?">Remove</button></form></td></tr>
     {{end}}</tbody>
   </table>
   <p class="count-note">{{len $v.Entries}} {{if eq (len $v.Entries) 1}}entry{{else}}entries{{end}}</p>

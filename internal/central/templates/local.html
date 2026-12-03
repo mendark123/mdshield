@@ -1,0 +1,33 @@
+{{define "page"}}<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{.Title}} - {{.Chrome.Node.Name}} - MDShield central</title>
+<link rel="stylesheet" href="/static/style.css">
+<link rel="icon" href="/static/shield.svg" type="image/svg+xml">
+<script src="/static/app.js" defer></script>
+</head>
+<body data-state="{{.Chrome.FleetState}}" class="central{{if .Viewer}} viewer{{end}}">
+<a class="skip" href="#main">Skip to content</a>
+<div class="shell">
+  {{template "rail" (dict "Nav" (printf "server:%s" .Chrome.Node.ID) "Rail" .Chrome.Rail "User" .User "Viewer" .Viewer "CSRF" .CSRF "Version" .Chrome.Version)}}
+  <main id="main">
+    <header class="srvhead">
+      <p class="crumb"><span class="dot st-{{.Chrome.Node.StateName}}"></span>{{.Chrome.Node.Name}} <span class="muted">{{stateLabel .Chrome.Node.StateName}}{{if .Chrome.Node.Policy.ReadOnly}}, view only for the panel{{end}}</span></p>
+      {{template "servertabs" (dict "Node" .Chrome.Node "Tab" .Nav)}}
+    </header>
+    {{if and .Status .Status.PendingDeadline (ne .Nav "dashboard")}}
+    <div class="strip testing" role="status">
+      New rules are on trial. They roll back in <strong data-deadline="{{unix .Status.PendingDeadline}}">{{until .Status.PendingDeadline}}</strong> unless you confirm.
+      <form method="post" action="{{$.Base}}/firewall/confirm"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="back" value=""><button class="btn small">Keep new rules</button></form>
+    </div>
+    {{end}}
+    {{with .Status}}{{range .Conflicts}}<div class="strip conflict" role="alert"><strong>Another firewall:</strong> {{.}}</div>{{end}}{{end}}
+    {{if .Flash}}<div class="flash {{if .FlashOK}}good{{else}}bad{{end}}" role="status">{{.Flash}}</div>{{end}}
+    {{if .Error}}<div class="flash bad" role="alert"><pre>{{.Error}}</pre></div>{{end}}
+    {{template "content" .}}
+  </main>
+</div>
+</body>
+</html>{{end}}

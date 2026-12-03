@@ -5,7 +5,7 @@
   <p>{{with .Status}}<span class="mono">{{.ConfigPath}}</span>. {{end}}Changes are checked before saving. Loading them uses testing mode when it is on, so a mistake rolls back on its own.</p>
 </header>
 <section class="panel">
-  <form method="post" action="/config" class="stack">
+  <form method="post" action="{{$.Base}}/config" class="stack">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
     <label class="sr" for="cfg">Configuration file</label>
     <textarea id="cfg" name="text" rows="34" class="mono code" spellcheck="false">{{$v.Text}}</textarea>

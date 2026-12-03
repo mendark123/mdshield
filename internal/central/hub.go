@@ -139,6 +139,13 @@ func (h *Hub) Client(id, user string) *api.Client {
 		Unreachable("cannot reach " + n.Name).WithUser("central:" + user)
 }
 
+// RawClient reaches server id without a user; the caller sets one with
+// WithUser for changes (the embedded server pages do).
+func (h *Hub) RawClient(id string) *api.Client {
+	n, _ := h.Store.Node(id)
+	return api.NewClientTransport(&nodeTransport{hub: h, id: id}, 30*time.Second).Unreachable("cannot reach " + n.Name)
+}
+
 type nodeTransport struct {
 	hub *Hub
 	id  string

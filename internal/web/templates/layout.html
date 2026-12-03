@@ -13,25 +13,25 @@
 <a class="skip" href="#main">Skip to content</a>
 <div class="shell">
   <nav class="rail" aria-label="Main">
-    <a class="brand" href="/"><span class="mark" aria-hidden="true"></span><span>MDShield</span></a>
+    <a class="brand" href="{{$.Base}}/"><span class="mark" aria-hidden="true"></span><span>MDShield</span></a>
     {{with .Status}}<p class="host">{{.Hostname}}</p>{{end}}
     <ul>
-      <li><a href="/" {{if eq .Nav "dashboard"}}aria-current="page"{{end}}>Overview</a></li>
+      <li><a href="{{$.Base}}/" {{if eq .Nav "dashboard"}}aria-current="page"{{end}}>Overview</a></li>
       <li class="group">Addresses</li>
-      <li><a href="/lists/deny" {{if eq .Nav "deny"}}aria-current="page"{{end}}>Blocked</a></li>
-      <li><a href="/lists/temp" {{if eq .Nav "temp"}}aria-current="page"{{end}}>Temporary</a></li>
-      <li><a href="/lists/allow" {{if eq .Nav "allow"}}aria-current="page"{{end}}>Allowed</a></li>
-      <li><a href="/lists/ignore" {{if eq .Nav "ignore"}}aria-current="page"{{end}}>Ignored</a></li>
-      <li><a href="/search" {{if eq .Nav "search"}}aria-current="page"{{end}}>Look up</a></li>
+      <li><a href="{{$.Base}}/lists/deny" {{if eq .Nav "deny"}}aria-current="page"{{end}}>Blocked</a></li>
+      <li><a href="{{$.Base}}/lists/temp" {{if eq .Nav "temp"}}aria-current="page"{{end}}>Temporary</a></li>
+      <li><a href="{{$.Base}}/lists/allow" {{if eq .Nav "allow"}}aria-current="page"{{end}}>Allowed</a></li>
+      <li><a href="{{$.Base}}/lists/ignore" {{if eq .Nav "ignore"}}aria-current="page"{{end}}>Ignored</a></li>
+      <li><a href="{{$.Base}}/search" {{if eq .Nav "search"}}aria-current="page"{{end}}>Look up</a></li>
       <li class="group">Server</li>
-      <li><a href="/rules" {{if eq .Nav "rules"}}aria-current="page"{{end}}>Detection rules</a></li>
-      <li><a href="/feeds" {{if eq .Nav "feeds"}}aria-current="page"{{end}}>Blocklists &amp; countries</a></li>
-      <li><a href="/config" {{if eq .Nav "config"}}aria-current="page"{{end}}>Configuration</a></li>
-      <li><a href="/activity" {{if eq .Nav "activity"}}aria-current="page"{{end}}>Activity</a></li>
+      <li><a href="{{$.Base}}/rules" {{if eq .Nav "rules"}}aria-current="page"{{end}}>Detection rules</a></li>
+      <li><a href="{{$.Base}}/feeds" {{if eq .Nav "feeds"}}aria-current="page"{{end}}>Blocklists &amp; countries</a></li>
+      <li><a href="{{$.Base}}/config" {{if eq .Nav "config"}}aria-current="page"{{end}}>Configuration</a></li>
+      <li><a href="{{$.Base}}/activity" {{if eq .Nav "activity"}}aria-current="page"{{end}}>Activity</a></li>
     </ul>
     <div class="who">
       <span>Signed in as <strong>{{.User}}</strong>{{if .Viewer}} (view only){{end}}</span>
-      <form method="post" action="/logout"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="link">Sign out</button></form>
+      <form method="post" action="{{$.Base}}/logout"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="link">Sign out</button></form>
       {{with .Status}}<span class="ver">MDShield {{.Version}}</span>{{end}}
     </div>
   </nav>
@@ -39,7 +39,7 @@
     {{if and .Status .Status.PendingDeadline (ne .Nav "dashboard")}}
     <div class="strip testing" role="status">
       New rules are on trial. They roll back in <strong data-deadline="{{unix .Status.PendingDeadline}}">{{until .Status.PendingDeadline}}</strong> unless you confirm.
-      <form method="post" action="/firewall/confirm"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="back" value=""><button class="btn small">Keep new rules</button></form>
+      <form method="post" action="{{$.Base}}/firewall/confirm"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="back" value=""><button class="btn small">Keep new rules</button></form>
     </div>
     {{end}}
     {{with .Status}}{{range .Conflicts}}<div class="strip conflict" role="alert"><strong>Another firewall:</strong> {{.}}</div>{{end}}{{end}}
