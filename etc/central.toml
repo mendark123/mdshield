@@ -42,3 +42,29 @@ users = "/etc/mdshield-central/users.toml"
 
 # Servers, groups, ban history and the certificate authority.
 data_dir = "/var/lib/mdshield-central"
+
+[alerts]
+# E-mail when a server goes offline or comes back, its firewall is off,
+# new rules wait for confirmation, another firewall runs next to MDShield,
+# or an update fails. One e-mail per check (every 30 seconds) lists all
+# changes. Empty = no e-mail; everything still shows in Activity.
+email = ""
+from  = ""
+# Use an SMTP server: the panel's sandbox cannot run a local sendmail.
+#   smtps://mail.example.com:465 (SSL) or smtp://mail.example.com:587 (STARTTLS)
+# Store the password with: mdshield central smtp-password
+smtp               = ""
+smtp_user          = ""
+smtp_password_file = "/etc/mdshield-central/smtp.secret"
+# A server counts as offline after this long without contact.
+offline_after = "3m"
+max_per_hour  = 20
+
+[backup]
+# A backup of the panel every day: its certificate authority (without it
+# every server must join again), servers, groups, shared lists, users and
+# settings. Copy backups off this machine: download one in the panel
+# (Manage > Backup), or fetch them from dir.
+daily = true
+keep  = 14
+# dir = "/var/lib/mdshield-central/backups"

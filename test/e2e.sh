@@ -335,6 +335,9 @@ curl -sk -b $CJ -c $CJ -o /dev/null -d "csrf=$(csrf)&ip=192.0.2.96&action=block&
 sleep 3
 check "read-only server refuses changes"   "! nft get element inet mdshield tempdeny4 { 192.0.2.96 } >/dev/null 2>&1"
 check "refusal reported in the panel"      "curl -sk -b $CJ '$CU/activity?only=warnings' | grep -q 'view only'"
+printf '\n' | $S central backup --config $T/central.toml --output $T/panel-backup.tar.gz > $T/backup.out 2>&1
+check "panel backup written"               "tar tzf $T/panel-backup.tar.gz | grep -q 'data/ca.key'"
+check "backup page lists nothing broken"   "curl -sk -b $CJ $CU/backup | grep -q 'Download backup'"
 $S -c $T/mdshield.toml leave > $T/leave.out 2>&1
 check "leave disables the connection"      "grep -A3 '^\[central\]' $T/mdshield.toml | grep -q 'enabled = false'"
 check "leave deletes the certificate"      "[ ! -e $T/cdir/node.key ]"

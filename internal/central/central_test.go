@@ -339,7 +339,7 @@ func TestWebRolesAndPages(t *testing.T) {
 
 	admin := client()
 	login(admin, "admin")
-	for _, p := range []string{"/", "/bans", "/search?ip=198.51.100.9", "/activity", "/servers/add", "/groups"} {
+	for _, p := range []string{"/", "/bans", "/search?ip=198.51.100.9", "/activity", "/servers/add", "/groups", "/shared", "/backup"} {
 		code, body := get(admin, p)
 		if code != 200 {
 			t.Errorf("%s: %d", p, code)
@@ -376,6 +376,9 @@ func TestWebRolesAndPages(t *testing.T) {
 	if code != 200 || !strings.Contains(body, "mdshield join https://") {
 		t.Errorf("token page: %d", code)
 	}
+	if code, body := post(admin, "/backup/download", url.Values{}); code != 200 || !strings.HasPrefix(body, "\x1f\x8b") {
+		t.Errorf("admin backup download: %d", code)
+	}
 	if code, loc := post(admin, "/act", url.Values{"ip": {"203.0.113.9"}, "action": {"block"}, "duration": {"1h"}, "target": {"all"}}); code != http.StatusSeeOther || !strings.HasPrefix(loc, "/") {
 		t.Errorf("act: %d %s", code, loc)
 	}
@@ -395,6 +398,9 @@ func TestWebRolesAndPages(t *testing.T) {
 	}
 	if code, _ := get(viewer, ui+"/lists/deny"); code != 200 {
 		t.Errorf("viewer cannot see the server view: %d", code)
+	}
+	if code, body := post(viewer, "/backup/download", url.Values{}); code == 200 || strings.Contains(body, "ca.key") {
+		t.Error("viewer downloaded a backup")
 	}
 	post(viewer, ui+"/lists/deny/add", url.Values{"ip": {"203.0.113.78"}})
 	if got := fa.requests("POST /v1/lists/deny "); len(got) != 1 {

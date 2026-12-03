@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"flag"
@@ -8,6 +9,7 @@ import (
 	"log/slog"
 	"net/url"
 	"os"
+	"os/exec"
 	"os/signal"
 	"os/user"
 	"path/filepath"
@@ -30,6 +32,10 @@ const centralUsage = `usage:
   mdshield central [--config FILE]                 run the central panel (mdshield-central.service)
   mdshield central token [--group G] [--name N] [--ttl 24h] [--config FILE]
                                                    create a one-time join token
+  mdshield central smtp-password                   store the SMTP password for panel alerts
+  mdshield central test-alert                      send a test alert with [alerts]
+  mdshield central backup [--output FILE]          save the panel (CA, servers, users, settings)
+  mdshield central restore FILE                    put a backup back (service stopped)
   mdshield central-user add|reset|2fa|role|del|list ...
                                                    manage panel users (like web-user)
 
@@ -45,6 +51,7 @@ func cmdCentral(args []string) error {
 	group := fs.String("group", central.DefaultGroup, "group for the new server")
 	name := fs.String("name", "", "name for the new server (default: its host name)")
 	ttl := fs.String("ttl", "24h", "how long the token stays valid")
+	output := fs.String("output", "", "backup file to write")
 	sub := ""
 	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
 		sub, args = args[0], args[1:]
@@ -60,10 +67,13 @@ func cmdCentral(args []string) error {
 			return err
 		}
 	}
-	if fs.NArg() > 0 {
+	var restoreFile string
+	if sub == "restore" && fs.NArg() == 1 {
+		restoreFile = fs.Arg(0)
+	} else if fs.NArg() > 0 {
 		return fmt.Errorf("unexpected argument %q\n\n%s", fs.Arg(0), centralUsage)
 	}
-	if sub != "" && sub != "token" {
+	if sub != "" && sub != "token" && sub != "smtp-password" && sub != "test-alert" && sub != "backup" && sub != "restore" {
 		return fmt.Errorf("unknown command %q\n\n%s", sub, centralUsage)
 	}
 	cfg, err := central.LoadConfig(*cfgPath)
@@ -83,6 +93,27 @@ func cmdCentral(args []string) error {
 		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 		defer stop()
 		return s.Run(ctx)
+	case "smtp-password":
+		return centralSMTPPassword(cfg)
+	case "backup":
+		return centralBackup(cfg, *output)
+	case "restore":
+		if restoreFile == "" {
+			return errors.New("usage: mdshield central restore <backup file>")
+		}
+		return centralRestore(cfg, restoreFile)
+	case "test-alert":
+		a := cfg.Alerts
+		if a.Email == "" {
+			return fmt.Errorf("[alerts] email is empty in %s", *cfgPath)
+		}
+		fmt.Printf("Sending a test alert to %s...\n", a.Email)
+		host, _ := os.Hostname()
+		if err := central.PanelMailer(a).Send("central: test alert", "This is a test alert from the MDShield central panel on "+host+".\nIf you can read it, panel alerts work.\n"); err != nil {
+			return err
+		}
+		fmt.Println("Sent. Check the mailbox (and the spam folder).")
+		return nil
 	case "token":
 		d, err := config.ParseDuration(*ttl)
 		if err != nil || d <= 0 || d > 30*24*time.Hour {
@@ -256,5 +287,118 @@ func writeKeepMode(path string, data []byte) error {
 	if sys, ok := st.Sys().(*syscall.Stat_t); ok {
 		os.Chown(path, int(sys.Uid), int(sys.Gid))
 	}
+	return nil
+}
+
+func centralSMTPPassword(cfg *central.Config) error {
+	if os.Geteuid() != 0 {
+		return errors.New("run as root")
+	}
+	pw, err := readSecret(fmt.Sprintf("SMTP password for %s: ", orNone(cfg.Alerts.SMTPUser)), bufio.NewReader(os.Stdin))
+	if err != nil {
+		return err
+	}
+	if pw == "" {
+		return errors.New("empty password: nothing saved")
+	}
+	path := cfg.Alerts.SMTPPasswordFile
+	if err := lists.WriteAtomic(path, []byte(pw+"\n"), 0o600); err != nil {
+		return err
+	}
+	// The panel runs as mdshield-central: the file is its own, unreadable to others.
+	if u, err := user.Lookup(CentralGroup); err == nil {
+		uid, _ := strconv.Atoi(u.Uid)
+		gid, _ := strconv.Atoi(u.Gid)
+		os.Chown(path, uid, gid)
+	}
+	fmt.Printf("Saved to %s (readable by the panel only). Test it with: mdshield central test-alert\n", path)
+	return nil
+}
+
+func centralBackup(cfg *central.Config, out string) error {
+	if out == "" {
+		out = "mdshield-central-" + time.Now().Format("20060102-150405") + ".tar.gz"
+	}
+	in := bufio.NewReader(os.Stdin)
+	pass, err := readSecret("Passphrase to encrypt the backup (empty for none): ", in)
+	if err != nil {
+		return err
+	}
+	if pass != "" {
+		again, err := readSecret("Repeat it: ", in)
+		if err != nil {
+			return err
+		}
+		if again != pass {
+			return errors.New("the passphrases differ")
+		}
+		if len(pass) < 10 {
+			return errors.New("use at least 10 characters, or none")
+		}
+		if !strings.HasSuffix(out, ".enc") {
+			out = strings.TrimSuffix(out, ".tar.gz") + ".enc"
+		}
+	}
+	f, err := os.OpenFile(out, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
+	}
+	if err := central.WriteBackup(cfg, cfg.Path(), version, f, pass); err != nil {
+		f.Close()
+		os.Remove(out)
+		return err
+	}
+	if err := f.Close(); err != nil {
+		return err
+	}
+	fmt.Printf("Backup written to %s.\n", out)
+	if pass == "" {
+		fmt.Println("It is not encrypted and contains the panel's certificate authority key: keep it safe.")
+	}
+	return nil
+}
+
+func centralRestore(cfg *central.Config, file string) error {
+	if os.Geteuid() != 0 {
+		return errors.New("run as root")
+	}
+	if out, _ := exec.Command("systemctl", "is-active", "mdshield-central").Output(); strings.TrimSpace(string(out)) == "active" {
+		return errors.New("stop the panel first: systemctl stop mdshield-central")
+	}
+	data, err := os.ReadFile(file)
+	if err != nil {
+		return err
+	}
+	pass := ""
+	if central.Encrypted(data) {
+		if pass, err = readSecret("Passphrase: ", bufio.NewReader(os.Stdin)); err != nil {
+			return err
+		}
+	}
+	man, files, err := central.ReadBackup(data, pass)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("Backup of %s from %s, %d servers.\n", man.Host, man.Created.Local().Format("2006-01-02 15:04"), man.Servers)
+	kept, err := central.RestoreBackup(cfg, cfg.Path(), files)
+	if err != nil {
+		return err
+	}
+	chownTree(cfg.DataDir)
+	if g, err := user.LookupGroup(CentralGroup); err == nil {
+		gid, _ := strconv.Atoi(g.Gid)
+		for _, p := range []string{cfg.Path(), cfg.Users} {
+			os.Chown(p, 0, gid)
+		}
+	}
+	if u, err := user.Lookup(CentralGroup); err == nil {
+		uid, _ := strconv.Atoi(u.Uid)
+		gid, _ := strconv.Atoi(u.Gid)
+		os.Chown(cfg.Alerts.SMTPPasswordFile, uid, gid)
+	}
+	if kept != "" {
+		fmt.Printf("The previous data is kept in %s.\n", kept)
+	}
+	fmt.Println("Restored. Start the panel: systemctl start mdshield-central")
 	return nil
 }

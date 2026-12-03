@@ -336,9 +336,6 @@ func (h *Hub) sync(w http.ResponseWriter, r *http.Request) {
 		}
 		ack = x.LastSeq
 	})
-	if !wasOnline && !n.LastSeen.IsZero() {
-		h.Log("INFO", "server back online", map[string]string{"server": n.Name})
-	}
 	h.Store.AddEvents(fresh)
 	h.shareBans(n, fresh)
 	h.deliver(n, req.Results)

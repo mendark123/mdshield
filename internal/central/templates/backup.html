@@ -1,0 +1,37 @@
+{{define "content"}}
+<header class="head">
+  <h1>Backup</h1>
+  <p>A backup holds the panel's certificate authority, the servers, groups, shared lists, users and settings. Without it, a lost panel means joining every server again. Keep a copy away from this machine.</p>
+</header>
+<section class="panel needs-admin">
+  <h2>Download a backup now</h2>
+  <p class="field-help">The backup contains the private key that servers trust. Give it a passphrase, unless you store it somewhere safe and encrypted anyway. Without the passphrase it cannot be restored.</p>
+  <form method="post" action="/backup/download" class="inline">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <label class="grow">Passphrase<input name="passphrase" type="password" autocomplete="new-password" minlength="10"></label>
+    <label class="grow">Repeat it<input name="passphrase2" type="password" autocomplete="new-password"></label>
+    <button class="btn">Download backup</button>
+  </form>
+</section>
+<section class="panel">
+  <h2>Daily backups on this machine</h2>
+  {{if .Data.Daily}}<p class="field-help">One a day in <code>{{.Data.Dir}}</code>, the newest {{.Data.Keep}} kept. They help after a wrong change; they do not help if this machine is lost.</p>{{else}}<p class="empty">Daily backups are off (<code>[backup] daily = false</code> in central.toml).</p>{{end}}
+  {{if .Data.Backups}}
+  <table>
+    <thead><tr><th>File</th><th>Made</th><th>Size</th><th><span class="sr">Actions</span></th></tr></thead>
+    <tbody>{{range .Data.Backups}}
+      <tr><td class="mono">{{.Name}}</td><td>{{clock .Time}}</td><td>{{printf "%.1f" (kb .Size)}} KB</td>
+      <td class="act"><form method="post" action="/backup/download" class="needs-admin"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="name" value="{{.Name}}"><button class="link">Download (not encrypted)</button></form></td></tr>
+    {{end}}</tbody>
+  </table>
+  {{else if .Data.Daily}}<p class="empty">The first one is made a few minutes after the panel starts.</p>{{end}}
+</section>
+<section class="panel">
+  <h2>Restoring</h2>
+  <p>On the machine that should run the panel, with MDShield installed:</p>
+  <pre class="samples">systemctl stop mdshield-central
+mdshield central restore central-….tar.gz     # or .enc: it asks for the passphrase
+systemctl start mdshield-central</pre>
+  <p class="field-help">Servers reconnect by themselves if the panel keeps its address. If the address changes, set <code>url</code> in the <code>[central]</code> section on each server (or put the new address behind the old name).</p>
+</section>
+{{end}}

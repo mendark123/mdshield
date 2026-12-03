@@ -13,6 +13,8 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
@@ -113,6 +115,8 @@ func (s *Server) Serve(ctx context.Context, webLn, agentLn net.Listener) error {
 	}()
 	go s.auth.Janitor(ctx)
 	go s.saver(ctx)
+	go NewMonitor(s.hub, s.cfg.Alerts).Run(ctx)
+	go s.backupLoop(ctx)
 	slog.Info("central panel listening", "web", "https://"+webLn.Addr().String(), "cert_sha256", fp,
 		"agents", "https://"+agentLn.Addr().String(), "ca", s.hub.CA.Fingerprint())
 	errc := make(chan error, 2)
@@ -162,6 +166,8 @@ func (s *Server) Handler() http.Handler {
 	m.HandleFunc("POST /servers/add", a(s.addPost))
 	m.HandleFunc("POST /servers/tokens/revoke", a(s.revokeToken))
 	m.HandleFunc("POST /updates", a(s.updateAll))
+	m.HandleFunc("GET /backup", a(s.backupPage))
+	m.HandleFunc("POST /backup/download", a(s.backupDownload))
 	m.HandleFunc("GET /shared", a(s.sharedPage))
 	m.HandleFunc("POST /shared", a(s.sharedPost))
 	m.HandleFunc("GET /groups", a(s.groupsPage))
@@ -195,7 +201,7 @@ type page struct {
 func (s *Server) loadTemplates() error {
 	funcs := s.funcs()
 	s.pages = map[string]*template.Template{}
-	for _, n := range []string{"login", "overview", "node", "bans", "search", "activity", "add", "groups", "shared"} {
+	for _, n := range []string{"login", "overview", "node", "bans", "search", "activity", "add", "groups", "shared", "backup"} {
 		files := []string{"templates/layout.html", "templates/rail.html", "templates/" + n + ".html"}
 		if n == "login" {
 			files = []string{"templates/bare.html", "templates/login.html"}
@@ -212,6 +218,7 @@ func (s *Server) loadTemplates() error {
 // funcs are the template helpers of the panel's pages and frame.
 func (s *Server) funcs() template.FuncMap {
 	funcs := web.Funcs()
+	funcs["kb"] = func(n int64) float64 { return float64(n) / 1024 }
 	funcs["serverURL"] = func(n Node) string {
 		if n.Online() {
 			return "/server/" + n.ID + "/ui/"
@@ -953,4 +960,68 @@ func (s *Server) updateAll(w http.ResponseWriter, r *http.Request, sess *webauth
 		s.flash(sess, true, "Updating %s. Each server restarts its daemon when done; reload in a minute or two to see the new versions.", strings.Join(names, ", "))
 	}
 	http.Redirect(w, r, "/", http.StatusSeeOther)
+}
+
+// ---- backup ----
+
+type backupData struct {
+	Backups []BackupInfo
+	Daily   bool
+	Keep    int
+	Dir     string
+}
+
+func (s *Server) backupPage(w http.ResponseWriter, r *http.Request, sess *webauth.Session) {
+	s.view(w, sess, "backup", "backup", "Backup", backupData{Backups: ListBackups(s.cfg.Backup.Dir),
+		Daily: s.cfg.Backup.Daily, Keep: s.cfg.Backup.Keep, Dir: s.cfg.Backup.Dir}, "")
+}
+
+// backupDownload sends a backup (POST: view-only users cannot download the
+// certificate authority's key).
+func (s *Server) backupDownload(w http.ResponseWriter, r *http.Request, sess *webauth.Session) {
+	pass, again := r.PostFormValue("passphrase"), r.PostFormValue("passphrase2")
+	if pass != again {
+		s.flash(sess, false, "The two passphrases differ.")
+		http.Redirect(w, r, "/backup", http.StatusSeeOther)
+		return
+	}
+	if pass != "" && len(pass) < 10 {
+		s.flash(sess, false, "Use a passphrase of at least 10 characters, or none.")
+		http.Redirect(w, r, "/backup", http.StatusSeeOther)
+		return
+	}
+	var data []byte
+	name := r.PostFormValue("name")
+	if name == "" {
+		s.hub.Store.Save()
+		var buf bytes.Buffer
+		if err := WriteBackup(s.cfg, s.cfg.path, s.version, &buf, ""); err != nil {
+			s.flash(sess, false, "Backup failed: %s", err.Error())
+			http.Redirect(w, r, "/backup", http.StatusSeeOther)
+			return
+		}
+		data = buf.Bytes()
+		name = "central-" + time.Now().Format("20060102-150405") + ".tar.gz"
+	} else {
+		ok := false
+		for _, b := range ListBackups(s.cfg.Backup.Dir) {
+			ok = ok || b.Name == name
+		}
+		var err error
+		if ok {
+			data, err = os.ReadFile(filepath.Join(s.cfg.Backup.Dir, name))
+		}
+		if !ok || err != nil {
+			http.NotFound(w, r)
+			return
+		}
+	}
+	if pass != "" {
+		data = Encrypt(data, pass)
+		name = strings.TrimSuffix(name, ".tar.gz") + ".enc"
+	}
+	s.hub.Log("WARN", "backup downloaded", map[string]string{"user": sess.User, "file": name, "encrypted": fmt.Sprint(pass != "")})
+	w.Header().Set("Content-Type", "application/octet-stream")
+	w.Header().Set("Content-Disposition", `attachment; filename="`+name+`"`)
+	w.Write(data)
 }

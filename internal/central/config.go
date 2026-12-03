@@ -1,7 +1,10 @@
 package central
 
 import (
+	"path/filepath"
+
 	"fmt"
+	"github.com/mendark123/mdshield/internal/alert"
 	"net"
 	"net/url"
 	"os"
@@ -26,6 +29,32 @@ type Config struct {
 	SessionTimeout config.Duration `toml:"session_timeout"`
 	DataDir        string          `toml:"data_dir"`
 	Users          string          `toml:"users"`
+	Alerts         Alerts          `toml:"alerts"`
+	Backup         Backup          `toml:"backup"`
+
+	path string // the file it was read from
+}
+
+// Path is the configuration file the settings came from.
+func (c *Config) Path() string { return c.path }
+
+// Alerts are e-mails about the servers, sent by the panel.
+type Alerts struct {
+	Email            string          `toml:"email"`
+	From             string          `toml:"from"`
+	SMTP             string          `toml:"smtp"`
+	SMTPUser         string          `toml:"smtp_user"`
+	SMTPPasswordFile string          `toml:"smtp_password_file"`
+	Sendmail         string          `toml:"sendmail"`
+	OfflineAfter     config.Duration `toml:"offline_after"` // no contact for this long: offline
+	MaxPerHour       int             `toml:"max_per_hour"`
+}
+
+// Backup configures the panel's automatic backups.
+type Backup struct {
+	Daily bool   `toml:"daily"`
+	Keep  int    `toml:"keep"`
+	Dir   string `toml:"dir"`
 }
 
 // DefaultConfig is used for settings missing from the file.
@@ -37,12 +66,16 @@ func DefaultConfig() *Config {
 		SessionTimeout: config.Duration{Duration: 30 * time.Minute},
 		DataDir:        "/var/lib/mdshield-central",
 		Users:          "/etc/mdshield-central/users.toml",
+		Alerts: Alerts{SMTPPasswordFile: "/etc/mdshield-central/smtp.secret", Sendmail: "/usr/sbin/sendmail",
+			OfflineAfter: config.Duration{Duration: 3 * time.Minute}, MaxPerHour: 20},
+		Backup: Backup{Daily: true, Keep: 14},
 	}
 }
 
 // LoadConfig reads the panel configuration (a missing file means defaults).
 func LoadConfig(path string) (*Config, error) {
 	c := DefaultConfig()
+	c.path = path
 	data, err := os.ReadFile(path)
 	if err != nil && !os.IsNotExist(err) {
 		return nil, err
@@ -64,6 +97,18 @@ func LoadConfig(path string) (*Config, error) {
 	}
 	if (c.CertFile == "") != (c.KeyFile == "") {
 		return nil, fmt.Errorf("%s: set both cert_file and key_file, or neither", path)
+	}
+	if err := alert.CheckSMTP(c.Alerts.SMTP); err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	if c.Alerts.OfflineAfter.Duration < OfflineTime {
+		return nil, fmt.Errorf("%s: alerts.offline_after must be at least %s", path, OfflineTime)
+	}
+	if c.Backup.Keep < 1 {
+		return nil, fmt.Errorf("%s: backup.keep must be at least 1", path)
+	}
+	if c.Backup.Dir == "" {
+		c.Backup.Dir = filepath.Join(c.DataDir, "backups")
 	}
 	if c.SessionTimeout.Duration < time.Minute {
 		return nil, fmt.Errorf("%s: session_timeout must be at least 1m", path)

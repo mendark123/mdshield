@@ -286,6 +286,20 @@ new version and updates them one by one or all at once. The update runs
 the package restarts the daemon; the firewall rules stay in place meanwhile.
 Its output is kept in `/var/lib/mdshield/update.log`.
 
+**Alerts.** With `[alerts] email` in `central.toml`, the panel e-mails you
+when a server goes offline or comes back, its firewall is off, new rules wait
+for confirmation, another firewall runs next to MDShield, or an update fails:
+one e-mail per check (every 30 seconds) with all changes. Use an SMTP server
+(`smtp`, `smtp_user`, password via `mdshield central smtp-password`) and
+check with `mdshield central test-alert`. Everything also shows in Activity.
+
+**Backup.** The panel's certificate authority is what servers trust: losing
+it means joining every server again. The panel makes a backup every day
+(`/var/lib/mdshield-central/backups`, 14 kept), and an administrator can
+download one, encrypted with a passphrase, under Manage > Backup. From the
+command line: `mdshield central backup` and, with the panel stopped,
+`mdshield central restore <file>`.
+
 **Bans.** Each server keeps banning attackers by itself. Its bans appear in
 the panel (Bans, Activity) within seconds. In a group with **Share bans**
 turned on, an address banned on one server is also blocked on the other

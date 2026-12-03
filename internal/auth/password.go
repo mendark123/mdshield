@@ -87,3 +87,9 @@ func CheckPassword(encoded, password string) bool {
 func DummyCheck(password string) {
 	pbkdf2([]byte(password), []byte("mdshield-dummy-s"), Iterations, 32)
 }
+
+// DeriveKey stretches a passphrase into a key with PBKDF2-HMAC-SHA256 (for
+// encrypted backups).
+func DeriveKey(passphrase, salt []byte, iter, keyLen int) []byte {
+	return pbkdf2(passphrase, salt, iter, keyLen)
+}
