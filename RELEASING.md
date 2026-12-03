@@ -49,6 +49,11 @@ The repository is published at `https://mendark123.github.io/mdshield/`:
 3. When the run finishes, the release with the signed EL9 and EL10 RPMs is
    under **Releases**, and servers get it with `dnf upgrade`.
 
+Every release needs a new tag: dnf does not reinstall a version a server
+already has, even if the package was rebuilt. Servers connected to the
+central panel then update from the panel (Check all for updates, Update
+all); others with `dnf upgrade mdshield`. Add the changes to `CHANGELOG.md`.
+
 The package version comes from the tag: `v0.2.0` becomes `0.2.0-1`, and
 `v0.2.0-beta.1` becomes `0.2.0-0.1.beta1`, which dnf sorts before `0.2.0-1`.
 Update the default `md_version` and the `%changelog` in

@@ -8,9 +8,12 @@ Oracle Linux), modeled on ConfigServer Security & Firewall (CSF/LFD). CSF was
 discontinued in August 2025.
 
 It runs on plain servers and on hosting control panels (cPanel, DirectAdmin,
-Plesk, CyberPanel, CWP, InterWorx, Hestia).
+Plesk, CyberPanel, CWP, InterWorx, Hestia, Webuzo), with Docker and Podman,
+and an optional central panel manages several servers from one place.
 
-> Status: early development (0.1). Test on a non-critical server first.
+> Status: 0.1.0 is the first stable release. It replaces CSF, APF and BFD on
+> production servers; as with any firewall, use testing mode for the first
+> start and keep console access at hand.
 
 ## Why
 
@@ -64,18 +67,56 @@ Plesk, CyberPanel, CWP, InterWorx, Hestia).
 | lfd + `regex.custom.pm` / `CUSTOM*_LOG` | `mdshield daemon` + `/etc/mdshield/rules.d/*.toml` |
 | `PS_*` port scan tracking | `portscan` rule + `log_dropped = true` |
 
+## APF and BFD to mdshield
+
+| APF / BFD | mdshield |
+|---|---|
+| `IG_TCP_CPORTS`, `IG_UDP_CPORTS` (`conf.apf`) | `[ports] tcp_in`, `udp_in` (ranges as `49160:49200`) |
+| `EGF`, `EG_TCP_CPORTS`, `EG_UDP_CPORTS` | `egress_filtering`, `tcp_out`, `udp_out` |
+| `allow_hosts.rules` / `deny_hosts.rules` | `allow.list` / `deny.list` |
+| advanced rules `tcp:in:d=22:s=1.2.3.4` | `tcp\|in\|d=22\|s=1.2.3.4` (also for published container ports) |
+| `ipset.rules` | `blocklists.toml` |
+| `hook_post.sh` with `DOCKER-USER` rules | `[docker] restrict_published` plus allow-list entries |
+| BFD rules (`/usr/local/bfd/rules`) | `rules.d/*.toml` (sshd, webmin, vaultwarden, mail, FTP, panels...) |
+| `BAN_TTL`, `BAN_ESCALATION="double"`, `BAN_ESCALATION_CAP` | per-rule `ban`, `[ban] escalation`, `escalation_cap` |
+| BFD e-mail through `SMTP_RELAY` | `[alerts] smtp`, `smtp_user`, `mdshield smtp-password` |
+
+Stopping APF flushes every iptables table, Docker's included: restart
+Docker after `systemctl disable --now apf`, then start MDShield.
+
 ## Install (RPM)
 
-Download the package for your system from
-[Releases](https://github.com/mendark123/mdshield/releases) (`el9` for
-EL9, `el10` for EL10) and install it:
+Add the signed repository (the package installs the same file, so this is
+needed only the first time) and install:
 
 ```sh
-dnf install ./mdshield-0.1.0-0.1.beta2.el9.x86_64.rpm    # use the file name you downloaded
+cat > /etc/yum.repos.d/mdshield.repo <<'REPO'
+[mdshield]
+name=MDShield - EL$releasever
+baseurl=https://mendark123.github.io/mdshield/stable/el$releasever/
+enabled=1
+gpgcheck=1
+gpgkey=https://mendark123.github.io/mdshield/RPM-GPG-KEY-mdshield
+metadata_expire=6h
+REPO
+dnf install mdshield
 ```
 
-Optional: also install the matching `mdshield-selinux-….noarch.rpm` to
-confine the daemon in its own SELinux domain (see [SELinux](#selinux)).
+The packages are also on
+[Releases](https://github.com/mendark123/mdshield/releases) (`el9`, `el10`).
+Optional: `dnf install mdshield-selinux` confines the daemon in its own
+SELinux domain (see [SELinux](#selinux)).
+
+First start:
+
+```sh
+vi /etc/mdshield/mdshield.toml        # open the ports you need ([ports] tcp_in)
+mdshield allow 203.0.113.10 my-ip     # your own address, or your network/VPN
+mdshield check
+mdshield start                        # testing mode: rolls back unless confirmed
+mdshield confirm                      # from a NEW ssh session, to prove access works
+systemctl enable --now mdshield mdshield-daemon
+```
 
 **firewalld.** MDShield replaces it. Installing the package disables and
 masks firewalld, so it cannot start again at boot next to MDShield (with two
@@ -185,9 +226,12 @@ panels      = []                          # e.g. ["cpanel"]; empty = everywhere
 
 Bundled rules: sshd, sshd-preauth, postfix-sasl, dovecot, exim-auth,
 pure-ftpd, vsftpd, proftpd, cpanel-login, directadmin-login, plesk-login,
-wordpress-login, modsecurity, http-auth, mdshield-web and portscan
-(disabled by default). A rule whose log file is missing falls back to the
-journal only if that service is installed; otherwise it stays inactive.
+webmin, wordpress-login, modsecurity, http-auth, vaultwarden, mdshield-web,
+mdshield-central and portscan (disabled by default), plus the login alerts
+ssh-login, su-root and web-login. The web and mail rules know the log paths
+of the common panels, Webuzo's per-domain Apache logs included. A rule whose
+log file is missing falls back to the journal only if that service is
+installed; otherwise it stays inactive.
 
 Reload rules without touching the firewall: `systemctl reload mdshield-daemon`.
 
@@ -195,8 +239,11 @@ Reload rules without touching the firewall: `systemctl reload mdshield-daemon`.
 
 A CSF-style web interface: overview with the firewall state, block/allow/
 ignore lists, temporary bans, address lookup, detection rules with a regex
-tester and rule editor, the configuration editor (validated, with testing
-mode and a confirm button) and an activity log.
+tester and rule editor, blocklists and countries, the configuration editor
+(validated, with testing mode and a confirm button), the history of every
+edited file, MDShield updates and an activity log. With the central panel,
+the same pages are available for every server there, and the local
+interface can stay off.
 
 ```sh
 mdshield web-user add admin          # password + authenticator app (2FA)
@@ -512,7 +559,8 @@ why CSF needed special handling. MDShield:
   Only the host ports listed in `docker.published_tcp`/`udp` are reachable
   from outside. Everything else a container publishes by accident (a
   database on `-p 3306:3306`, say) stays closed. Allow-listed IPs can reach
-  all ports.
+  all ports, and a filter such as `tcp|in|d=8080|s=192.0.2.31` in
+  `allow.list` opens one published port for one address.
 
 To detect attacks on containerized apps, point a rule at the container logs,
 for example `files = ["/var/lib/docker/containers/*/*-json.log"]` or
@@ -536,11 +584,13 @@ MDShield works with SELinux **enforcing, permissive or disabled**:
 ## Layout
 
 ```
-cmd/mdshield          CLI entry point
+cmd/mdshield        CLI entry point
 internal/toml       dependency-free TOML parser
 internal/config     mdshield.toml schema, defaults, validation
 internal/nft        ruleset rendering and atomic loading
-internal/engine     shared logic (CLI, daemon, future web UI)
+internal/engine     shared logic of the CLI, the daemon and the API
+internal/lists      allow/deny/ignore lists and advanced filters
+internal/state      temporary entries and ban history
 internal/rules      detection rules, RE2 matching, sliding-window counters
 internal/daemon     log watching and banning (the lfd equivalent)
 internal/tail       file follower (rotation-safe) and journald follower
@@ -548,12 +598,16 @@ internal/panel      control panel detection
 internal/hostenv    Docker/Podman and SELinux detection
 internal/feeds      blocklists and country data (download, parse, cache)
 internal/qr         QR code generator for 2FA setup
-internal/systrack   process tracking and directory watching
+internal/systrack   process tracking, directory watch, connections, integrity, accounts
+internal/alert      e-mail through sendmail or SMTP
+internal/history    versions of the edited files, diffs
+internal/update     update checks and installation through dnf
 internal/api        local JSON API on a Unix socket (served by the daemon)
 internal/auth       password hashing, TOTP 2FA, users and roles
 internal/webauth    sign-in, sessions, CSRF and HTTPS shared by both interfaces
 internal/web        web interface (templates and assets embedded)
-internal/central    central panel: CA, enrollment, agent sync, panel UI
+internal/central    central panel: CA, enrollment, agent sync, panel UI,
+                    shared lists, alerts, backups
 etc/                default configuration and rules
 dist/               systemd units, RPM spec, SELinux module
 test/e2e.sh         end-to-end test in a private network namespace
@@ -561,9 +615,17 @@ test/e2e.sh         end-to-end test in a private network namespace
 
 ## Roadmap
 
-- Web UI translations
-- Importer for existing CSF configuration and lists
-- Enforcing SELinux policy (after validation on real hosts)
+Planned for 0.2:
+
+- shared detection rules and blocklists in the central panel
+- rules for Nextcloud and Guacamole logins
+- Telegram alerts
+- Romanian translation of the interfaces
+- Debian and Ubuntu packages
+- importer for existing CSF and APF configuration
+- enforcing SELinux policy (after validation on real hosts)
+
+The changes of each release are in [CHANGELOG.md](CHANGELOG.md).
 
 ## License
 
