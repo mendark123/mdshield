@@ -37,6 +37,10 @@ type Agent struct {
 	Config  func() config.Central                           // current [central] (changes on reload)
 	Wake    <-chan struct{}                                 // new events: push them now (optional)
 	Kick    <-chan struct{}                                 // configuration reloaded: stop waiting (optional)
+	// Shared lists from the panel: the version this server has, and how to
+	// install a new one (write the files, reload the firewall).
+	SharedVersion func() string
+	ApplyShared   func(SharedLists) error
 
 	mu     sync.Mutex
 	client *http.Client
@@ -95,12 +99,13 @@ func (a *Agent) pusher(ctx context.Context, host string) {
 // [central] is disabled, and picks up configuration changes on reload.
 func (a *Agent) Run(ctx context.Context) {
 	var (
-		results []Result
-		backoff = 5 * time.Second
-		failing bool
-		online  bool   // last sync succeeded
-		key     string // url + dir: rebuild the client when they change
-		client  *http.Client
+		results       []Result
+		backoff       = 5 * time.Second
+		failing       bool
+		online        bool // last sync succeeded
+		refusedShared bool
+		key           string // url + dir: rebuild the client when they change
+		client        *http.Client
 	)
 	host, _ := os.Hostname()
 	go a.pusher(ctx, host)
@@ -130,7 +135,11 @@ func (a *Agent) Run(ctx context.Context) {
 			a.mu.Unlock()
 		}
 		evs, _ := a.Events(a.lastAcked(), 500)
-		req := SyncRequest{Hostname: host, Version: a.Version, Boot: a.Boot,
+		sharedHave := ""
+		if a.SharedVersion != nil {
+			sharedHave = a.SharedVersion()
+		}
+		req := SyncRequest{Hostname: host, Version: a.Version, Boot: a.Boot, Shared: sharedHave, SharedOK: a.ApplyShared != nil,
 			Policy: Policy{ReadOnly: cfg.ReadOnly, AllowConfig: cfg.AllowConfig && !cfg.ReadOnly},
 			Status: a.status(), Events: evs, Results: results}
 		resp, err := a.post(ctx, client, cfg.URL, req)
@@ -160,6 +169,22 @@ func (a *Agent) Run(ctx context.Context) {
 		}
 		backoff = 5 * time.Second
 		a.acked(resp.AckSeq)
+		if resp.Shared != nil && a.ApplyShared != nil {
+			switch {
+			case cfg.ReadOnly:
+				if !refusedShared {
+					slog.Warn("shared lists from the panel not applied: this server is view only for the panel ([central] read_only = true)")
+					refusedShared = true
+				}
+			default:
+				refusedShared = false
+				if err := a.ApplyShared(*resp.Shared); err != nil {
+					slog.Error("applying the panel's shared lists failed", "err", err)
+				} else {
+					slog.Info("shared lists from the panel applied", "version", resp.Shared.Version)
+				}
+			}
+		}
 		results = results[:0]
 		for _, c := range resp.Commands {
 			// The policy is read again now: a reload during the long poll

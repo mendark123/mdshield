@@ -161,6 +161,8 @@ func (s *Server) Handler() http.Handler {
 	m.HandleFunc("GET /servers/add", a(s.addPage))
 	m.HandleFunc("POST /servers/add", a(s.addPost))
 	m.HandleFunc("POST /servers/tokens/revoke", a(s.revokeToken))
+	m.HandleFunc("GET /shared", a(s.sharedPage))
+	m.HandleFunc("POST /shared", a(s.sharedPost))
 	m.HandleFunc("GET /groups", a(s.groupsPage))
 	m.HandleFunc("POST /groups", a(s.groupsPost))
 	m.HandleFunc("GET /server/{id}", a(s.nodePage))
@@ -192,7 +194,7 @@ type page struct {
 func (s *Server) loadTemplates() error {
 	funcs := s.funcs()
 	s.pages = map[string]*template.Template{}
-	for _, n := range []string{"login", "overview", "node", "bans", "search", "activity", "add", "groups"} {
+	for _, n := range []string{"login", "overview", "node", "bans", "search", "activity", "add", "groups", "shared"} {
 		files := []string{"templates/layout.html", "templates/rail.html", "templates/" + n + ".html"}
 		if n == "login" {
 			files = []string{"templates/bare.html", "templates/login.html"}
@@ -728,7 +730,9 @@ func (s *Server) nodeSettings(w http.ResponseWriter, r *http.Request, sess *weba
 		err = s.hub.Store.Rename(n.ID, name)
 	}
 	if err == nil && group != n.Group {
-		err = s.hub.Store.SetGroup(n.ID, group)
+		if err = s.hub.Store.SetGroup(n.ID, group); err == nil {
+			s.hub.WakeAll() // the group's shared lists apply now
+		}
 	}
 	if err != nil {
 		s.flash(sess, false, "%s", err.Error())
@@ -839,4 +843,87 @@ func (s *Server) localUI(w http.ResponseWriter, r *http.Request) {
 	}
 	r2 = web.WithBackend(r2, s.hub.RawClient(n.ID), prefix)
 	s.local.ServeHTTP(w, r2)
+}
+
+// ---- shared lists ----
+
+type sharedList struct {
+	Title, Empty string
+	Entries      []SharedEntry
+}
+
+type sharedNode struct {
+	Node  nodeRow
+	State string // ok, updating, offline, readonly
+}
+
+type sharedData struct {
+	Lists  []sharedList
+	Groups []Group
+	Nodes  []sharedNode
+}
+
+func (s *Server) sharedPage(w http.ResponseWriter, r *http.Request, sess *webauth.Session) {
+	d := sharedData{Groups: s.hub.Store.Groups()}
+	allow := sharedList{Title: "Allowed on the servers", Empty: "Nothing shared yet. Your own networks (office, VPN) are a good start: add them once here instead of on every server."}
+	deny := sharedList{Title: "Blocked on the servers", Empty: "No shared blocks."}
+	for _, e := range s.hub.Store.Shared() {
+		if e.List == "allow" {
+			allow.Entries = append(allow.Entries, e)
+		} else {
+			deny.Entries = append(deny.Entries, e)
+		}
+	}
+	d.Lists = []sharedList{allow, deny}
+	rows, _ := s.rows()
+	for _, n := range rows {
+		st := "updating"
+		switch {
+		case n.Shared == s.hub.Store.SharedFor(n.Group).Version:
+			st = "ok"
+		case !n.Online():
+			st = "offline"
+		case n.Policy.ReadOnly:
+			st = "readonly"
+		}
+		d.Nodes = append(d.Nodes, sharedNode{Node: n, State: st})
+	}
+	s.view(w, sess, "shared", "shared", "Shared lists", d, "")
+}
+
+func (s *Server) sharedPost(w http.ResponseWriter, r *http.Request, sess *webauth.Session) {
+	switch r.PostFormValue("op") {
+	case "add":
+		ip := strings.TrimSpace(r.PostFormValue("ip"))
+		var err error
+		if lists.IsFilter(ip) {
+			_, err = lists.ParseFilter(ip)
+		} else {
+			var p netip.Prefix
+			if p, err = lists.ParseIP(ip); err == nil {
+				ip = lists.FormatPrefix(p)
+			}
+		}
+		if err == nil {
+			err = s.hub.Store.AddShared(SharedEntry{List: r.PostFormValue("list"), IP: ip, Scope: r.PostFormValue("scope"),
+				Comment: r.PostFormValue("comment"), By: sess.User})
+		}
+		if err != nil {
+			s.flash(sess, false, "%s", err.Error())
+			break
+		}
+		s.hub.Log("INFO", "shared list changed", map[string]string{"user": sess.User, "added": ip, "list": r.PostFormValue("list")})
+		s.flash(sess, true, "Added %s. Online servers apply it within seconds.", ip)
+		s.hub.WakeAll()
+	case "remove":
+		e, err := s.hub.Store.RemoveShared(r.PostFormValue("id"))
+		if err != nil {
+			s.flash(sess, false, "%s", err.Error())
+			break
+		}
+		s.hub.Log("INFO", "shared list changed", map[string]string{"user": sess.User, "removed": e.IP, "list": e.List})
+		s.flash(sess, true, "Removed %s from the shared list.", e.IP)
+		s.hub.WakeAll()
+	}
+	http.Redirect(w, r, "/shared", http.StatusSeeOther)
 }

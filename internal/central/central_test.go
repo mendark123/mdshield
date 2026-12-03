@@ -400,3 +400,94 @@ func TestWebRolesAndPages(t *testing.T) {
 		t.Errorf("viewer changed the server: %v", got)
 	}
 }
+
+func TestSharedLists(t *testing.T) {
+	s, _, panel := setupPanel(t)
+	st := s.Hub().Store
+	st.PutGroup(Group{Name: "web"})
+	type got struct {
+		mu      sync.Mutex
+		version string
+		lists   SharedLists
+		applied int
+	}
+	start := func(name, group string, readOnly bool) *got {
+		tok, _ := st.NewToken(s.Hub().CA.Fingerprint(), name, group, "test", time.Hour)
+		dir := t.TempDir()
+		if _, err := Join(panel, tok, dir); err != nil {
+			t.Fatal(err)
+		}
+		g := &got{}
+		cfg := config.Central{Enabled: true, URL: panel, Dir: dir, ReadOnly: readOnly, AllowConfig: true}
+		ctx, cancel := context.WithCancel(context.Background())
+		t.Cleanup(cancel)
+		ag := &Agent{Version: "test", Boot: 1, Handler: &fakeAPI{name: name},
+			Events:        func(uint64, int) ([]api.Event, uint64) { return nil, 0 },
+			Config:        func() config.Central { return cfg },
+			SharedVersion: func() string { g.mu.Lock(); defer g.mu.Unlock(); return g.version },
+			ApplyShared: func(sl SharedLists) error {
+				g.mu.Lock()
+				g.version, g.lists = sl.Version, sl
+				g.applied++
+				g.mu.Unlock()
+				return nil
+			}}
+		go ag.Run(ctx)
+		return g
+	}
+	web := start("web1", "web", false)
+	other := start("db1", DefaultGroup, false)
+	ro := start("ro1", DefaultGroup, true)
+	waitFor(t, "three servers", func() bool {
+		n := 0
+		for _, x := range st.Nodes() {
+			if x.Online() {
+				n++
+			}
+		}
+		return n == 3
+	})
+	if err := st.AddShared(SharedEntry{List: "allow", IP: "10.8.0.0/24", Comment: "vpn # x", By: "boss"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.AddShared(SharedEntry{List: "deny", IP: "203.0.113.0/24", Scope: "web", By: "boss"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.AddShared(SharedEntry{List: "allow", IP: "10.8.0.0/24", By: "boss"}); err == nil {
+		t.Error("duplicate accepted")
+	}
+	s.Hub().WakeAll()
+	text := func(g *got) (string, string) { g.mu.Lock(); defer g.mu.Unlock(); return g.lists.Allow, g.lists.Deny }
+	waitFor(t, "lists on web1", func() bool { _, d := text(web); return strings.Contains(d, "203.0.113.0/24") })
+	if a, _ := text(web); !strings.Contains(a, "10.8.0.0/24 # vpn x - boss") {
+		t.Errorf("web1 allow: %q", a)
+	}
+	waitFor(t, "lists on db1", func() bool { a, _ := text(other); return strings.Contains(a, "10.8.0.0/24") })
+	if _, d := text(other); strings.Contains(d, "203.0.113.0/24") {
+		t.Error("group entry sent outside the group")
+	}
+	time.Sleep(300 * time.Millisecond)
+	ro.mu.Lock()
+	if ro.applied != 0 {
+		t.Error("view-only server applied shared lists")
+	}
+	ro.mu.Unlock()
+	// Once in sync, nothing more is sent.
+	web.mu.Lock()
+	before := web.applied
+	web.mu.Unlock()
+	s.Hub().WakeAll()
+	time.Sleep(300 * time.Millisecond)
+	web.mu.Lock()
+	if web.applied != before {
+		t.Errorf("lists resent while in sync (%d -> %d)", before, web.applied)
+	}
+	web.mu.Unlock()
+	// The panel knows each server's version.
+	for _, n := range st.Nodes() {
+		want := st.SharedFor(n.Group).Version
+		if (n.Name != "ro1") != (n.Shared == want) {
+			t.Errorf("%s: version %q, want %q", n.Name, n.Shared, want)
+		}
+	}
+}

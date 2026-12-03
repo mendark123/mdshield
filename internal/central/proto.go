@@ -35,13 +35,24 @@ type SyncRequest struct {
 	Status   *api.StatusResponse `json:"status,omitempty"`
 	Events   []api.Event         `json:"events,omitempty"`
 	Results  []Result            `json:"results,omitempty"`
-	Push     bool                `json:"push,omitempty"` // events only: answer at once, hand out nothing
+	Push     bool                `json:"push,omitempty"`           // events only: answer at once, hand out nothing
+	Shared   string              `json:"shared_version,omitempty"` // version of the shared lists it has
+	SharedOK bool                `json:"shared_ok,omitempty"`      // it can install shared lists
+}
+
+// SharedLists are the panel's shared allow and deny lists for one server,
+// in list file format.
+type SharedLists struct {
+	Version string `json:"version"`
+	Allow   string `json:"allow"`
+	Deny    string `json:"deny"`
 }
 
 // SyncResponse carries the requests queued for the server.
 type SyncResponse struct {
-	Commands []Command `json:"commands,omitempty"`
-	AckSeq   uint64    `json:"ack_seq"` // events up to here are stored
+	Commands []Command    `json:"commands,omitempty"`
+	AckSeq   uint64       `json:"ack_seq"`          // events up to here are stored
+	Shared   *SharedLists `json:"shared,omitempty"` // sent when the server's version differs
 }
 
 // Command is a request for the server's local API.

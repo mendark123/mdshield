@@ -137,7 +137,8 @@ func (d *Daemon) Run(ctx context.Context) error {
 	d.agentKick = make(chan struct{}, 1)
 	agent := &central.Agent{Version: d.version, Boot: d.started.UnixNano(), Kick: d.agentKick,
 		Handler: api.NewServer(d, d.version).Handler(), Events: d.events.Since, Wake: d.events.Wake(),
-		Config: func() config.Central { return d.Engine().Cfg.Central }}
+		Config:        func() config.Central { return d.Engine().Cfg.Central },
+		SharedVersion: d.sharedVersion, ApplyShared: d.applyShared}
 	go agent.Run(ctx)
 
 	for {
@@ -550,6 +551,45 @@ func (d *Daemon) alert(subject, body string) {
 			slog.Warn("alert not sent", "err", err)
 		}
 	}()
+}
+
+func (d *Daemon) sharedVersion() string {
+	b, _ := os.ReadFile(filepath.Join(d.Engine().Cfg.Central.Dir, engine.SharedVersionFile))
+	return strings.TrimSpace(string(b))
+}
+
+// applyShared installs the panel's shared lists. They are checked like any
+// list first, so a bad entry never replaces working lists.
+func (d *Daemon) applyShared(sl central.SharedLists) error {
+	e := d.Engine()
+	dir := e.Cfg.Central.Dir
+	tmp, err := os.MkdirTemp(dir, ".shared-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(tmp)
+	for name, text := range map[string]string{engine.SharedAllowFile: sl.Allow, engine.SharedDenyFile: sl.Deny} {
+		p := filepath.Join(tmp, name)
+		if err := os.WriteFile(p, []byte(text), 0o644); err != nil {
+			return err
+		}
+		if _, _, err := lists.LoadAll(p); err != nil {
+			return fmt.Errorf("the panel sent an invalid list: %w", err)
+		}
+	}
+	for _, name := range []string{engine.SharedAllowFile, engine.SharedDenyFile} {
+		text := sl.Allow
+		if name == engine.SharedDenyFile {
+			text = sl.Deny
+		}
+		if err := lists.WriteAtomic(filepath.Join(dir, name), []byte(text), 0o644); err != nil {
+			return err
+		}
+	}
+	if err := lists.WriteAtomic(filepath.Join(dir, engine.SharedVersionFile), []byte(sl.Version+"\n"), 0o644); err != nil {
+		return err
+	}
+	return e.Reapply()
 }
 
 // NewMailer builds the alert mailer from [alerts].

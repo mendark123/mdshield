@@ -36,8 +36,8 @@
   <table>
     <thead><tr><th>Address</th><th>Note</th><th><span class="sr">Actions</span></th></tr></thead>
     <tbody>{{range $v.Entries}}
-      <tr><td class="mono">{{.IP}}</td><td>{{.Comment}}</td>
-      <td class="act"><form method="post" action="{{$.Base}}/lists/{{$v.Name}}/remove"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="ip" value="{{.IP}}"><button class="link" data-confirm="Remove {{.IP}} from this list?">Remove</button></form></td></tr>
+      <tr><td class="mono">{{.IP}}</td><td>{{.Comment}}{{if .Shared}} <span class="tag">central panel</span>{{end}}</td>
+      <td class="act">{{if .Shared}}<span class="muted small">change it in Shared lists</span>{{else}}<form method="post" action="{{$.Base}}/lists/{{$v.Name}}/remove"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="ip" value="{{.IP}}"><button class="link" data-confirm="Remove {{.IP}} from this list?">Remove</button></form>{{end}}</td></tr>
     {{end}}</tbody>
   </table>
   <p class="count-note">{{len $v.Entries}} {{if eq (len $v.Entries) 1}}entry{{else}}entries{{end}}</p>

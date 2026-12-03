@@ -273,6 +273,12 @@ mdshield join https://panel.example.com:8445 <token> --read-only   # panel may o
 `[central] enabled = true` and reloads the daemon, which connects within
 seconds. `mdshield leave` disconnects it.
 
+**Shared lists.** Addresses allowed or blocked on all servers, or on one
+group, are managed once in the panel (Shared lists). Each server keeps them
+in `/etc/mdshield/central/shared-*.list`, apart from its own lists, and shows
+them marked "central panel". Offline servers catch up when they reconnect;
+servers with `read_only = true` refuse them.
+
 **Bans.** Each server keeps banning attackers by itself. Its bans appear in
 the panel (Bans, Activity) within seconds. In a group with **Share bans**
 turned on, an address banned on one server is also blocked on the other
@@ -301,6 +307,15 @@ Security design:
   brute-force attempts on the panel login and on enrollment.
 - **Unprivileged.** The panel runs as the `mdshield-central` user in a
   hardened systemd sandbox, with no access to the local firewall.
+
+## Configuration history
+
+Every version of `mdshield.toml`, `blocklists.toml` and the files in
+`rules.d/` is kept on the server (the last 50 of each, in
+`/var/lib/mdshield/history/`) with who saved it: a web or panel user, the
+command line, or "on the server" for hand edits, noticed at the next start
+or reload. The History link on the configuration, blocklists and rule pages
+shows what restoring a version would change, and restores it in one click.
 
 ## Alerts by e-mail
 

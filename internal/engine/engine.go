@@ -110,14 +110,54 @@ func (e *Engine) historyKeep() time.Duration {
 	return 24 * time.Hour
 }
 
+// Shared lists come from the central panel (see internal/central): the
+// agent writes them next to the server's panel certificate, and they apply
+// only while [central] is enabled.
+const (
+	SharedAllowFile   = "shared-allow.list"
+	SharedDenyFile    = "shared-deny.list"
+	SharedVersionFile = "shared.version"
+)
+
+// SharedPath returns the panel-managed list for "allow" or "deny", or ""
+// when this server is not connected to a panel.
+func (e *Engine) SharedPath(list string) string {
+	if !e.Cfg.Central.Enabled || e.Cfg.Central.Dir == "" {
+		return ""
+	}
+	switch list {
+	case "allow":
+		return filepath.Join(e.Cfg.Central.Dir, SharedAllowFile)
+	case "deny":
+		return filepath.Join(e.Cfg.Central.Dir, SharedDenyFile)
+	}
+	return ""
+}
+
+// loadWithShared reads a local list plus the panel's list of the same kind.
+func (e *Engine) loadWithShared(path, list string) ([]lists.Entry, []lists.Filter, error) {
+	es, fs, err := lists.LoadAll(path)
+	if err != nil {
+		return nil, nil, err
+	}
+	if sp := e.SharedPath(list); sp != "" {
+		ses, sfs, err := lists.LoadAll(sp)
+		if err != nil {
+			return nil, nil, err
+		}
+		es, fs = append(es, ses...), append(fs, sfs...)
+	}
+	return es, fs, nil
+}
+
 // BuildInput gathers lists and active temporary entries for rendering.
 func (e *Engine) BuildInput() (nft.Input, error) {
 	in := nft.Input{Cfg: e.Cfg}
-	allow, allowF, err := lists.LoadAll(e.Cfg.Paths.AllowList)
+	allow, allowF, err := e.loadWithShared(e.Cfg.Paths.AllowList, "allow")
 	if err != nil {
 		return in, err
 	}
-	deny, denyF, err := lists.LoadAll(e.Cfg.Paths.DenyList)
+	deny, denyF, err := e.loadWithShared(e.Cfg.Paths.DenyList, "deny")
 	if err != nil {
 		return in, err
 	}
@@ -507,7 +547,7 @@ func (e *Engine) Ban(a netip.Addr, d time.Duration, rule, reason string) (BanRes
 // allow list, ignore list, temporary allows, loopback/link-local and
 // (optionally) the server's own addresses.
 func (e *Engine) Protected() (*lists.Set, error) {
-	allow, err := lists.Load(e.Cfg.Paths.AllowList)
+	allow, _, err := e.loadWithShared(e.Cfg.Paths.AllowList, "allow")
 	if err != nil {
 		return nil, err
 	}
@@ -553,8 +593,13 @@ type Finding struct {
 func (e *Engine) Grep(a netip.Addr) ([]Finding, error) {
 	a = a.Unmap()
 	var out []Finding
-	for name, path := range map[string]string{"allow list": e.Cfg.Paths.AllowList,
-		"deny list": e.Cfg.Paths.DenyList, "ignore list": e.Cfg.Paths.IgnoreList} {
+	sources := map[string]string{"allow list": e.Cfg.Paths.AllowList,
+		"deny list": e.Cfg.Paths.DenyList, "ignore list": e.Cfg.Paths.IgnoreList}
+	if p := e.SharedPath("allow"); p != "" {
+		sources["shared allow list (central panel)"] = p
+		sources["shared deny list (central panel)"] = e.SharedPath("deny")
+	}
+	for name, path := range sources {
 		es, fs, err := lists.LoadAll(path)
 		if err != nil {
 			return nil, err
@@ -685,6 +730,8 @@ type Status struct {
 	Allow           int           `json:"allow"`
 	Deny            int           `json:"deny"`
 	Ignore          int           `json:"ignore"`
+	SharedAllow     int           `json:"shared_allow,omitempty"`
+	SharedDeny      int           `json:"shared_deny,omitempty"`
 	TempDeny        []state.Temp  `json:"temp_deny"`
 	TempAllow       []state.Temp  `json:"temp_allow"`
 	RecentBans      []state.Event `json:"recent_bans"`
@@ -702,7 +749,11 @@ func (e *Engine) GetStatus() (Status, error) {
 	for _, x := range []struct {
 		path string
 		n    *int
-	}{{e.Cfg.Paths.AllowList, &s.Allow}, {e.Cfg.Paths.DenyList, &s.Deny}, {e.Cfg.Paths.IgnoreList, &s.Ignore}} {
+	}{{e.Cfg.Paths.AllowList, &s.Allow}, {e.Cfg.Paths.DenyList, &s.Deny}, {e.Cfg.Paths.IgnoreList, &s.Ignore},
+		{e.SharedPath("allow"), &s.SharedAllow}, {e.SharedPath("deny"), &s.SharedDeny}} {
+		if x.path == "" {
+			continue
+		}
 		es, fs, err := lists.LoadAll(x.path)
 		if err != nil {
 			return s, err

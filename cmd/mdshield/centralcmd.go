@@ -19,6 +19,7 @@ import (
 	"github.com/mendark123/mdshield/internal/api"
 	"github.com/mendark123/mdshield/internal/central"
 	"github.com/mendark123/mdshield/internal/config"
+	"github.com/mendark123/mdshield/internal/engine"
 	"github.com/mendark123/mdshield/internal/lists"
 )
 
@@ -234,11 +235,12 @@ func cmdLeave(cfgPath string) error {
 	if err := writeKeepMode(cfgPath, []byte(config.SetKeys(string(text), "central", [][2]string{{"enabled", "false"}}))); err != nil {
 		return err
 	}
-	for _, f := range []string{central.NodeKeyFile, central.NodeCertFile, central.CAFile} {
+	for _, f := range []string{central.NodeKeyFile, central.NodeCertFile, central.CAFile,
+		engine.SharedAllowFile, engine.SharedDenyFile, engine.SharedVersionFile} {
 		os.Remove(filepath.Join(cfg.Central.Dir, f))
 	}
 	api.NewClient(cfg.Paths.Socket).Reload()
-	fmt.Println("Disconnected from the panel and deleted this server's panel certificate.\nRemove the server in the panel too, if it is still listed.")
+	fmt.Println("Disconnected from the panel and deleted this server's panel certificate and shared lists.\nRemove the server in the panel too, if it is still listed.")
 	return nil
 }
 

@@ -29,18 +29,19 @@ type Hub struct {
 	Store *Store
 	CA    *CA
 
-	mu      sync.Mutex
-	queues  map[string][]Command
-	wake    map[string]chan struct{}
-	waiting map[string]chan Result
-	polling map[string]int    // syncs in progress per server
-	bg      map[string]string // background command id -> description, for failure reports
+	mu         sync.Mutex
+	queues     map[string][]Command
+	wake       map[string]chan struct{}
+	waiting    map[string]chan Result
+	polling    map[string]int    // syncs in progress per server
+	bg         map[string]string // background command id -> description, for failure reports
+	sentShared map[string]string // server id -> shared lists version last sent at once
 }
 
 // NewHub creates the hub.
 func NewHub(store *Store, ca *CA) *Hub {
 	return &Hub{Store: store, CA: ca, queues: map[string][]Command{}, wake: map[string]chan struct{}{},
-		waiting: map[string]chan Result{}, polling: map[string]int{}, bg: map[string]string{}}
+		waiting: map[string]chan Result{}, polling: map[string]int{}, bg: map[string]string{}, sentShared: map[string]string{}}
 }
 
 func (h *Hub) wakeLocked(id string) {
@@ -114,6 +115,16 @@ func (h *Hub) Send(id, method, path string, body any, user, desc string) error {
 	}
 	h.mu.Unlock()
 	return h.enqueue(id, c)
+}
+
+// WakeAll ends every waiting sync, so servers fetch changes (shared lists,
+// group moves) right away.
+func (h *Hub) WakeAll() {
+	h.mu.Lock()
+	for id := range h.wake {
+		h.wakeLocked(id)
+	}
+	h.mu.Unlock()
 }
 
 // Pending reports how many requests wait for a server.
@@ -308,6 +319,9 @@ func (h *Hub) sync(w http.ResponseWriter, r *http.Request) {
 		x.LastSeen = time.Now()
 		x.Addr = peerAddr(r)
 		x.Hostname, x.Version, x.Policy = req.Hostname, req.Version, req.Policy
+		if !req.Push {
+			x.Shared = req.Shared
+		}
 		if req.Status != nil {
 			x.Status = req.Status
 		}
@@ -328,10 +342,45 @@ func (h *Hub) sync(w http.ResponseWriter, r *http.Request) {
 	h.Store.AddEvents(fresh)
 	h.shareBans(n, fresh)
 	h.deliver(n, req.Results)
+	// The shared lists go out whenever the server's version differs.
+	shared := func() *SharedLists {
+		if req.Push || !req.SharedOK {
+			return nil
+		}
+		cur, _ := h.Store.Node(n.ID)
+		want := h.Store.SharedFor(cur.Group)
+		if want.Version == req.Shared {
+			return nil
+		}
+		return &want
+	}
 	if req.Push || !wasOnline {
 		// Pushes are answered at once; so is the first sync after being
 		// offline, so the server knows right away that it is connected.
-		reply(w, SyncResponse{AckSeq: ack})
+		reply(w, SyncResponse{AckSeq: ack, Shared: shared()})
+		return
+	}
+	// A new version goes out at once, but only once: a server that keeps
+	// reporting an older version (applying failed) gets it again only at
+	// the normal pace, never in a tight loop. Queued requests go along.
+	sharedNow := func() bool {
+		sl := shared()
+		if sl == nil {
+			return false
+		}
+		h.mu.Lock()
+		if h.sentShared[n.ID] == sl.Version {
+			h.mu.Unlock()
+			return false
+		}
+		h.sentShared[n.ID] = sl.Version
+		cmds := h.queues[n.ID]
+		delete(h.queues, n.ID)
+		h.mu.Unlock()
+		reply(w, SyncResponse{Commands: cmds, AckSeq: ack, Shared: sl})
+		return true
+	}
+	if sharedNow() {
 		return
 	}
 
@@ -344,7 +393,7 @@ func (h *Hub) sync(w http.ResponseWriter, r *http.Request) {
 		if len(cmds) > 0 {
 			delete(h.queues, n.ID)
 			h.mu.Unlock()
-			reply(w, SyncResponse{Commands: cmds, AckSeq: ack})
+			reply(w, SyncResponse{Commands: cmds, AckSeq: ack, Shared: shared()})
 			return
 		}
 		ch, ok := h.wake[n.ID]
@@ -359,8 +408,11 @@ func (h *Hub) sync(w http.ResponseWriter, r *http.Request) {
 				agentFail(w, http.StatusUnauthorized, "this server was removed from the panel")
 				return
 			}
+			if sharedNow() {
+				return
+			}
 		case <-deadline.C:
-			reply(w, SyncResponse{AckSeq: ack})
+			reply(w, SyncResponse{AckSeq: ack, Shared: shared()})
 			return
 		case <-r.Context().Done():
 			return

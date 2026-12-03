@@ -44,6 +44,7 @@ type ListEntry struct {
 	IP      string `json:"ip"`
 	Comment string `json:"comment"`
 	Line    int    `json:"line"`
+	Shared  bool   `json:"shared,omitempty"` // from the central panel: change it there
 }
 
 type AddRequest struct {

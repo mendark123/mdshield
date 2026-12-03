@@ -232,6 +232,15 @@ func (s *Server) list(w http.ResponseWriter, r *http.Request) {
 		out = append(out, ListEntry{IP: x.Raw, Comment: x.Comment, Line: x.Line})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Line < out[j].Line })
+	if sp := e.SharedPath(r.PathValue("name")); sp != "" {
+		ses, sfs, _ := lists.LoadAll(sp)
+		for _, x := range ses {
+			out = append(out, ListEntry{IP: lists.FormatPrefix(x.Prefix), Comment: x.Comment, Line: x.Line, Shared: true})
+		}
+		for _, x := range sfs {
+			out = append(out, ListEntry{IP: x.Raw, Comment: x.Comment, Line: x.Line, Shared: true})
+		}
+	}
 	reply(w, out)
 }
 

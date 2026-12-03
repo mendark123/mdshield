@@ -35,6 +35,7 @@ type Node struct {
 	Hostname string              `json:"hostname"`
 	Version  string              `json:"version"`
 	Policy   Policy              `json:"policy"`
+	Shared   string              `json:"shared_version,omitempty"`
 	Boot     int64               `json:"boot"`
 	LastSeq  uint64              `json:"last_seq"`
 	Status   *api.StatusResponse `json:"status,omitempty"`
@@ -42,6 +43,18 @@ type Node struct {
 
 // Online reports whether the server synced recently.
 func (n Node) Online() bool { return time.Since(n.LastSeen) < OfflineTime }
+
+// SharedEntry is an address (or filter) on the shared allow or deny list of
+// all servers, or of one group.
+type SharedEntry struct {
+	ID      string    `json:"id"`
+	List    string    `json:"list"`  // "allow" or "deny"
+	IP      string    `json:"ip"`    // address, network or filter
+	Scope   string    `json:"scope"` // "" = all servers, else a group name
+	Comment string    `json:"comment,omitempty"`
+	By      string    `json:"by"`
+	Added   time.Time `json:"added"`
+}
 
 // Group is a set of servers that can share bans and receive actions together.
 type Group struct {
@@ -78,13 +91,15 @@ type Store struct {
 	mu     sync.Mutex
 	nodes  map[string]*Node
 	groups map[string]*Group
+	shared []SharedEntry
 	events []FleetEvent // oldest first
 	dirty  bool
 }
 
 type stateFile struct {
-	Nodes  []*Node  `json:"nodes"`
-	Groups []*Group `json:"groups"`
+	Nodes  []*Node       `json:"nodes"`
+	Groups []*Group      `json:"groups"`
+	Shared []SharedEntry `json:"shared,omitempty"`
 }
 
 // OpenStore loads the data directory (created if needed).
@@ -103,6 +118,7 @@ func OpenStore(dir string) (*Store, error) {
 	for _, g := range st.Groups {
 		s.groups[g.Name] = g
 	}
+	s.shared = st.Shared
 	if s.groups[DefaultGroup] == nil {
 		s.groups[DefaultGroup] = &Group{Name: DefaultGroup}
 	}
@@ -146,6 +162,7 @@ func (s *Store) Save() error {
 		cp := *g
 		st.Groups = append(st.Groups, &cp)
 	}
+	st.Shared = append([]SharedEntry(nil), s.shared...)
 	events := append([]FleetEvent(nil), s.events...)
 	s.dirty = false
 	s.mu.Unlock()
@@ -299,6 +316,84 @@ func (s *Store) DeleteGroup(name string) error {
 	s.touch()
 	s.mu.Unlock()
 	return s.Save()
+}
+
+// Shared returns the shared list entries, in the order they were added.
+func (s *Store) Shared() []SharedEntry {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]SharedEntry(nil), s.shared...)
+}
+
+// AddShared adds an entry; the same address on the same list and scope is
+// refused.
+func (s *Store) AddShared(e SharedEntry) error {
+	if e.List != "allow" && e.List != "deny" {
+		return errors.New("choose the allow or the deny list")
+	}
+	if e.Scope != "" {
+		if _, ok := s.Group(e.Scope); !ok {
+			return fmt.Errorf("no group %q", e.Scope)
+		}
+	}
+	e.Comment = strings.Join(strings.Fields(strings.ReplaceAll(e.Comment, "#", "")), " ")
+	if len(e.Comment) > 200 {
+		e.Comment = e.Comment[:200]
+	}
+	s.mu.Lock()
+	for _, x := range s.shared {
+		if x.List == e.List && x.Scope == e.Scope && strings.EqualFold(x.IP, e.IP) {
+			s.mu.Unlock()
+			return fmt.Errorf("%s is already on that list", e.IP)
+		}
+	}
+	b := make([]byte, 8)
+	rand.Read(b)
+	e.ID = hex.EncodeToString(b)
+	e.Added = time.Now()
+	s.shared = append(s.shared, e)
+	s.touch()
+	s.mu.Unlock()
+	return s.Save()
+}
+
+// RemoveShared deletes an entry by id.
+func (s *Store) RemoveShared(id string) (SharedEntry, error) {
+	s.mu.Lock()
+	for i, x := range s.shared {
+		if x.ID == id {
+			s.shared = append(s.shared[:i:i], s.shared[i+1:]...)
+			s.touch()
+			s.mu.Unlock()
+			return x, s.Save()
+		}
+	}
+	s.mu.Unlock()
+	return SharedEntry{}, errors.New("no such entry")
+}
+
+// SharedFor renders the shared lists that apply to a server in group.
+func (s *Store) SharedFor(group string) SharedLists {
+	var allow, deny strings.Builder
+	head := "# Shared list from the MDShield central panel. Do not edit: the panel\n# replaces this file. Change it in the panel, under Shared lists.\n"
+	allow.WriteString(head)
+	deny.WriteString(head)
+	for _, x := range s.Shared() {
+		if x.Scope != "" && x.Scope != group {
+			continue
+		}
+		b := &allow
+		if x.List == "deny" {
+			b = &deny
+		}
+		note := x.Comment
+		if x.Scope != "" {
+			note = strings.TrimSpace(note + " (group " + x.Scope + ")")
+		}
+		fmt.Fprintf(b, "%s # %s\n", x.IP, strings.TrimSpace(note+" - "+x.By))
+	}
+	sum := sha256.Sum256([]byte(allow.String() + "\x00" + deny.String()))
+	return SharedLists{Version: hex.EncodeToString(sum[:8]), Allow: allow.String(), Deny: deny.String()}
 }
 
 // AddEvents appends server events.
