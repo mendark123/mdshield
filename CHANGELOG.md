@@ -11,6 +11,11 @@
   file"). The same form is available for every server in the central panel.
 
 ### Fixes
+- the web interface and the central panel are fast again with large
+  blocklists or country lists: checking whether the firewall is running
+  listed the whole table, set elements included (about a second per
+  150,000 entries, on every page); it now lists a single chain. Address
+  look-ups read only the small sets they need.
 - `panel = "webuzo"` can be set by hand (it was detected automatically,
   but refused when written in the configuration)
 

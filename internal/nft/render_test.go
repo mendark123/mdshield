@@ -139,3 +139,23 @@ func TestRenderLoadsInKernel(t *testing.T) {
 		t.Fatalf("temp element missing from live set:\n%s", res)
 	}
 }
+
+func TestSetContains(t *testing.T) {
+	out := `table inet mdshield {
+	set tempdeny4 {
+		type ipv4_addr
+		flags interval,timeout
+		elements = { 192.0.2.7 timeout 1h expires 59m58s, 198.51.100.0/24 timeout 2h expires 1h,
+			     203.0.113.10-203.0.113.20 }
+	}
+}`
+	for ip, want := range map[string]bool{"192.0.2.7": true, "192.0.2.8": false, "198.51.100.200": true,
+		"203.0.113.15": true, "203.0.113.21": false} {
+		if got := SetContains(out, netip.MustParseAddr(ip)); got != want {
+			t.Errorf("%s: %v", ip, got)
+		}
+	}
+	if SetContains("set x {\n type ipv4_addr\n}", netip.MustParseAddr("192.0.2.7")) {
+		t.Error("empty set")
+	}
+}

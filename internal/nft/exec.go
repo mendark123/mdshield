@@ -50,8 +50,12 @@ func ApplyRaw(ruleset string) error {
 }
 
 // Exists reports whether the mdshield table is loaded.
+//
+// It lists one chain, not the table: listing the table (or any command that
+// reads set elements) also dumps the blocklist and country sets, which
+// takes about a second per 150,000 entries.
 func Exists() bool {
-	_, err := run("", "list", "table", Family, Table)
+	_, err := run("", "list", "chain", Family, Table, "input")
 	return err == nil
 }
 
@@ -84,7 +88,52 @@ func AddElement(set string, p netip.Prefix, timeout time.Duration) error {
 }
 
 // GetElement reports whether an address matches an element in a set.
+//
+// The set is listed and searched here: "nft get element" reads the
+// elements of every set first, which is slow next to large blocklists,
+// while listing one set reads only that set.
 func GetElement(set string, a netip.Addr) bool {
-	_, err := run("", "get", "element", Family, Table, set, "{", a.Unmap().String(), "}")
-	return err == nil
+	out, err := run("", "list", "set", Family, Table, set)
+	if err != nil {
+		return false
+	}
+	return SetContains(out, a.Unmap())
+}
+
+// SetContains reports whether the "nft list set" output has an element
+// (address, prefix or range) that contains a.
+func SetContains(listing string, a netip.Addr) bool {
+	i := strings.Index(listing, "elements = {")
+	if i < 0 {
+		return false
+	}
+	body := listing[i+len("elements = {"):]
+	if j := strings.IndexByte(body, '}'); j >= 0 {
+		body = body[:j]
+	}
+	for _, el := range strings.Split(body, ",") {
+		f := strings.Fields(el) // "1.2.3.4 timeout 1h expires 59m"
+		if len(f) == 0 {
+			continue
+		}
+		e := f[0]
+		if from, to, ok := strings.Cut(e, "-"); ok {
+			lo, err1 := netip.ParseAddr(from)
+			hi, err2 := netip.ParseAddr(to)
+			if err1 == nil && err2 == nil && lo.Compare(a) <= 0 && a.Compare(hi) <= 0 {
+				return true
+			}
+			continue
+		}
+		if p, err := netip.ParsePrefix(e); err == nil {
+			if p.Contains(a) {
+				return true
+			}
+			continue
+		}
+		if x, err := netip.ParseAddr(e); err == nil && x == a {
+			return true
+		}
+	}
+	return false
 }
