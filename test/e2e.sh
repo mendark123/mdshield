@@ -298,6 +298,8 @@ curl -sk -b $CJ -c $CJ -o /dev/null -d "csrf=$(csrf)&ip=192.0.2.95&comment=full-
 for i in $(seq 1 10); do nft get element inet mdshield deny4 { 192.0.2.95 } >/dev/null 2>&1 && break; sleep 0.5; done
 check "full server view: deny reaches nft" "nft get element inet mdshield deny4 { 192.0.2.95 } >/dev/null 2>&1"
 check "full server view: audit names user" "grep -q '192.0.2.95.*central:boss' $T/deny.list"
+check "full server view: config form"     "curl -sk -b $CJ $CU/server/$SID/ui/config | grep -q 'name=\"f.ports.tcp_in\"'"
+check "config form: review shows change"   "curl -sk -b $CJ -c $CJ --data-urlencode \"csrf=\$(csrf)\" --data-urlencode \"base@$T/mdshield.toml\" --data-urlencode 'f.alerts.max_per_hour=31' $CU/server/$SID/ui/config/form | grep -q 'Review 1 change'"
 { cat $T/mdshield.toml; echo "# e2e history marker"; } > $T/cfg-edit.toml
 curl -sk -b $CJ -c $CJ -o /dev/null --data-urlencode "csrf=$(csrf)" --data-urlencode "action=save" --data-urlencode "text@$T/cfg-edit.toml" $CU/server/$SID/ui/config
 check "history: panel save recorded"       "curl -sk -b $CJ '$CU/server/$SID/ui/history?key=config' | grep -q 'boss (central panel)'"

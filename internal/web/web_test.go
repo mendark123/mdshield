@@ -248,3 +248,75 @@ func TestHTTPRedirectAndTLSOnSamePort(t *testing.T) {
 		t.Fatalf("https on the same port: %d", r.StatusCode)
 	}
 }
+
+func TestConfigForm(t *testing.T) {
+	ts, dir := setup(t, "")
+	c := client()
+	code, _ := auth.TOTPCode(secret, time.Now())
+	_, body := login(c, ts, code)
+	csrf := csrfRe.FindStringSubmatch(body)[1]
+
+	_, body = get(c, ts, "/config")
+	if !strings.Contains(body, `name="f.ports.tcp_in"`) || !strings.Contains(body, `name="f.general.testing"`) {
+		t.Fatalf("form fields missing: %s", body[:min(800, len(body))])
+	}
+	cfgPath := filepath.Join(dir, "mdshield.toml")
+	orig, _ := os.ReadFile(cfgPath)
+	base := string(orig)
+
+	// a value that cannot be read stays in the form, marked
+	_, body = post(c, ts, "/config/form", url.Values{"csrf": {csrf}, "base": {base}, "f.ban.perm_after": {"four"}})
+	if !strings.Contains(body, "1 setting to fix") || !strings.Contains(body, "must be a whole number") || !strings.Contains(body, `value="four"`) {
+		t.Fatalf("bad value not reported: %s", body[:min(1500, len(body))])
+	}
+	// a value the check refuses
+	_, body = post(c, ts, "/config/form", url.Values{"csrf": {csrf}, "base": {base}, "f.ports.tcp_in": {"22, 99999"}})
+	if !strings.Contains(body, "1 setting to fix") {
+		t.Fatalf("invalid port not reported: %s", body[:min(1500, len(body))])
+	}
+	// a good change: the preview shows the difference, nothing is saved yet
+	_, body = post(c, ts, "/config/form", url.Values{"csrf": {csrf}, "base": {base}, "f.ports.tcp_in": {"22, 80, 443, 8080"}, "f.general.testing": {"false"}})
+	if !strings.Contains(body, "Review 1 change") || !strings.Contains(body, "8080") {
+		t.Fatalf("no preview: %s", body[:min(1500, len(body))])
+	}
+	if now, _ := os.ReadFile(cfgPath); string(now) != base {
+		t.Fatal("saved before confirmation")
+	}
+	m := regexp.MustCompile(`name="text" value="([^"]*)"`).FindStringSubmatch(body)
+	text := strings.NewReplacer("&#34;", `"`, "&#10;", "\n", "&lt;", "<", "&gt;", ">", "&#39;", "'", "&amp;", "&").Replace(m[1])
+	// the file changed meanwhile: refused
+	os.WriteFile(cfgPath, append(orig, '\n'), 0o600)
+	_, body = post(c, ts, "/config", url.Values{"csrf": {csrf}, "base": {base}, "text": {text}, "action": {"save"}})
+	if !strings.Contains(body, "changed on the server") {
+		t.Fatalf("stale save not refused: %s", body[:min(800, len(body))])
+	}
+	os.WriteFile(cfgPath, orig, 0o600)
+	_, body = post(c, ts, "/config", url.Values{"csrf": {csrf}, "base": {base}, "text": {text}, "action": {"save"}})
+	if !strings.Contains(body, "Saved.") {
+		t.Fatalf("not saved: %s", body[:min(800, len(body))])
+	}
+	if now, _ := os.ReadFile(cfgPath); !strings.Contains(string(now), `tcp_in = ["22", "80", "443", "8080"]`) {
+		t.Fatalf("file: %s", now)
+	}
+}
+
+// TestServeForLook runs the web interface with the shipped configuration so
+// it can be looked at in a browser: MDSHIELD_LOOK=1 go test -run ServeForLook
+func TestServeForLook(t *testing.T) {
+	if os.Getenv("MDSHIELD_LOOK") == "" {
+		t.Skip("manual")
+	}
+	shipped, _ := os.ReadFile("../../etc/mdshield.toml")
+	s := string(shipped)
+	s = strings.Replace(s, "[paths]", "[ignore_paths_placeholder]", 1)
+	s = s[:strings.Index(s, "[ignore_paths_placeholder]")]
+	ts, dir := setup(t, "")
+	cfgPath := filepath.Join(dir, "mdshield.toml")
+	cur, _ := os.ReadFile(cfgPath)
+	paths := string(cur)[strings.Index(string(cur), "[paths]"):]
+	paths = strings.Replace(paths, "testing = false", "", 1)
+	os.WriteFile(cfgPath, []byte(strings.Replace(s, "testing         = true", "testing         = false", 1)+paths), 0o600)
+	os.WriteFile(filepath.Join(dir, "look-url"), []byte(ts.URL), 0o644)
+	fmt.Println("LOOK", ts.URL, secret)
+	time.Sleep(10 * time.Minute)
+}

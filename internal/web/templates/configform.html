@@ -1,0 +1,108 @@
+{{define "content"}}
+{{$v := .Data}}
+<header class="head cf-head">
+  <div>
+    <h1>Configuration</h1>
+    <p>{{with .Status}}<span class="mono">{{.ConfigPath}}</span>. {{end}}Each setting with its explanation from the file. Only the settings you change are rewritten; comments stay. Every saved version is kept: <a href="{{$.Base}}/history?key=config">history</a>.</p>
+  </div>
+  <nav class="cf-mode" aria-label="Editor">
+    <a href="{{$.Base}}/config" aria-current="page">Form</a>
+    <a href="{{$.Base}}/config?mode=text">Text file</a>
+  </nav>
+</header>
+
+{{if $v.Preview}}
+<section class="panel cf-review" aria-labelledby="review-h">
+  <h2 id="review-h">Review {{len $v.Changed}} {{if eq (len $v.Changed) 1}}change{{else}}changes{{end}}</h2>
+  <p class="muted">The new file passed the check. Red lines go away, green lines are written. Nothing is saved until you choose below.</p>
+  <div class="diff mono" role="table" aria-label="Differences">
+    {{range $v.Diff}}{{if .Gap}}<div class="d-gap" role="row">⋯</div>{{else}}<div class="d-line d-{{if eq .Kind 45}}old{{else if eq .Kind 43}}new{{else}}same{{end}}" role="row"><span class="d-num">{{if .NewLine}}{{.NewLine}}{{else}}{{.OldLine}}{{end}}</span><span class="d-sign">{{if eq .Kind 45}}−{{else if eq .Kind 43}}+{{end}}</span><span class="d-text">{{.Text}}</span></div>{{end}}{{end}}
+  </div>
+  <div class="buttons">
+    <form method="post" action="{{$.Base}}/config">
+      <input type="hidden" name="csrf" value="{{$.CSRF}}">
+      <input type="hidden" name="base" value="{{$v.Base}}">
+      <input type="hidden" name="text" value="{{$v.Text}}">
+      <button class="btn" name="action" value="apply">Save and load</button>
+      <button class="btn quiet" name="action" value="save">Save only</button>
+    </form>
+    <form method="post" action="{{$.Base}}/config/form">
+      <input type="hidden" name="csrf" value="{{$.CSRF}}">
+      <input type="hidden" name="base" value="{{$v.Base}}">
+      <input type="hidden" name="action" value="edit">
+      {{range $v.Form.Sections}}{{range .Groups}}{{range .Fields}}{{if not .ReadOnly}}<input type="hidden" name="f.{{.Name}}" value="{{.Value}}">{{end}}{{end}}{{end}}{{end}}
+      <button class="btn quiet">Back to the form</button>
+    </form>
+  </div>
+  <p class="field-help cf-after">Save and load uses testing mode when it is on, so a mistake rolls back on its own.</p>
+</section>
+{{else}}
+
+{{with $v.Form.Errors}}<div class="flash bad" role="alert"><pre>{{range .}}{{.}}
+{{end}}</pre></div>{{end}}
+
+<div class="cf">
+  <nav class="cf-nav" aria-label="Sections">
+    <ul>
+      <li><a href="#all" data-section="all">All settings</a></li>
+      {{range $v.Form.Sections}}<li><a href="#s-{{.Name}}" data-section="{{.Name}}">{{.Title}}{{with .ErrorCount}} <span class="cf-bad" title="settings to fix">{{.}}</span>{{end}}<span class="cf-dirty-n" hidden></span></a></li>{{end}}
+    </ul>
+  </nav>
+
+  {{if $.Viewer}}<div class="cf-body">{{else}}<form method="post" action="{{$.Base}}/config/form" class="cf-body" id="cf-form">
+    <input type="hidden" name="csrf" value="{{$.CSRF}}">
+    <input type="hidden" name="base" value="{{$v.Base}}">{{end}}
+    <div class="cf-find">
+      <label for="cf-q" class="sr">Find a setting</label>
+      <input type="search" id="cf-q" placeholder="Find a setting, e.g. port, ban, email" autocomplete="off" hidden>
+    </div>
+
+    {{range $v.Form.Sections}}
+    <section class="panel cf-sec" id="s-{{.Name}}" data-section="{{.Name}}" aria-labelledby="h-{{.Name}}">
+      <h2 id="h-{{.Name}}">{{.Title}} <span class="mono cf-table">[{{.Name}}]</span></h2>
+      {{with .Intro}}<div class="cf-help cf-intro">{{template "cfhelp" .}}</div>{{end}}
+      {{with .Note}}<p class="cf-note">{{.}}</p>{{end}}
+      {{range .Groups}}
+      <div class="cf-group">
+        {{with .Help}}<div class="cf-help">{{template "cfhelp" .}}</div>{{end}}
+        {{range .Fields}}
+        <div class="cf-row{{if .Error}} has-error{{end}}" data-key="{{.Name}}">
+          <div class="cf-label">
+            <label for="f-{{.Name}}" class="mono">{{.Key}}</label>
+            {{if not .InFile}}<span class="tag">default</span>{{else if .Changed}}<span class="cf-def">default: <span class="mono">{{if .Default}}{{.Default}}{{else}}empty{{end}}</span></span>{{end}}
+          </div>
+          <div class="cf-input">
+            {{if eq .Kind "bool"}}
+              <input type="hidden" name="f.{{.Name}}" value="false">
+              <label class="cf-switch"><input type="checkbox" id="f-{{.Name}}" name="f.{{.Name}}" value="true"{{if eq .Value "true"}} checked{{end}}{{if .ReadOnly}} disabled{{end}}{{if $.Viewer}} disabled{{end}} data-initial="{{.Orig}}"><span class="cf-on">On</span><span class="cf-off">Off</span></label>
+            {{else if eq .Kind "choice"}}
+              <select id="f-{{.Name}}" name="f.{{.Name}}"{{if .ReadOnly}} disabled{{end}}{{if $.Viewer}} disabled{{end}} data-initial="{{.Orig}}">{{$cur := .Value}}{{range .Options}}<option{{if eq . $cur}} selected{{end}}>{{.}}</option>{{end}}</select>
+            {{else if eq .Kind "lines"}}
+              <textarea id="f-{{.Name}}" name="f.{{.Name}}" rows="{{rows .Value}}" class="mono" spellcheck="false"{{if .ReadOnly}} readonly{{end}}{{if $.Viewer}} readonly{{end}} data-initial="{{.Orig}}" aria-describedby="d-{{.Name}}">{{.Value}}</textarea>
+              <span class="cf-hint" id="d-{{.Name}}">One per line.</span>
+            {{else}}
+              <input type="text" id="f-{{.Name}}" name="f.{{.Name}}" value="{{.Value}}" class="mono{{if or (eq .Kind "int") (eq .Kind "duration")}} cf-short{{end}}" spellcheck="false" autocomplete="off"{{if .ReadOnly}} readonly{{end}}{{if $.Viewer}} readonly{{end}} data-initial="{{.Orig}}"{{if eq .Kind "int"}} inputmode="numeric"{{end}} aria-describedby="d-{{.Name}}">
+              <span class="cf-hint" id="d-{{.Name}}">{{if eq .Kind "inline"}}Separated by commas.{{else if eq .Kind "duration"}}30s, 10m, 4h, 7d{{end}}</span>
+            {{end}}
+            {{with .Note}}<span class="cf-hint">{{.}}</span>{{end}}
+            {{with .Error}}<span class="cf-err" role="alert">{{.}}</span>{{end}}
+          </div>
+        </div>
+        {{end}}
+      </div>
+      {{end}}
+    </section>
+    {{end}}
+    <p class="empty cf-none" hidden>No setting matches.</p>
+
+    {{if not $.Viewer}}
+    <div class="cf-bar">
+      <span class="cf-count" aria-live="polite"></span>
+      <button class="btn">Review changes</button>
+    </div>
+  </form>{{else}}</div>{{end}}
+</div>
+{{end}}
+{{end}}
+
+{{define "cfhelp"}}{{range .}}{{if .Code}}<pre>{{.Text}}</pre>{{else}}<p>{{.Text}}</p>{{end}}{{end}}{{end}}

@@ -30,4 +30,86 @@
   document.querySelectorAll('.strip input[name="back"]').forEach(function (i) {
     i.value = location.pathname + location.search;
   });
+
+  // configuration form: sections as tabs, a filter, and a count of changes
+  var cf = document.querySelector(".cf");
+  if (cf) {
+    var secs = cf.querySelectorAll(".cf-sec"), links = cf.querySelectorAll(".cf-nav a");
+    var q = document.getElementById("cf-q"), none = cf.querySelector(".cf-none");
+    var show = function (name) {
+      if (!cf.querySelector('.cf-sec[data-section="' + name + '"]')) name = "all";
+      secs.forEach(function (s) { s.hidden = name !== "all" && s.getAttribute("data-section") !== name; });
+      links.forEach(function (a) { a.setAttribute("aria-current", a.getAttribute("data-section") === name ? "true" : "false"); });
+    };
+    var fromHash = function () {
+      var h = location.hash.replace(/^#s?-?/, "");
+      var bad = cf.querySelector(".cf-row.has-error");
+      if (!h && bad) h = bad.closest(".cf-sec").getAttribute("data-section");
+      show(h || (secs[0] && secs[0].getAttribute("data-section")) || "all");
+    };
+    links.forEach(function (a) {
+      a.addEventListener("click", function (e) {
+        e.preventDefault();
+        if (q) q.value = "";
+        filter();
+        var n = a.getAttribute("data-section");
+        history.replaceState(null, "", n === "all" ? "#all" : "#s-" + n);
+        show(n);
+        window.scrollTo(0, 0);
+      });
+    });
+    var filter = function () {
+      if (!q) return;
+      var t = q.value.trim().toLowerCase(), any = false;
+      if (!t) { cf.querySelectorAll(".cf-row, .cf-group").forEach(function (r) { r.hidden = false; }); none.hidden = true; fromHash(); return; }
+      show("all");
+      secs.forEach(function (s) {
+        var hit = false;
+        s.querySelectorAll(".cf-group").forEach(function (g) {
+          var gtext = g.querySelector(".cf-help") ? g.querySelector(".cf-help").textContent.toLowerCase() : "";
+          var ghit = false;
+          g.querySelectorAll(".cf-row").forEach(function (r) {
+            var m = r.getAttribute("data-key").toLowerCase().indexOf(t) >= 0 || gtext.indexOf(t) >= 0;
+            r.hidden = !m;
+            if (m) ghit = true;
+          });
+          g.hidden = !ghit;
+          if (ghit) hit = true;
+        });
+        s.hidden = !hit;
+        if (hit) any = true;
+      });
+      none.hidden = any;
+    };
+    if (q) { q.hidden = false; q.addEventListener("input", filter); }
+    var value = function (el) { return el.type === "checkbox" ? (el.checked ? "true" : "false") : el.value.replace(/\r\n/g, "\n"); };
+    var count = cf.querySelector(".cf-count");
+    var dirty = function () {
+      var n = 0, per = {};
+      cf.querySelectorAll("[data-initial]").forEach(function (el) {
+        var d = value(el) !== el.getAttribute("data-initial");
+        el.closest(".cf-row").classList.toggle("dirty", d);
+        if (d) { n++; var s = el.closest(".cf-sec").getAttribute("data-section"); per[s] = (per[s] || 0) + 1; }
+      });
+      links.forEach(function (a) {
+        var b = a.querySelector(".cf-dirty-n"), k = per[a.getAttribute("data-section")];
+        if (b) { b.hidden = !k; b.textContent = k || ""; }
+      });
+      if (count) {
+        count.textContent = n ? n + (n === 1 ? " setting changed" : " settings changed") : "No changes yet";
+        count.classList.toggle("has", n > 0);
+      }
+      return n;
+    };
+    cf.addEventListener("input", dirty);
+    cf.addEventListener("change", dirty);
+    dirty();
+    window.addEventListener("hashchange", fromHash);
+    fromHash();
+    var form = document.getElementById("cf-form"), sent = false;
+    if (form) form.addEventListener("submit", function () { sent = true; });
+    window.addEventListener("beforeunload", function (e) {
+      if (!sent && dirty() > 0) { e.preventDefault(); e.returnValue = ""; }
+    });
+  }
 })();

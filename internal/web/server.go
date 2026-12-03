@@ -144,6 +144,7 @@ func (s *Server) pageRoutes(m *http.ServeMux) {
 	m.HandleFunc("POST /rules/edit", a(s.ruleSave))
 	m.HandleFunc("GET /config", a(s.configPage))
 	m.HandleFunc("POST /config", a(s.configSave))
+	m.HandleFunc("POST /config/form", a(s.configForm))
 	m.HandleFunc("GET /activity", a(s.activityPage))
 	m.HandleFunc("GET /feeds", a(s.feedsPage))
 	m.HandleFunc("POST /feeds/update", a(s.feedsUpdate))

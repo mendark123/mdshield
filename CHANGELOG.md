@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### Web interface
+- the configuration opens as a form, as in CSF: one field per setting,
+  sections as tabs, the explanations from the comments in the file, a
+  search box and a count of changed settings. Before saving, the changes
+  are checked and shown as a diff; only the changed values are rewritten,
+  so comments and layout stay. The text editor is still there ("Text
+  file"). The same form is available for every server in the central panel.
+
 ## 0.1.0 (first stable release)
 
 A firewall and intrusion detection system for Enterprise Linux 9 and 10,

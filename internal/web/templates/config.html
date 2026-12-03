@@ -1,12 +1,19 @@
 {{define "content"}}
 {{$v := .Data}}
-<header class="head">
+<header class="head cf-head">
+  <div>
   <h1>Configuration</h1>
   <p>{{with .Status}}<span class="mono">{{.ConfigPath}}</span>. {{end}}Changes are checked before saving. Loading them uses testing mode when it is on, so a mistake rolls back on its own. Every saved version is kept: <a href="{{$.Base}}/history?key=config">history</a>.</p>
+  </div>
+  <nav class="cf-mode" aria-label="Editor">
+    <a href="{{$.Base}}/config">Form</a>
+    <a href="{{$.Base}}/config?mode=text" aria-current="page">Text file</a>
+  </nav>
 </header>
 <section class="panel">
   <form method="post" action="{{$.Base}}/config" class="stack">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <input type="hidden" name="from" value="text">
     <label class="sr" for="cfg">Configuration file</label>
     <textarea id="cfg" name="text" rows="34" class="mono code" spellcheck="false">{{$v.Text}}</textarea>
     <div class="buttons">

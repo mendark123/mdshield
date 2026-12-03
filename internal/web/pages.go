@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/mendark123/mdshield/internal/api"
+	"github.com/mendark123/mdshield/internal/cfgform"
 )
 
 // page is the data every template receives.
@@ -53,6 +54,9 @@ var funcs = template.FuncMap{
 	"clock": func(t time.Time) string { return t.Local().Format("Jan 2, 15:04:05") },
 	"unix":  func(t time.Time) int64 { return t.Unix() },
 	"join":  strings.Join,
+	"rows": func(v string) int {
+		return min(max(strings.Count(v, "\n")+2, 3), 14)
+	},
 	"panelName": func(p string) string {
 		names := map[string]string{"cpanel": "cPanel", "directadmin": "DirectAdmin", "plesk": "Plesk",
 			"cyberpanel": "CyberPanel", "cwp": "CWP", "interworx": "InterWorx", "hestia": "Hestia"}
@@ -105,7 +109,7 @@ func (s *Server) loadTemplates() error {
 	for k, v := range s.extraFuncs {
 		fm[k] = v
 	}
-	names := []string{"login", "dashboard", "lists", "search", "rules", "rulefile", "config", "activity", "feeds", "blocklists", "history"}
+	names := []string{"login", "dashboard", "lists", "search", "rules", "rulefile", "config", "configform", "activity", "feeds", "blocklists", "history"}
 	for _, n := range names {
 		t := template.New("").Funcs(fm)
 		var err error
@@ -431,19 +435,125 @@ func (s *Server) ruleSave(w http.ResponseWriter, r *http.Request, sess *session)
 type configView struct {
 	Text    string
 	Checked bool
+	// the form editor
+	Form    *cfgform.Form
+	Base    string // the file the form was built from
+	Diff    []history.Line
+	Changed []string
+	Preview bool
+}
+
+// formValues collects the "f.<section>.<key>" fields. A checkbox comes
+// after a hidden "false" with the same name, so the last value wins.
+func formValues(r *http.Request) map[string]string {
+	out := map[string]string{}
+	for k, v := range r.PostForm {
+		if name, ok := strings.CutPrefix(k, "f."); ok && len(v) > 0 {
+			out[name] = v[len(v)-1]
+		}
+	}
+	return out
 }
 
 func (s *Server) configPage(w http.ResponseWriter, r *http.Request, sess *session) {
 	text, err := s.cl(r).Config()
-	msg := ""
 	if err != nil {
-		msg = err.Error()
+		s.view(w, r, sess, "config", "config", "Configuration", configView{}, err.Error())
+		return
 	}
-	s.view(w, r, sess, "config", "config", "Configuration", configView{Text: text}, msg)
+	if r.URL.Query().Get("mode") == "text" {
+		s.view(w, r, sess, "config", "config", "Configuration", configView{Text: text}, "")
+		return
+	}
+	form, err := cfgform.Build(text)
+	if err != nil {
+		// a file the form cannot read opens in the text editor
+		s.view(w, r, sess, "config", "config", "Configuration", configView{Text: text},
+			"The file cannot be shown as a form ("+err.Error()+"). Fix it in the text editor.")
+		return
+	}
+	s.view(w, r, sess, "configform", "config", "Configuration", configView{Form: form, Base: text}, "")
+}
+
+// configForm checks the form and shows what would change; saving goes
+// through configSave with the resulting text.
+func (s *Server) configForm(w http.ResponseWriter, r *http.Request, sess *session) {
+	base := strings.ReplaceAll(r.PostFormValue("base"), "\r\n", "\n")
+	current, err := s.cl(r).Config()
+	if err != nil {
+		s.setFlash(sess, false, "%s", err.Error())
+		s.redirect(w, r, "/config")
+		return
+	}
+	if base != current {
+		s.setFlash(sess, false, "The file changed on the server after this page was opened (by someone else, or from the command line). Your changes were not saved: the form now shows the current file.")
+		s.redirect(w, r, "/config")
+		return
+	}
+	submitted := formValues(r)
+	if r.PostFormValue("action") == "edit" {
+		// back from the preview: the form with the values typed before
+		form, _ := cfgform.Build(current)
+		form.SetValues(submitted)
+		s.view(w, r, sess, "configform", "config", "Configuration", configView{Form: form, Base: current}, "")
+		return
+	}
+	again := func(problems []string, msg string) {
+		form, err := cfgform.Build(current)
+		if err != nil {
+			s.view(w, r, sess, "config", "config", "Configuration", configView{Text: current}, err.Error())
+			return
+		}
+		form.SetValues(submitted)
+		form.AttachErrors(problems)
+		if n := form.ErrorCount(); n > 0 && msg == "" {
+			msg = fmt.Sprintf("%d %s to fix, marked below.", n, plural(n, "setting", "settings"))
+		}
+		s.view(w, r, sess, "configform", "config", "Configuration", configView{Form: form, Base: current}, msg)
+	}
+	text, changed, ferrs := cfgform.Apply(current, submitted)
+	if len(ferrs) > 0 {
+		var p []string
+		for _, e := range ferrs {
+			p = append(p, e.Name+": "+e.Msg)
+		}
+		again(p, "")
+		return
+	}
+	if len(changed) == 0 {
+		s.setFlash(sess, true, "Nothing changed.")
+		s.redirect(w, r, "/config")
+		return
+	}
+	if err := s.cl(r).CheckConfig(text); err != nil {
+		again(strings.Split(err.Error(), "\n"), "")
+		return
+	}
+	form, _ := cfgform.Build(current)
+	form.SetValues(submitted)
+	s.view(w, r, sess, "configform", "config", "Configuration", configView{
+		Form: form, Base: current, Text: text, Preview: true, Changed: changed,
+		Diff: history.Diff(current, text, 2),
+	}, "")
+}
+
+func plural(n int, one, many string) string {
+	if n == 1 {
+		return one
+	}
+	return many
 }
 
 func (s *Server) configSave(w http.ResponseWriter, r *http.Request, sess *session) {
 	text := strings.ReplaceAll(r.PostFormValue("text"), "\r\n", "\n")
+	if base, ok := r.PostForm["base"]; ok {
+		cur, err := s.cl(r).Config()
+		if err == nil && strings.ReplaceAll(base[0], "\r\n", "\n") != cur {
+			s.setFlash(sess, false, "The file changed on the server after this page was opened. Nothing was saved: the form now shows the current file.")
+			s.redirect(w, r, "/config")
+			return
+		}
+	}
 	switch r.PostFormValue("action") {
 	case "check":
 		if err := s.cl(r).CheckConfig(text); err != nil {
@@ -460,6 +570,10 @@ func (s *Server) configSave(w http.ResponseWriter, r *http.Request, sess *sessio
 			s.view(w, r, sess, "config", "config", "Configuration", configView{Text: text}, "Not saved:\n"+err.Error())
 			return
 		}
+		back := "/config"
+		if r.PostFormValue("from") == "text" {
+			back = "/config?mode=text"
+		}
 		switch {
 		case apply && res.Testing:
 			s.setFlash(sess, true, "Saved and loaded in testing mode. Confirm within the countdown or the previous rules come back.")
@@ -470,7 +584,7 @@ func (s *Server) configSave(w http.ResponseWriter, r *http.Request, sess *sessio
 		default:
 			s.setFlash(sess, true, "Saved. The firewall still runs the previous rules until you reload it.")
 		}
-		s.redirect(w, r, "/config")
+		s.redirect(w, r, back)
 	}
 }
 
