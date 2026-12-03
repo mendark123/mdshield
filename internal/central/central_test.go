@@ -542,4 +542,7 @@ func TestUpdateAll(t *testing.T) {
 	resp, _ = c.PostForm(webURL+"/updates", url.Values{"csrf": {csrf}})
 	resp.Body.Close()
 	waitFor(t, "update requested", func() bool { return len(h.requests("POST /v1/update/install")) == 1 })
+	resp, _ = c.PostForm(webURL+"/updates/check", url.Values{"csrf": {csrf}})
+	resp.Body.Close()
+	waitFor(t, "check requested", func() bool { return len(h.requests("POST /v1/update/check")) == 1 })
 }

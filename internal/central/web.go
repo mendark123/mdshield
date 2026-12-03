@@ -166,6 +166,7 @@ func (s *Server) Handler() http.Handler {
 	m.HandleFunc("POST /servers/add", a(s.addPost))
 	m.HandleFunc("POST /servers/tokens/revoke", a(s.revokeToken))
 	m.HandleFunc("POST /updates", a(s.updateAll))
+	m.HandleFunc("POST /updates/check", a(s.checkAll))
 	m.HandleFunc("GET /backup", a(s.backupPage))
 	m.HandleFunc("POST /backup/download", a(s.backupDownload))
 	m.HandleFunc("GET /shared", a(s.sharedPage))
@@ -1024,4 +1025,23 @@ func (s *Server) backupDownload(w http.ResponseWriter, r *http.Request, sess *we
 	w.Header().Set("Content-Type", "application/octet-stream")
 	w.Header().Set("Content-Disposition", `attachment; filename="`+name+`"`)
 	w.Write(data)
+}
+
+// checkAll asks every online server to look for a new version now.
+func (s *Server) checkAll(w http.ResponseWriter, r *http.Request, sess *webauth.Session) {
+	n := 0
+	for _, x := range s.hub.Store.Nodes() {
+		if !x.Online() || x.Policy.ReadOnly {
+			continue
+		}
+		if err := s.hub.Send(x.ID, "POST", "/v1/update/check", nil, sess.User, "update check"); err == nil {
+			n++
+		}
+	}
+	if n == 0 {
+		s.flash(sess, false, "No online server to check.")
+	} else {
+		s.flash(sess, true, "Checking %s for a new MDShield version. Reload this page in half a minute.", map[bool]string{true: "1 server", false: fmt.Sprintf("%d servers", n)}[n == 1])
+	}
+	http.Redirect(w, r, "/", http.StatusSeeOther)
 }

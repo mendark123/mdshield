@@ -47,7 +47,9 @@
   </section>
 
   <section class="panel">
-    <h2>Servers</h2>
+    <div class="panel-head"><h2>Servers</h2>
+      <form method="post" action="/updates/check" class="needs-admin"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn quiet small">Check all for updates</button></form>
+    </div>
     <table>
       <thead><tr><th>Server</th><th>State</th><th class="hide-sm">Group</th><th class="hide-sm">Version</th><th>Last seen</th></tr></thead>
       <tbody>{{range .Data.Nodes}}

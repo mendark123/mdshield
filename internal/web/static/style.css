@@ -218,3 +218,6 @@ label.check input { width: 1.05rem; height: 1.05rem; }
 .d-new { background: #e6f4ea; color: #14532d; }
 .d-gap { color: var(--muted); padding: .1rem 0 .1rem 4.6rem; background: var(--bg, #f3f4f6); }
 tr.selected td { background: #eef4ff; }
+.panel-head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap; }
+.panel-head h2 { margin-bottom: 0; }
+.panel-head + table { margin-top: .9rem; }
