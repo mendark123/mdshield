@@ -20,7 +20,6 @@ BuildRequires:  systemd-rpm-macros
 Requires:       nftables
 Requires:       systemd
 Requires(pre):  shadow-utils
-Recommends:     %{_sbindir}/sendmail
 %if %{with selinux}
 BuildRequires:  selinux-policy-devel
 %endif
