@@ -1,0 +1,54 @@
+# Changelog
+
+## 0.1.0 (first stable release)
+
+A firewall and intrusion detection system for Enterprise Linux 9 and 10,
+in the spirit of CSF and APF, built on nftables.
+
+### Firewall
+- nftables ruleset loaded atomically (`table inet mdshield`), IPv4 and IPv6
+- open ports (`tcp_in`, `udp_in`, ranges), optional egress filtering, ICMP
+- allow, deny and ignore lists, temporary entries, CSF-style advanced
+  filters (`tcp|in|d=22|s=192.0.2.0/24`), which also open published
+  container ports for one address
+- testing mode: new rules roll back unless confirmed
+- connection limit per address, SYN/port flood limits, port knocking
+- blocklists (`blocklists.toml`) and country blocking or allow-only (DB-IP)
+- Docker and Podman: lists and bans apply to containers; published ports can
+  be restricted to a list
+- turns off firewalld and ufw when it takes over; warns about CSF, APF and
+  SecLayer running next to it
+
+### Detection
+- regular-expression rules on log files and the journal (`rules.d/*.toml`):
+  SSH, mail (Exim, Postfix, Dovecot), FTP, web (WordPress, ModSecurity, HTTP
+  auth), panels (cPanel, DirectAdmin, Plesk, CWP, Webuzo, Webmin), Vaultwarden
+- bans with escalation (double each time, up to a cap) and permanent bans
+- login alerts, process tracking, temporary folder watch, connection
+  tracking, file integrity (verified against rpm), account changes
+- alerts by e-mail through sendmail or an SMTP server (SSL or STARTTLS)
+
+### Web interface
+- HTTPS only, password plus optional TOTP, administrators and view-only
+  users, CSRF protection, strict CSP, runs unprivileged
+- lists, lookup, rule editor and tester, blocklists and countries,
+  configuration with checks, activity, firewall start, stop and confirm
+- configuration history: every version of the edited files, with diff and
+  one-click restore
+
+### Central panel (optional)
+- servers connect to the panel (no inbound port on servers), enroll with
+  one-time tokens that pin the panel's certificate authority, mutual TLS
+- the full interface of every server inside the panel; each server enforces
+  its own policy (`read_only`, `allow_config`)
+- fleet overview, bans from all servers, lookup everywhere, actions on one
+  server, a group or all, groups with optional ban sharing
+- shared allow and deny lists for all servers or a group
+- updates of MDShield on the servers, one by one or all at once
+- e-mail alerts for offline servers, stopped firewalls, pending rules,
+  other firewalls and failed updates
+- daily backups and encrypted downloads; restore from the command line
+
+### Packaging
+- signed RPMs for EL9 and EL10, dnf repository (stable and testing)
+- systemd units with sandboxing, optional SELinux module

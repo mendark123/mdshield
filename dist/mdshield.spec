@@ -149,7 +149,7 @@ fi
 
 %files
 %license LICENSE
-%doc README.md
+%doc README.md CHANGELOG.md
 %{_sbindir}/mdshield
 %{_unitdir}/mdshield.service
 %{_unitdir}/mdshield-daemon.service
@@ -170,7 +170,8 @@ fi
 %config(noreplace) %attr(0640,root,mdshield-central) %{_sysconfdir}/mdshield-central/central.toml
 
 %changelog
-* Tue Dec 01 2026 mdshield maintainers - 0.1.0-1
-- Initial release: nftables engine, CLI, detection daemon, regex rules,
-  web interface (HTTPS, 2FA, privilege-separated),
-  Docker/Podman forwarding rules, optional SELinux module
+* Thu Dec 03 2026 mdshield maintainers - 0.1.0-1
+- First stable release, see CHANGELOG.md: nftables firewall, detection
+  daemon with regex rules, web interface with 2FA and configuration history,
+  Docker/Podman support, optional SELinux module, optional central panel
+  (full server interface, shared lists, updates, alerts, backups)

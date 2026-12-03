@@ -99,7 +99,18 @@ dnf upgrade mdshield
 ```
 
 Betas are published only to the `mdshield-testing` repository:
-`dnf config-manager --set-enabled mdshield-testing`.
+`dnf config-manager --set-enabled mdshield-testing`. To stay on final
+releases only (after running betas), turn it off again; the next final
+release replaces the beta:
+
+```sh
+dnf config-manager --set-disabled mdshield-testing
+# without dnf-plugins-core:
+sed -i '/^\[mdshield-testing\]/,/^\[/ s/^enabled=1/enabled=0/' /etc/yum.repos.d/mdshield.repo
+```
+
+With the central panel, servers update from the panel (overview: Update
+all); the changes of each version are in `CHANGELOG.md`.
 
 For automatic updates, use the standard EL tool:
 
