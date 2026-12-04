@@ -11,7 +11,7 @@ It runs on plain servers and on hosting control panels (cPanel, DirectAdmin,
 Plesk, CyberPanel, CWP, InterWorx, Hestia, Webuzo), with Docker and Podman,
 and an optional central panel manages several servers from one place.
 
-> Status: 0.1.0 is the first stable release. It replaces CSF, APF and BFD on
+> Status: stable (0.2.0). It replaces CSF, APF and BFD on
 > production servers; as with any firewall, use testing mode for the first
 > start and keep console access at hand.
 
@@ -625,7 +625,7 @@ test/e2e.sh         end-to-end test in a private network namespace
 
 ## Roadmap
 
-Planned for 0.2:
+Planned next:
 
 - shared detection rules and blocklists in the central panel
 - rules for Nextcloud and Guacamole logins

@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.0 (2026-12-04)
 
 ### Web interface
 - the configuration opens as a form, as in CSF: one field per setting,
@@ -35,7 +35,7 @@
 - `panel = "webuzo"` can be set by hand (it was detected automatically,
   but refused when written in the configuration)
 
-## 0.1.0 (first stable release)
+## 0.1.0 (2026-12-03, first stable release)
 
 A firewall and intrusion detection system for Enterprise Linux 9 and 10,
 in the spirit of CSF and APF, built on nftables.

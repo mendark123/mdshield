@@ -178,6 +178,15 @@ fi
 %config(noreplace) %attr(0640,root,mdshield-central) %{_sysconfdir}/mdshield-central/central.toml
 
 %changelog
+* Fri Dec 04 2026 mdshield maintainers - 0.2.0-1
+- Configuration form in the web interface and the central panel (CSF-style
+  sections, help from the file, diff before saving)
+- Faster with large blocklists: no full table listing per page, lists
+  joined before loading, daemon bans added in batches
+- New [protection] lists_new_only; panel = "webuzo" accepted
+- New settings are added to existing configuration files on upgrade
+  (mdshield config-update)
+
 * Thu Dec 03 2026 mdshield maintainers - 0.1.0-1
 - First stable release, see CHANGELOG.md: nftables firewall, detection
   daemon with regex rules, web interface with 2FA and configuration history,
