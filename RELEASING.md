@@ -52,7 +52,22 @@ The repository is published at `https://mendark123.github.io/mdshield/`:
 Every release needs a new tag: dnf does not reinstall a version a server
 already has, even if the package was rebuilt. Servers connected to the
 central panel then update from the panel (Check all for updates, Update
-all); others with `dnf upgrade mdshield`. Add the changes to `CHANGELOG.md`.
+all); others with `dnf upgrade mdshield`.
+
+## Release notes
+
+The text of a release on GitHub comes from `CHANGELOG.md`
+(`scripts/release-notes.sh`): the section of that version, plus how to
+update; GitHub adds the link to the full list of changes below it.
+
+- While working, changes go under `## Unreleased`.
+- A beta (`v0.5.0-beta.1`) gets the `## Unreleased` section (or
+  `## 0.5.0`, if it already exists), marked as a test version.
+- Before the final tag, rename `## Unreleased` to `## 0.5.0 (date)` and add
+  the same summary to `%changelog` in `dist/mdshield.spec`.
+
+To preview the text: `sh scripts/release-notes.sh v0.5.0`. The text of a
+published release can still be edited on GitHub (Releases, the pencil icon).
 
 The package version comes from the tag: `v0.2.0` becomes `0.2.0-1`, and
 `v0.2.0-beta.1` becomes `0.2.0-0.1.beta1`, which dnf sorts before `0.2.0-1`.
