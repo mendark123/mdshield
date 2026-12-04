@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.0 (2026-12-04)
 
 ### Central panel
 - Manage > Settings: e-mail alerts (address, SMTP server, user, password,

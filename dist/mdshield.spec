@@ -178,6 +178,13 @@ fi
 %config(noreplace) %attr(0640,root,mdshield-central) %{_sysconfdir}/mdshield-central/central.toml
 
 %changelog
+* Fri Dec 04 2026 mdshield maintainers - 0.3.0-1
+- Central panel: Settings page for e-mail alerts (with a test button and
+  a choice of events) and daily backups
+- Central panel: blocklists assigned to servers, groups or single servers,
+  turned off per server, shown per server; import from a server; kept on
+  the server after 'mdshield leave'
+
 * Fri Dec 04 2026 mdshield maintainers - 0.2.0-1
 - Configuration form in the web interface and the central panel (CSF-style
   sections, help from the file, diff before saving)
