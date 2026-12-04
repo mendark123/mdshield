@@ -178,6 +178,13 @@ fi
 %config(noreplace) %attr(0640,root,mdshield-central) %{_sysconfdir}/mdshield-central/central.toml
 
 %changelog
+* Sat Dec 05 2026 mdshield maintainers - 0.4.0-1
+- Central panel downloads blocklists and country data once and hands them
+  to the servers; servers fall back to direct downloads when the panel is
+  unreachable; per list "Downloaded by: each server itself"
+- Fix: the local web interface did not start on servers with blocklists
+  from the panel
+
 * Fri Dec 04 2026 mdshield maintainers - 0.3.0-1
 - Central panel: Settings page for e-mail alerts (with a test button and
   a choice of events) and daily backups

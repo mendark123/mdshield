@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.0 (2026-12-05)
 
 ### Central panel
 - the panel downloads each blocklist once and hands it to the servers over
