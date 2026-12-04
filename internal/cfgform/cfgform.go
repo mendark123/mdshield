@@ -205,6 +205,8 @@ func show(v any, kind Kind) string {
 type entry struct {
 	section, key string
 	line         int // first line of the setting (0-based)
+	lineStart    int // byte offset of that line
+	lineEnd      int // byte offset of the end of its last line (the newline)
 	start, end   int // byte offsets of the value
 	note         string
 	help         []string // comment lines right above
@@ -271,7 +273,7 @@ func scanText(text string) scan {
 			if strings.HasPrefix(rest, "#") {
 				note = strings.TrimSpace(strings.TrimPrefix(rest, "#"))
 			}
-			sc.entries = append(sc.entries, entry{section: section, key: key, line: i, start: start, end: end,
+			sc.entries = append(sc.entries, entry{section: section, key: key, line: i, lineStart: lineStart, lineEnd: end + restEnd, start: start, end: end,
 				note: note, help: comments, groupStart: blankBefore})
 			sc.sections[len(sc.sections)-1].lastEnd = end + restEnd
 			// skip the lines a multi-line value spans

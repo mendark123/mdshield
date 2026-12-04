@@ -123,6 +123,14 @@ if [ $1 -eq 1 ]; then
   echo "Central panel (optional, for several servers): see /etc/mdshield-central/central.toml"
 fi
 
+%posttrans
+# Add the settings this version brought to the existing configuration
+# files, with their explanations; values already set are never changed.
+%{_sbindir}/mdshield config-update --quiet || :
+if [ -x /usr/sbin/restorecon ]; then
+  /usr/sbin/restorecon %{_sysconfdir}/mdshield/mdshield.toml %{_sysconfdir}/mdshield-central/central.toml >/dev/null 2>&1 || :
+fi
+
 %preun
 %systemd_preun mdshield.service mdshield-daemon.service mdshield-web.service mdshield-central.service
 

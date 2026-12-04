@@ -46,6 +46,8 @@ Firewall:
   confirm               keep the new rules (testing mode)
   status                show firewall state and temporary bans
   check                 validate configuration, lists, rules and ruleset
+  config-update [--dry-run]  add the settings of a new version to the
+                        configuration files (values already set stay)
   render                print the generated nftables ruleset
 
 Addresses (IP or CIDR, or a CSF-style filter such as tcp|in|d=22|s=1.2.3.4):
@@ -154,6 +156,8 @@ func run(cfgPath, cmd string, args []string) error {
 		return cmdCentral(args)
 	case "central-user":
 		return cmdCentralUser(args)
+	case "config-update": // works even if the configuration does not load
+		return cmdConfigUpdate(cfgPath, args)
 	}
 	switch cmd {
 	case "web":

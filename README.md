@@ -139,6 +139,16 @@ The package adds the signed MDShield dnf repository
 dnf upgrade mdshield
 ```
 
+Your configuration files are kept on upgrade. Settings that a new version
+adds are written into them, each with its explanation, next to the related
+settings (`mdshield config-update`, run by the package; `--dry-run` shows
+what it would add). They get their default value, so nothing behaves
+differently, and no value you set is changed. The previous file is in the
+configuration history.
+
+To try a single beta without switching the server to betas:
+`dnf --enablerepo=mdshield-testing upgrade mdshield`.
+
 Betas are published only to the `mdshield-testing` repository:
 `dnf config-manager --set-enabled mdshield-testing`. To stay on final
 releases only (after running betas), turn it off again; the next final

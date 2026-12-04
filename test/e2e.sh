@@ -70,6 +70,10 @@ fcntl.ioctl(s, 0x8914, struct.pack("16sh", b"lo", flags | 1))'
 echo "=== basics"
 c check
 c start
+# config-update: an old configuration gets the new settings, values stay
+mkdir -p $T/cu && sed "s|^state_dir.*|state_dir  = \"$T/cu/state\"|; s|^tcp_in = .*|tcp_in = [\"22\", \"2222\"]|" internal/cfgform/testdata/v0.1.0.toml > $T/cu/mdshield.toml
+check "config-update adds new settings" "$S -c $T/cu/mdshield.toml config-update | grep -q lists_new_only && grep -q '^lists_new_only' $T/cu/mdshield.toml && grep -q '^tcp_in = \[\"22\", \"2222\"\]' $T/cu/mdshield.toml"
+check "config-update second run adds nothing" "$S -c $T/cu/mdshield.toml config-update | grep -q 'already have'"
 check "table loaded" "nft list table inet mdshield >/dev/null 2>&1"
 c allow 192.0.2.10 office
 c deny 198.51.100.0/24 spammers

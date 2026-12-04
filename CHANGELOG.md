@@ -10,6 +10,12 @@
   so comments and layout stay. The text editor is still there ("Text
   file"). The same form is available for every server in the central panel.
 
+### Packaging
+- on upgrade, new settings are added to `mdshield.toml` and `central.toml`
+  with their explanations and default values; values already set, and
+  settings commented out on purpose, are not touched
+  (`mdshield config-update`, `--dry-run` to preview)
+
 ### Firewall
 - blocklists and country lists are joined before loading: duplicates and
   addresses inside larger networks are dropped, neighbouring networks are
