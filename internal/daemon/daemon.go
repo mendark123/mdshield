@@ -145,7 +145,8 @@ func (d *Daemon) Run(ctx context.Context) error {
 	agent := &central.Agent{Version: d.version, Boot: d.started.UnixNano(), Kick: d.agentKick,
 		Handler: api.NewServer(d, d.version).Handler(), Events: d.events.Since, Wake: d.events.Wake(),
 		Config:        func() config.Central { return d.Engine().Cfg.Central },
-		SharedVersion: d.sharedVersion, ApplyShared: d.applyShared}
+		SharedVersion: d.sharedVersion, ApplyShared: d.applyShared,
+		BundleVersion: d.bundleVersion, ApplyBundle: d.applyBundle}
 	go agent.Run(ctx)
 
 	for {
@@ -597,6 +598,52 @@ func (d *Daemon) applyShared(sl central.SharedLists) error {
 		return err
 	}
 	return e.Reapply()
+}
+
+func (d *Daemon) bundleVersion() string {
+	b, _ := os.ReadFile(filepath.Join(d.Engine().Cfg.Central.Dir, engine.BundleVersionFile))
+	return strings.TrimSpace(string(b))
+}
+
+// applyBundle installs the blocklists the panel assigns to this server.
+// They are checked first; a bad bundle never replaces a working one. An
+// empty bundle removes them.
+func (d *Daemon) applyBundle(b central.Bundle) error {
+	e := d.Engine()
+	dir := e.Cfg.Central.Dir
+	path := filepath.Join(dir, config.PanelBlocklistsFile)
+	if b.Version == "" {
+		os.Remove(path)
+		os.Remove(filepath.Join(dir, engine.BundleVersionFile))
+	} else {
+		if _, err := config.ParseBlocklists([]byte(b.Blocklists)); err != nil {
+			return fmt.Errorf("the panel sent invalid blocklists: %w", err)
+		}
+		old, _ := os.ReadFile(path)
+		if err := lists.WriteAtomic(path, []byte(b.Blocklists), 0o644); err != nil {
+			return err
+		}
+		// the whole configuration must still load (names, limits)
+		if _, err := config.Load(e.CfgPath); err != nil {
+			if old != nil {
+				lists.WriteAtomic(path, old, 0o644)
+			} else {
+				os.Remove(path)
+			}
+			return fmt.Errorf("the panel's blocklists do not fit this server: %w", err)
+		}
+		if err := lists.WriteAtomic(filepath.Join(dir, engine.BundleVersionFile), []byte(b.Version+"\n"), 0o644); err != nil {
+			return err
+		}
+	}
+	// lists turned off leave the firewall now; new ones download right away
+	if ne, err := engine.Load(e.CfgPath); err == nil {
+		ne.Version = d.version
+		if err := ne.Reapply(); err != nil {
+			slog.Error("reloading the firewall after the panel's blocklists failed", "err", err)
+		}
+	}
+	return d.Reload()
 }
 
 // NewMailer builds the alert mailer from [alerts].

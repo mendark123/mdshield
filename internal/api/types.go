@@ -19,6 +19,9 @@ type FeedsResponse struct {
 	AllowOnlyPorts []string       `json:"allow_only_ports"`
 	Warnings       []string       `json:"warnings"`
 	Attribution    string         `json:"attribution"`
+	// Local blocklists replaced by a list from the central panel (same name
+	// or URL): local name -> panel list.
+	Replaced map[string]string `json:"replaced,omitempty"`
 }
 
 // UserHeader carries the web user name for the audit log.

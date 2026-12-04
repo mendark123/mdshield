@@ -8,6 +8,7 @@
       <li><a href="/search" {{if eq .Nav "search"}}aria-current="page"{{end}}>Look up</a></li>
       <li><a href="/activity" {{if eq .Nav "activity"}}aria-current="page"{{end}}>Activity</a></li>
       <li><a href="/shared" {{if eq .Nav "shared"}}aria-current="page"{{end}}>Shared lists</a></li>
+      <li><a href="/blocklists" {{if eq .Nav "blocklists"}}aria-current="page"{{end}}>Blocklists</a></li>
       <li class="group">Servers</li>
       {{range .Rail}}<li><a href="{{serverURL .Node}}" class="srv" {{if eq $.Nav (printf "server:%s" .ID)}}aria-current="page"{{end}}><span class="dot st-{{.StateName}}" title="{{stateLabel .StateName}}"></span>{{.Name}}</a></li>{{else}}<li class="none">None yet</li>{{end}}
       <li class="group">Manage</li>

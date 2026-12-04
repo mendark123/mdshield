@@ -1,0 +1,43 @@
+{{define "content"}}
+{{$d := .Data}}
+<header class="head">
+  <h1>Import from {{$d.Node.Name}}</h1>
+  <p><a href="/blocklists">Blocklists</a>. These are the lists in the server's own blocklists.toml. The ones you choose are added to the panel; on the servers they apply to, they replace the local entry of the same name or URL.</p>
+</header>
+<form method="post" action="/blocklists/import">
+  <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="node" value="{{$d.Node.ID}}">
+  <section class="panel">
+    {{if $d.Rows}}
+    <table>
+      <thead><tr><th><span class="sr">Import</span></th><th>Name</th><th class="hide-sm">Address</th><th>Every</th><th>On {{$d.Node.Name}}</th></tr></thead>
+      <tbody>{{range $d.Rows}}
+        <tr{{if .Exists}} class="muted"{{end}}>
+          <td><input type="checkbox" name="name" value="{{.Name}}" id="imp-{{.Name}}" aria-label="Import {{.Name}}"{{if and .IsEnabled (not .Exists)}} checked{{end}}{{if .Exists}} disabled{{end}}></td>
+          <td><label for="imp-{{.Name}}" class="mono">{{.Name}}</label>{{if .Exists}} <span class="tag">already in the panel</span>{{end}}</td>
+          <td class="hide-sm mono wrap">{{.URL}}</td><td>{{.Interval}}</td>
+          <td>{{if .IsEnabled}}<span class="tag good">in use</span>{{else}}<span class="tag">off</span>{{end}}</td>
+        </tr>{{end}}
+      </tbody>
+    </table>
+    <p class="field-help">Lists in use are selected. An imported list keeps its state: one that is off stays off until you turn it on.</p>
+    {{else}}<p class="empty">{{$d.Node.Name}} has no blocklists of its own.</p>{{end}}
+  </section>
+  {{if $d.Rows}}
+  <section class="panel">
+    <h2>Apply them to</h2>
+    <div class="bl-pick">
+      <label>Servers<select name="pick_scope" id="pick-scope">
+        <option value="all">All servers</option>
+        {{range $d.Groups}}<option value="g:{{.Name}}">Group {{.Name}}</option>{{end}}
+      </select></label>
+      <label>Which<select name="pick_node" id="pick-node">
+        <option value="">Every server in it</option>
+        {{range $d.Nodes}}<option value="{{.ID}}" data-group="{{.Group}}">{{.Name}} (group {{.Group}})</option>{{end}}
+      </select></label>
+      <button class="btn">Import selected</button>
+    </div>
+    <p class="field-help">You can change where each list applies afterwards, and turn lists off on single servers.</p>
+  </section>
+  {{end}}
+</form>
+{{end}}

@@ -38,6 +38,11 @@ type SyncRequest struct {
 	Push     bool                `json:"push,omitempty"`           // events only: answer at once, hand out nothing
 	Shared   string              `json:"shared_version,omitempty"` // version of the shared lists it has
 	SharedOK bool                `json:"shared_ok,omitempty"`      // it can install shared lists
+	// The bundle (blocklists from the panel): the version installed, whether
+	// this server supports it, and why the last one was refused.
+	Bundle      string `json:"bundle_version,omitempty"`
+	BundleOK    bool   `json:"bundle_ok,omitempty"`
+	BundleError string `json:"bundle_error,omitempty"`
 }
 
 // SharedLists are the panel's shared allow and deny lists for one server,
@@ -53,6 +58,7 @@ type SyncResponse struct {
 	Commands []Command    `json:"commands,omitempty"`
 	AckSeq   uint64       `json:"ack_seq"`          // events up to here are stored
 	Shared   *SharedLists `json:"shared,omitempty"` // sent when the server's version differs
+	Bundle   *Bundle      `json:"bundle,omitempty"` // likewise
 }
 
 // Command is a request for the server's local API.

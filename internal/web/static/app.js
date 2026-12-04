@@ -112,4 +112,26 @@
       if (!sent && dirty() > 0) { e.preventDefault(); e.returnValue = ""; }
     });
   }
+
+  // two drop-downs: a group (or all servers), then a server of it
+  var scope = document.getElementById("pick-scope"), node = document.getElementById("pick-node");
+  if (scope && node) {
+    var sync = function () {
+      var g = scope.value.indexOf("g:") === 0 ? scope.value.slice(2) : "";
+      Array.prototype.forEach.call(node.options, function (o) {
+        var hide = g && o.value && o.getAttribute("data-group") !== g;
+        o.hidden = !!hide;
+        o.disabled = !!hide;
+      });
+      if (node.selectedOptions[0] && node.selectedOptions[0].disabled) node.value = "";
+      node.options[0].textContent = g ? "Every server in group " + g : "Every server";
+    };
+    scope.addEventListener("change", sync);
+    sync();
+  }
+
+  // a drop-down that applies at once (its button is for browsers without scripts)
+  document.querySelectorAll("select[data-autosubmit]").forEach(function (sel) {
+    sel.addEventListener("change", function () { sel.form.submit(); });
+  });
 })();

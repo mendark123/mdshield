@@ -17,7 +17,7 @@
   </section>
   <section class="panel">
     <h2>Change these settings</h2>
-    <p>Turn lists on or off in the blocklists file. Countries are set in <code>[countries]</code> in the <a href="{{$.Base}}/config">configuration</a>.</p>
+    <p>Turn lists on or off in the blocklists file{{if $v.Replaced}} (lists marked "central panel" are changed in the panel){{end}}. Countries are set in <code>[countries]</code> in the <a href="{{$.Base}}/config">configuration</a>.</p>
     <div class="buttons">
       <a class="btn" href="{{$.Base}}/feeds/edit">Edit blocklists</a>
       <form method="post" action="{{$.Base}}/feeds/update">
@@ -35,7 +35,7 @@
     <thead><tr><th>List</th><th>Networks</th><th>Updated</th><th>Status</th><th class="hide-sm">Source</th></tr></thead>
     <tbody>{{range $v.Lists}}
       <tr class="{{if not .Enabled}}idle{{end}}">
-        <td><strong>{{.Name}}</strong></td>
+        <td><strong>{{.Name}}</strong>{{if .Panel}} <span class="tag" title="Assigned by the central panel: change it there">central panel</span>{{end}}</td>
         <td>{{.Entries}}{{if .Skipped}} <span class="muted small">({{.Skipped}} private ignored)</span>{{end}}</td>
         <td>{{if .LastSuccess.IsZero}}<span class="muted">never</span>{{else}}{{ago .LastSuccess}}{{end}}</td>
         <td>{{if not .Enabled}}<span class="tag">disabled</span>{{else if .Error}}<span class="tag bad">failed</span> <span class="small">{{.Error}}</span>{{else if .LastSuccess.IsZero}}<span class="tag">waiting</span>{{else}}<span class="tag good">ok</span>{{end}}</td>
@@ -44,6 +44,7 @@
     </tbody>
   </table>
   {{else}}<p class="empty">No lists configured. <a href="{{$.Base}}/feeds/edit">Edit blocklists</a> to add one.</p>{{end}}
+  {{with $v.Replaced}}<p class="field-help">Replaced by a list from the central panel (same name or address), so not used from this server's own file: {{range $local, $panel := .}}<span class="mono">{{$local}}</span>{{if ne $local $panel}} (by {{$panel}}){{end}} {{end}}</p>{{end}}
   {{if or $v.Deny $v.AllowOnly}}<p class="files"><a href="https://db-ip.com" rel="noopener">IP Geolocation by DB-IP</a></p>{{end}}
 </section>
 {{end}}

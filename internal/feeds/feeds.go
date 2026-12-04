@@ -179,6 +179,7 @@ type Status struct {
 	Entries     int       `json:"entries"`
 	Skipped     int       `json:"skipped"`
 	Error       string    `json:"error,omitempty"`
+	Panel       bool      `json:"panel,omitempty"` // assigned by the central panel
 }
 
 // Store keeps caches and status under dir (state_dir/feeds).
@@ -320,7 +321,7 @@ func (s *Store) Statuses(cfg *config.Config) []Status {
 	var out []Status
 	for _, b := range cfg.Blocklist {
 		st := m[b.Name]
-		st.Name, st.Kind, st.Source, st.Enabled = b.Name, "blocklist", b.URL, b.IsEnabled()
+		st.Name, st.Kind, st.Source, st.Enabled, st.Panel = b.Name, "blocklist", b.URL, b.IsEnabled(), b.Panel
 		out = append(out, st)
 	}
 	if cfg.Countries.Active() {

@@ -324,6 +324,17 @@ SHID=$(curl -sk -b $CJ $CU/shared | grep -o 'name="id" value="[0-9a-f]*"' | head
 curl -sk -b $CJ -c $CJ -o /dev/null -d "csrf=$(csrf)&op=remove&id=$SHID" $CU/shared
 for i in $(seq 1 20); do nft get element inet mdshield allow4 { 192.0.2.120 } >/dev/null 2>&1 || break; sleep 0.5; done
 check "removed shared entry leaves nft"    "! nft get element inet mdshield allow4 { 192.0.2.120 } >/dev/null 2>&1"
+curl -sk -b $CJ -c $CJ -o /dev/null --data-urlencode "csrf=$(csrf)" -d "op=save&name=e2e-panel-list&url=https://192.0.2.1/e2e.txt&interval=6h&enabled=on&t=all" $CU/blocklists/save
+for i in $(seq 1 20); do grep -q e2e-panel-list $T/cdir/blocklists.toml 2>/dev/null && break; sleep 0.5; done
+check "panel blocklist reaches the server"  "grep -q 'enabled  = true' $T/cdir/blocklists.toml && ! grep -q e2e-panel-list $T/blocklists.toml"
+check "server marks it as from the panel"  "curl -sk -b $CJ $CU/server/$SID/ui/feeds | grep -A1 'e2e-panel-list' | grep -q 'central panel'"
+check "panel shows it per server"          "curl -sk -b $CJ $CU/blocklists | grep -q 'e2e-panel-list'"
+BID=$(curl -sk -b $CJ $CU/blocklists | grep -o '/blocklists/edit/[0-9a-f]*' | head -1 | cut -d/ -f4)
+curl -sk -b $CJ -c $CJ -o /dev/null --data-urlencode "csrf=$(csrf)" -d "id=$BID&node=$SID" $CU/blocklists/toggle
+for i in $(seq 1 20); do grep -q 'enabled  = false' $T/cdir/blocklists.toml && break; sleep 0.5; done
+check "turned off on one server"           "grep -q 'enabled  = false' $T/cdir/blocklists.toml"
+curl -sk -b $CJ -c $CJ -o /dev/null --data-urlencode "csrf=$(csrf)" -d "id=$BID&node=$SID" $CU/blocklists/toggle
+for i in $(seq 1 20); do grep -q 'enabled  = true' $T/cdir/blocklists.toml && break; sleep 0.5; done
 check "look up runs on the server"         "curl -sk -b $CJ '$CU/search?ip=192.0.2.99' | grep -q 'temporary'"
 for i in 1 2 3; do echo "Dec  1 10:00:0$i web1 sshd[77]: Failed password for root from 198.18.0.98 port 4000 ssh2" >> $T/secure; done
 for i in $(seq 1 20); do curl -sk -b $CJ $CU/bans | grep -q '198.18.0.98' && break; sleep 0.5; done
@@ -347,6 +358,8 @@ check "backup page lists nothing broken"   "curl -sk -b $CJ $CU/backup | grep -q
 $S -c $T/mdshield.toml leave > $T/leave.out 2>&1
 check "leave disables the connection"      "grep -A3 '^\[central\]' $T/mdshield.toml | grep -q 'enabled = false'"
 check "leave deletes the certificate"      "[ ! -e $T/cdir/node.key ]"
+check "leave keeps the panel's blocklists"  "grep -q 'e2e-panel-list' $T/blocklists.toml && grep -q 'kept after leaving' $T/blocklists.toml && [ ! -e $T/cdir/blocklists.toml ]"
+check "config still valid after leave"     "$S -c $T/mdshield.toml check >/dev/null 2>&1"
 kill $DPC $CP 2>/dev/null; wait $DPC $CP 2>/dev/null
 for f in $T/mdshield.toml; do sed -i '/^\[central\]/,$d' $f; done
 

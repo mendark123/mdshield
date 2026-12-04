@@ -8,6 +8,13 @@
   with a test button. Choose which events are e-mailed (`[alerts] notify`):
   offline, firewall off, testing mode, another firewall, failed update.
   The settings apply at once and are kept in `data_dir/settings.json`.
+- Blocklists in the panel: assign each list to all servers, groups or
+  single servers, turn it off on single servers, and see every list on every
+  server (addresses, download errors, refusals) in one table. Servers
+  download the lists themselves and keep them without the panel; a panel
+  list replaces a local list with the same name or URL. Import the lists a
+  server already uses. `mdshield leave` keeps the panel's lists in the
+  local blocklists.toml.
 
 ## 0.2.0 (2026-12-04)
 

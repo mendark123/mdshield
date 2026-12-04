@@ -263,15 +263,42 @@ func cmdLeave(cfgPath string) error {
 	if err != nil {
 		return err
 	}
+	// the panel's blocklists stay: they move into the local blocklists.toml
+	kept := 0
+	if data, err := os.ReadFile(filepath.Join(cfg.Central.Dir, config.PanelBlocklistsFile)); err == nil {
+		panel, err := config.ParseBlocklists(data)
+		if err != nil {
+			return fmt.Errorf("the panel's blocklists cannot be read, nothing changed: %w", err)
+		}
+		if len(panel) > 0 {
+			local, err := os.ReadFile(cfg.Paths.Blocklists)
+			if err != nil && !os.IsNotExist(err) {
+				return err
+			}
+			out := config.AdoptBlocklists(string(local), panel, "From the MDShield central panel, kept after leaving it on "+time.Now().Format("2006-01-02"))
+			if _, err := config.ParseBlocklists([]byte(out)); err != nil {
+				return fmt.Errorf("keeping the panel's blocklists failed, nothing changed: %w", err)
+			}
+			if err := lists.WriteAtomic(cfg.Paths.Blocklists, []byte(out), 0o644); err != nil {
+				return err
+			}
+			kept = len(panel)
+		}
+	}
 	if err := writeKeepMode(cfgPath, []byte(config.SetKeys(string(text), "central", [][2]string{{"enabled", "false"}}))); err != nil {
 		return err
 	}
 	for _, f := range []string{central.NodeKeyFile, central.NodeCertFile, central.CAFile,
-		engine.SharedAllowFile, engine.SharedDenyFile, engine.SharedVersionFile} {
+		engine.SharedAllowFile, engine.SharedDenyFile, engine.SharedVersionFile,
+		config.PanelBlocklistsFile, engine.BundleVersionFile} {
 		os.Remove(filepath.Join(cfg.Central.Dir, f))
 	}
 	api.NewClient(cfg.Paths.Socket).Reload()
-	fmt.Println("Disconnected from the panel and deleted this server's panel certificate and shared lists.\nRemove the server in the panel too, if it is still listed.")
+	fmt.Println("Disconnected from the panel and deleted this server's panel certificate and shared lists.")
+	if kept > 0 {
+		fmt.Printf("The panel's %d %s now in %s and stay in use.\n", kept, plural(kept, "blocklist is", "blocklists are"), cfg.Paths.Blocklists)
+	}
+	fmt.Println("Remove the server in the panel too, if it is still listed.")
 	return nil
 }
 

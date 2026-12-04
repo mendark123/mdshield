@@ -117,6 +117,7 @@ const (
 	SharedAllowFile   = "shared-allow.list"
 	SharedDenyFile    = "shared-deny.list"
 	SharedVersionFile = "shared.version"
+	BundleVersionFile = "bundle.version" // blocklists from the panel
 )
 
 // SharedPath returns the panel-managed list for "allow" or "deny", or ""
@@ -737,11 +738,18 @@ type Status struct {
 	TempAllow       []state.Temp  `json:"temp_allow"`
 	RecentBans      []state.Event `json:"recent_bans"`
 	BansLast24h     int           `json:"bans_last_24h"`
+	// Blocklists and their download state (the panel shows them per server).
+	Blocklists []feeds.Status `json:"blocklists,omitempty"`
 }
 
 // GetStatus collects the dashboard snapshot.
 func (e *Engine) GetStatus() (Status, error) {
 	var s Status
+	for _, f := range e.Feeds().Statuses(e.Cfg) {
+		if f.Kind == "blocklist" {
+			s.Blocklists = append(s.Blocklists, f)
+		}
+	}
 	s.Active = live()
 	s.Testing = e.Cfg.General.Testing
 	if _, d, ok := e.Pending(); ok {

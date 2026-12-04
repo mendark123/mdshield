@@ -25,20 +25,23 @@ import (
 
 // Node is one enrolled server.
 type Node struct {
-	ID       string              `json:"id"`
-	Name     string              `json:"name"`
-	Group    string              `json:"group"`
-	CertFP   string              `json:"cert_fp"`
-	Enrolled time.Time           `json:"enrolled"`
-	LastSeen time.Time           `json:"last_seen"`
-	Addr     string              `json:"addr"`
-	Hostname string              `json:"hostname"`
-	Version  string              `json:"version"`
-	Policy   Policy              `json:"policy"`
-	Shared   string              `json:"shared_version,omitempty"`
-	Boot     int64               `json:"boot"`
-	LastSeq  uint64              `json:"last_seq"`
-	Status   *api.StatusResponse `json:"status,omitempty"`
+	ID          string              `json:"id"`
+	Name        string              `json:"name"`
+	Group       string              `json:"group"`
+	CertFP      string              `json:"cert_fp"`
+	Enrolled    time.Time           `json:"enrolled"`
+	LastSeen    time.Time           `json:"last_seen"`
+	Addr        string              `json:"addr"`
+	Hostname    string              `json:"hostname"`
+	Version     string              `json:"version"`
+	Policy      Policy              `json:"policy"`
+	Shared      string              `json:"shared_version,omitempty"`
+	Bundle      string              `json:"bundle_version,omitempty"`
+	BundleOK    bool                `json:"bundle_ok,omitempty"`
+	BundleError string              `json:"bundle_error,omitempty"`
+	Boot        int64               `json:"boot"`
+	LastSeq     uint64              `json:"last_seq"`
+	Status      *api.StatusResponse `json:"status,omitempty"`
 }
 
 // Online reports whether the server synced recently.
@@ -88,18 +91,20 @@ const (
 type Store struct {
 	dir string
 
-	mu     sync.Mutex
-	nodes  map[string]*Node
-	groups map[string]*Group
-	shared []SharedEntry
-	events []FleetEvent // oldest first
-	dirty  bool
+	mu         sync.Mutex
+	nodes      map[string]*Node
+	groups     map[string]*Group
+	shared     []SharedEntry
+	blocklists []SharedBlocklist
+	events     []FleetEvent // oldest first
+	dirty      bool
 }
 
 type stateFile struct {
-	Nodes  []*Node       `json:"nodes"`
-	Groups []*Group      `json:"groups"`
-	Shared []SharedEntry `json:"shared,omitempty"`
+	Nodes      []*Node           `json:"nodes"`
+	Groups     []*Group          `json:"groups"`
+	Shared     []SharedEntry     `json:"shared,omitempty"`
+	Blocklists []SharedBlocklist `json:"blocklists,omitempty"`
 }
 
 // OpenStore loads the data directory (created if needed).
@@ -119,6 +124,7 @@ func OpenStore(dir string) (*Store, error) {
 		s.groups[g.Name] = g
 	}
 	s.shared = st.Shared
+	s.blocklists = st.Blocklists
 	if s.groups[DefaultGroup] == nil {
 		s.groups[DefaultGroup] = &Group{Name: DefaultGroup}
 	}
@@ -163,6 +169,7 @@ func (s *Store) Save() error {
 		st.Groups = append(st.Groups, &cp)
 	}
 	st.Shared = append([]SharedEntry(nil), s.shared...)
+	st.Blocklists = append([]SharedBlocklist(nil), s.blocklists...)
 	events := append([]FleetEvent(nil), s.events...)
 	s.dirty = false
 	s.mu.Unlock()
@@ -260,6 +267,7 @@ func (s *Store) SetGroup(id, group string) error {
 func (s *Store) Remove(id string) error {
 	s.mu.Lock()
 	delete(s.nodes, id)
+	s.forgetAssigned(id, "")
 	s.touch()
 	s.mu.Unlock()
 	return s.Save()
@@ -313,6 +321,7 @@ func (s *Store) DeleteGroup(name string) error {
 		}
 	}
 	delete(s.groups, name)
+	s.forgetAssigned("", name)
 	s.touch()
 	s.mu.Unlock()
 	return s.Save()

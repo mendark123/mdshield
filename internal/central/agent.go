@@ -41,6 +41,9 @@ type Agent struct {
 	// install a new one (write the files, reload the firewall).
 	SharedVersion func() string
 	ApplyShared   func(SharedLists) error
+	// The bundle (blocklists from the panel), the same way.
+	BundleVersion func() string
+	ApplyBundle   func(Bundle) error
 
 	mu     sync.Mutex
 	client *http.Client
@@ -104,6 +107,7 @@ func (a *Agent) Run(ctx context.Context) {
 		failing       bool
 		online        bool // last sync succeeded
 		refusedShared bool
+		bundleErr     string // why the last bundle was not installed
 		key           string // url + dir: rebuild the client when they change
 		client        *http.Client
 	)
@@ -139,7 +143,12 @@ func (a *Agent) Run(ctx context.Context) {
 		if a.SharedVersion != nil {
 			sharedHave = a.SharedVersion()
 		}
+		bundleHave := ""
+		if a.BundleVersion != nil {
+			bundleHave = a.BundleVersion()
+		}
 		req := SyncRequest{Hostname: host, Version: a.Version, Boot: a.Boot, Shared: sharedHave, SharedOK: a.ApplyShared != nil,
+			Bundle: bundleHave, BundleOK: a.ApplyBundle != nil, BundleError: bundleErr,
 			Policy: Policy{ReadOnly: cfg.ReadOnly, AllowConfig: cfg.AllowConfig && !cfg.ReadOnly},
 			Status: a.status(), Events: evs, Results: results}
 		resp, err := a.post(ctx, client, cfg.URL, req)
@@ -182,6 +191,20 @@ func (a *Agent) Run(ctx context.Context) {
 					slog.Error("applying the panel's shared lists failed", "err", err)
 				} else {
 					slog.Info("shared lists from the panel applied", "version", resp.Shared.Version)
+				}
+			}
+		}
+		if resp.Bundle != nil && a.ApplyBundle != nil {
+			switch {
+			case cfg.ReadOnly:
+				bundleErr = "this server is view only for the panel ([central] read_only = true)"
+			default:
+				if err := a.ApplyBundle(*resp.Bundle); err != nil {
+					bundleErr = err.Error()
+					slog.Error("applying the panel's blocklists failed", "err", err)
+				} else {
+					bundleErr = ""
+					slog.Info("blocklists from the panel applied", "version", resp.Bundle.Version)
 				}
 			}
 		}

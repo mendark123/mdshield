@@ -174,6 +174,13 @@ func (s *Server) Handler() http.Handler {
 	m.HandleFunc("POST /backup/download", a(s.backupDownload))
 	m.HandleFunc("GET /shared", a(s.sharedPage))
 	m.HandleFunc("POST /shared", a(s.sharedPost))
+	m.HandleFunc("GET /blocklists", a(s.blocklistsPage))
+	m.HandleFunc("POST /blocklists/toggle", a(s.blocklistToggle))
+	m.HandleFunc("GET /blocklists/new", a(s.blocklistNew))
+	m.HandleFunc("GET /blocklists/import", a(s.blocklistImport))
+	m.HandleFunc("POST /blocklists/import", a(s.blocklistImport))
+	m.HandleFunc("GET /blocklists/edit/{id}", a(s.blocklistEdit))
+	m.HandleFunc("POST /blocklists/save", a(s.blocklistPost))
 	m.HandleFunc("GET /groups", a(s.groupsPage))
 	m.HandleFunc("POST /groups", a(s.groupsPost))
 	m.HandleFunc("GET /server/{id}", a(s.nodePage))
@@ -205,7 +212,7 @@ type page struct {
 func (s *Server) loadTemplates() error {
 	funcs := s.funcs()
 	s.pages = map[string]*template.Template{}
-	for _, n := range []string{"login", "overview", "node", "bans", "search", "activity", "add", "groups", "shared", "backup", "settings"} {
+	for _, n := range []string{"login", "overview", "node", "bans", "search", "activity", "add", "groups", "shared", "backup", "settings", "blocklists", "blocklist", "blimport"} {
 		files := []string{"templates/layout.html", "templates/rail.html", "templates/" + n + ".html"}
 		if n == "login" {
 			files = []string{"templates/bare.html", "templates/login.html"}

@@ -347,6 +347,19 @@ in `/etc/mdshield/central/shared-*.list`, apart from its own lists, and shows
 them marked "central panel". Offline servers catch up when they reconnect;
 servers with `read_only = true` refuse them.
 
+**Blocklists.** Blocklists can be managed in the panel too (Blocklists):
+each one applies to all servers, groups or single servers (several at
+once), and can be turned off on single servers. The panel sends only the
+definition; every server downloads the list itself and keeps it in
+`/etc/mdshield/central/blocklists.toml`, so it stays protected if the panel
+is unreachable. A panel list replaces a server's own list with the same name
+or URL (nothing is downloaded twice, and turning it off on a server turns
+off its own copy too). The page shows every list on every server: entries,
+download errors, servers that refused it. "Start from a server's
+blocklists" brings the lists a server already uses into the panel.
+`mdshield leave` moves the panel's lists into the server's own
+`blocklists.toml`, so they stay in use.
+
 **Updates.** Every server checks for a new MDShield package every 6 hours
 (and on request, from its overview page). The panel marks servers with a
 new version and updates them one by one or all at once. The update runs

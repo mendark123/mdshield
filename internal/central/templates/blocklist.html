@@ -1,0 +1,104 @@
+{{define "content"}}
+{{$d := .Data}}
+<header class="head">
+  <h1>{{if $d.New}}New blocklist{{else}}{{$d.List.Name}}{{end}}</h1>
+  <p><a href="/blocklists">Blocklists</a>. Each server downloads the list itself, at the interval set here.</p>
+</header>
+
+{{if .Viewer}}<div class="cf-body">{{else}}<form method="post" action="/blocklists/save" class="cf-body" id="bl-form">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  <input type="hidden" name="id" value="{{$d.List.ID}}">
+  {{range $d.Targets}}<input type="hidden" name="t" value="{{.Value}}">{{end}}
+  {{range $d.Excluded}}<input type="hidden" name="x" value="{{.Value}}">{{end}}{{end}}
+
+  <section class="panel" aria-labelledby="h-list">
+    <h2 id="h-list">The list</h2>
+    <div class="cf-group">
+      <div class="cf-row">
+        <div class="cf-label"><label for="name">Name</label></div>
+        <div class="cf-input"><input type="text" id="name" name="name" value="{{$d.List.Name}}" class="mono" spellcheck="false" required pattern="[a-z0-9][a-z0-9_\-]{0,40}"{{if $.Viewer}} readonly{{end}}>
+          <span class="cf-hint">Lowercase letters, digits, - and _. A server's own list with this name is replaced by this one.</span></div>
+      </div>
+      <div class="cf-row">
+        <div class="cf-label"><label for="url">Address</label></div>
+        <div class="cf-input"><input type="text" id="url" name="url" value="{{$d.List.URL}}" class="mono" spellcheck="false" required placeholder="https://www.spamhaus.org/drop/drop_v4.json"{{if $.Viewer}} readonly{{end}}></div>
+      </div>
+      <div class="cf-row">
+        <div class="cf-label"><label for="format">Format</label></div>
+        <div class="cf-input"><select id="format" name="format"{{if $.Viewer}} disabled{{end}}>
+          <option value="auto"{{if ne $d.List.Format "dshield"}} selected{{end}}>auto: one address or network per line, CSV, JSON</option>
+          <option value="dshield"{{if eq $d.List.Format "dshield"}} selected{{end}}>dshield: DShield block.txt</option></select></div>
+      </div>
+      <div class="cf-row">
+        <div class="cf-label"><label for="interval">Download every</label></div>
+        <div class="cf-input"><input type="text" id="interval" name="interval" value="{{$d.List.Interval}}" class="mono cf-short" spellcheck="false"{{if $.Viewer}} readonly{{end}}>
+          <span class="cf-hint">At least 1h; respect what the provider asks for.</span></div>
+      </div>
+      <div class="cf-row">
+        <div class="cf-label"><label for="max_entries">Max entries</label></div>
+        <div class="cf-input"><input type="text" id="max_entries" name="max_entries" value="{{if $d.List.MaxEntries}}{{$d.List.MaxEntries}}{{end}}" class="mono cf-short" inputmode="numeric" placeholder="200000"{{if $.Viewer}} readonly{{end}}>
+          <span class="cf-hint">A larger download is refused, the previous data stays.</span></div>
+      </div>
+      <div class="cf-row">
+        <div class="cf-label"><label for="enabled">In use</label></div>
+        <div class="cf-input"><label class="cf-switch"><input type="checkbox" id="enabled" name="enabled"{{if $d.List.Enabled}} checked{{end}}{{if $.Viewer}} disabled{{end}}><span class="cf-on">On</span><span class="cf-off">Off</span></label>
+          <span class="cf-hint">Off: the servers keep the entry but do not use it.</span></div>
+      </div>
+      <div class="cf-row">
+        <div class="cf-label"><label for="comment">Note</label></div>
+        <div class="cf-input"><input type="text" id="comment" name="comment" value="{{$d.List.Comment}}" maxlength="200"{{if $.Viewer}} readonly{{end}}></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="panel" aria-labelledby="h-where">
+    <h2 id="h-where">Servers</h2>
+    <div class="cf-group">
+      <div class="cf-help"><p>The list applies to every server covered by one of these. Several are allowed: a group and a server of another group, say.</p></div>
+      {{if $d.Targets}}
+      <ul class="chips" aria-label="Applies to">
+        {{range $i, $t := $d.Targets}}<li class="chip">{{$t.Label}}{{if not $.Viewer}} <button class="chip-x" name="op" value="del_target:{{$i}}" formnovalidate aria-label="Remove {{$t.Label}}">×</button>{{end}}</li>{{end}}
+      </ul>
+      {{else}}<p class="cf-note">Not assigned to any server yet.</p>{{end}}
+      {{if not $.Viewer}}
+      <div class="bl-pick">
+        <label>Servers<select name="pick_scope" id="pick-scope">
+          <option value="all">All servers</option>
+          {{range $d.Groups}}<option value="g:{{.Name}}">Group {{.Name}}</option>{{end}}
+        </select></label>
+        <label>Which<select name="pick_node" id="pick-node">
+          <option value="">Every server in it</option>
+          {{range $d.Nodes}}<option value="{{.ID}}" data-group="{{.Group}}">{{.Name}} (group {{.Group}})</option>{{end}}
+        </select></label>
+        <button class="btn quiet" name="op" value="add_target" formnovalidate>Add</button>
+      </div>
+      {{end}}
+    </div>
+
+    <div class="cf-group">
+      <div class="cf-help"><p>Turned off on these servers, even if they are covered above (an internal server, say). A server's own list of the same name is off there too.</p></div>
+      {{if $d.Excluded}}
+      <ul class="chips" aria-label="Turned off on">
+        {{range $d.Excluded}}<li class="chip chip-off">{{.Label}}{{if not $.Viewer}} <button class="chip-x" name="op" value="include:{{.Value}}" formnovalidate aria-label="Turn it on again on {{.Label}}">×</button>{{end}}</li>{{end}}
+      </ul>
+      {{end}}
+      {{if and $d.Assigned (not $.Viewer)}}
+      <div class="bl-pick">
+        <label>Turn off on<select name="exclude_node">
+          {{range $d.Assigned}}<option value="{{.ID}}">{{.Name}} (group {{.Group}})</option>{{end}}
+        </select></label>
+        <button class="btn quiet" name="op" value="exclude" formnovalidate>Turn off here</button>
+      </div>
+      {{else if not $d.Excluded}}<p class="cf-hint">None.</p>{{end}}
+    </div>
+  </section>
+
+  {{if not .Viewer}}
+  <div class="cf-bar">
+    {{if not $d.New}}<button class="btn quiet danger" name="op" value="delete" formnovalidate data-confirm="Delete {{$d.List.Name}} from the panel? The servers stop using it (their own list of the same name applies again).">Delete</button>{{end}}
+    <span class="cf-count">Nothing changes on the servers until you save.</span>
+    <a class="btn quiet" href="/blocklists">Cancel</a>
+    <button class="btn" name="op" value="save">Save</button>
+  </div>
+</form>{{else}}</div>{{end}}
+{{end}}

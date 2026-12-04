@@ -9,6 +9,7 @@ import (
 	"net/netip"
 	"net/url"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -112,6 +113,10 @@ type Config struct {
 	Paths      Paths       `toml:"paths"`
 	Web        Web         `toml:"web"`
 	Central    Central     `toml:"central"`
+
+	// PanelReplaced lists the local blocklists that a blocklist from the
+	// central panel replaces (same name or same URL): local name -> panel name.
+	PanelReplaced map[string]string `toml:"-"`
 }
 
 // Central connects this server to an MDShield central panel. Set it up
@@ -133,6 +138,7 @@ type Blocklist struct {
 	Interval   Duration `toml:"interval"`
 	MaxEntries int      `toml:"max_entries"`
 	Enabled    *bool    `toml:"enabled"`
+	Panel      bool     `toml:"-"` // from the central panel
 }
 
 // IsEnabled reports whether the list is enabled (default true).
@@ -461,7 +467,53 @@ func Load(path string) (*Config, error) {
 	} else if !os.IsNotExist(err) {
 		return nil, err
 	}
+	if c.Central.Enabled && c.Central.Dir != "" {
+		p := filepath.Join(c.Central.Dir, PanelBlocklistsFile)
+		if data, err := os.ReadFile(p); err == nil {
+			panel, err := ParseBlocklists(data)
+			if err != nil {
+				return nil, fmt.Errorf("%s: %w", p, err)
+			}
+			c.Blocklist, c.PanelReplaced = MergePanelBlocklists(c.Blocklist, panel)
+		} else if !os.IsNotExist(err) {
+			return nil, err
+		}
+	}
 	return c, nil
+}
+
+// PanelBlocklistsFile holds the blocklists the central panel assigns to
+// this server, in the [central] directory. The agent writes it.
+const PanelBlocklistsFile = "blocklists.toml"
+
+// MergePanelBlocklists adds the panel's blocklists to the local ones. A
+// panel list replaces a local list with the same name or the same URL, so
+// nothing is downloaded twice and the panel decides (it may also turn a
+// list off on this server).
+func MergePanelBlocklists(local, panel []Blocklist) ([]Blocklist, map[string]string) {
+	byName, byURL := map[string]string{}, map[string]string{}
+	for _, p := range panel {
+		byName[p.Name] = p.Name
+		byURL[p.URL] = p.Name
+	}
+	replaced := map[string]string{}
+	var out []Blocklist
+	for _, l := range local {
+		if n, ok := byName[l.Name]; ok {
+			replaced[l.Name] = n
+			continue
+		}
+		if n, ok := byURL[l.URL]; ok {
+			replaced[l.Name] = n
+			continue
+		}
+		out = append(out, l)
+	}
+	for _, p := range panel {
+		p.Panel = true
+		out = append(out, p)
+	}
+	return out, replaced
 }
 
 // ParseBlocklists decodes and validates a blocklists file.

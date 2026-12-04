@@ -20,15 +20,17 @@ import (
 	"github.com/mendark123/mdshield/internal/api"
 	"github.com/mendark123/mdshield/internal/auth"
 	"github.com/mendark123/mdshield/internal/config"
+	"github.com/mendark123/mdshield/internal/feeds"
 	"github.com/mendark123/mdshield/internal/update"
 )
 
 // fakeAPI stands in for a server's local API: it records requests and
 // answers a few endpoints.
 type fakeAPI struct {
-	name string
-	mu   sync.Mutex
-	got  []string // "METHOD path body"
+	name   string
+	mu     sync.Mutex
+	got    []string // "METHOD path body"
+	bundle func() Bundle
 }
 
 func (f *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -39,7 +41,21 @@ func (f *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	switch {
 	case r.URL.Path == "/v1/status":
-		json.NewEncoder(w).Encode(api.StatusResponse{Hostname: f.name, Version: "test"})
+		st := api.StatusResponse{Hostname: f.name, Version: "test"}
+		if f.bundle != nil {
+			// every list from the panel downloaded, 100 addresses each
+			bl, _ := config.ParseBlocklists([]byte(f.bundle().Blocklists))
+			for _, b := range bl {
+				fs := feeds.Status{Name: b.Name, Kind: "blocklist", Enabled: b.IsEnabled(), Panel: true}
+				if b.IsEnabled() {
+					fs.Entries, fs.LastSuccess = 100, time.Now()
+				}
+				st.Blocklists = append(st.Blocklists, fs)
+			}
+		}
+		json.NewEncoder(w).Encode(st)
+	case r.URL.Path == "/v1/blocklists" && r.Method == "GET":
+		json.NewEncoder(w).Encode(api.TextResponse{Text: "[[blocklist]]\nname = \"spamhaus-drop\"\nurl = \"https://www.spamhaus.org/drop/drop_v4.json\"\ninterval = \"24h\"\n\n[[blocklist]]\nname = \"cins-army\"\nurl = \"https://cinsscore.com/list/ci-badguys.txt\"\nenabled = false\n"})
 	case r.URL.Path == "/v1/lists/deny" && r.Method == "GET":
 		json.NewEncoder(w).Encode([]api.ListEntry{{IP: "198.51.100.9", Comment: "on " + f.name}})
 	case r.Method == "POST":
@@ -62,6 +78,7 @@ func (f *fakeAPI) requests(prefix string) []string {
 }
 
 type testAgent struct {
+	bundle Bundle // what the panel installed
 	api    *fakeAPI
 	cfg    config.Central
 	events []api.Event
@@ -104,7 +121,18 @@ func startAgent(t *testing.T, name, panel, token string, readOnly bool) *testAge
 		wake: make(chan struct{}, 1)}
 	ctx, cancel := context.WithCancel(context.Background())
 	a.cancel = cancel
-	ag := &Agent{Version: "test", Boot: 1, Handler: a.api, Events: a.since, Wake: a.wake, Config: func() config.Central { return a.cfg }}
+	a.api.bundle = func() Bundle { a.mu.Lock(); defer a.mu.Unlock(); return a.bundle }
+	ag := &Agent{Version: "test", Boot: 1, Handler: a.api, Events: a.since, Wake: a.wake, Config: func() config.Central { return a.cfg },
+		BundleVersion: func() string { a.mu.Lock(); defer a.mu.Unlock(); return a.bundle.Version },
+		ApplyBundle: func(b Bundle) error {
+			if _, err := config.ParseBlocklists([]byte(b.Blocklists)); err != nil {
+				return err
+			}
+			a.mu.Lock()
+			a.bundle = b
+			a.mu.Unlock()
+			return nil
+		}}
 	go ag.Run(ctx)
 	t.Cleanup(cancel)
 	return a

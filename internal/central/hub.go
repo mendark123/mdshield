@@ -127,6 +127,13 @@ func (h *Hub) WakeAll() {
 	h.mu.Unlock()
 }
 
+// Wake ends the waiting sync of one server.
+func (h *Hub) Wake(id string) {
+	h.mu.Lock()
+	h.wakeLocked(id)
+	h.mu.Unlock()
+}
+
 // Pending reports how many requests wait for a server.
 func (h *Hub) Pending(id string) int {
 	h.mu.Lock()
@@ -321,6 +328,7 @@ func (h *Hub) sync(w http.ResponseWriter, r *http.Request) {
 		x.Hostname, x.Version, x.Policy = req.Hostname, req.Version, req.Policy
 		if !req.Push {
 			x.Shared = req.Shared
+			x.Bundle, x.BundleOK, x.BundleError = req.Bundle, req.BundleOK, req.BundleError
 		}
 		if req.Status != nil {
 			x.Status = req.Status
@@ -339,7 +347,8 @@ func (h *Hub) sync(w http.ResponseWriter, r *http.Request) {
 	h.Store.AddEvents(fresh)
 	h.shareBans(n, fresh)
 	h.deliver(n, req.Results)
-	// The shared lists go out whenever the server's version differs.
+	// The shared lists and the bundle go out whenever the server's version
+	// differs.
 	shared := func() *SharedLists {
 		if req.Push || !req.SharedOK {
 			return nil
@@ -351,30 +360,49 @@ func (h *Hub) sync(w http.ResponseWriter, r *http.Request) {
 		}
 		return &want
 	}
+	bundle := func() *Bundle {
+		if req.Push || !req.BundleOK {
+			return nil
+		}
+		cur, _ := h.Store.Node(n.ID)
+		want := h.Store.BundleFor(cur)
+		if want.Version == req.Bundle {
+			return nil
+		}
+		return &want
+	}
 	if req.Push || !wasOnline {
 		// Pushes are answered at once; so is the first sync after being
 		// offline, so the server knows right away that it is connected.
-		reply(w, SyncResponse{AckSeq: ack, Shared: shared()})
+		reply(w, SyncResponse{AckSeq: ack, Shared: shared(), Bundle: bundle()})
 		return
 	}
 	// A new version goes out at once, but only once: a server that keeps
 	// reporting an older version (applying failed) gets it again only at
 	// the normal pace, never in a tight loop. Queued requests go along.
 	sharedNow := func() bool {
-		sl := shared()
-		if sl == nil {
+		sl, bd := shared(), bundle()
+		if sl == nil && bd == nil {
 			return false
 		}
+		key := ""
+		if sl != nil {
+			key += sl.Version
+		}
+		key += "/"
+		if bd != nil {
+			key += bd.Version + "b"
+		}
 		h.mu.Lock()
-		if h.sentShared[n.ID] == sl.Version {
+		if h.sentShared[n.ID] == key {
 			h.mu.Unlock()
 			return false
 		}
-		h.sentShared[n.ID] = sl.Version
+		h.sentShared[n.ID] = key
 		cmds := h.queues[n.ID]
 		delete(h.queues, n.ID)
 		h.mu.Unlock()
-		reply(w, SyncResponse{Commands: cmds, AckSeq: ack, Shared: sl})
+		reply(w, SyncResponse{Commands: cmds, AckSeq: ack, Shared: sl, Bundle: bd})
 		return true
 	}
 	if sharedNow() {
@@ -390,7 +418,7 @@ func (h *Hub) sync(w http.ResponseWriter, r *http.Request) {
 		if len(cmds) > 0 {
 			delete(h.queues, n.ID)
 			h.mu.Unlock()
-			reply(w, SyncResponse{Commands: cmds, AckSeq: ack, Shared: shared()})
+			reply(w, SyncResponse{Commands: cmds, AckSeq: ack, Shared: shared(), Bundle: bundle()})
 			return
 		}
 		ch, ok := h.wake[n.ID]
@@ -409,7 +437,7 @@ func (h *Hub) sync(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		case <-deadline.C:
-			reply(w, SyncResponse{AckSeq: ack, Shared: shared()})
+			reply(w, SyncResponse{AckSeq: ack, Shared: shared(), Bundle: bundle()})
 			return
 		case <-r.Context().Done():
 			return

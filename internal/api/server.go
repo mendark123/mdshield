@@ -709,7 +709,7 @@ func (s *Server) feeds(w http.ResponseWriter, r *http.Request) {
 	e := s.host.Engine()
 	c := e.Cfg.Countries
 	reply(w, FeedsResponse{Lists: e.Feeds().Statuses(e.Cfg), Deny: c.Deny, AllowOnly: c.AllowOnly,
-		AllowOnlyPorts: c.AllowOnlyPorts, Warnings: e.Warnings(), Attribution: feeds.Attribution})
+		AllowOnlyPorts: c.AllowOnlyPorts, Warnings: e.Warnings(), Attribution: feeds.Attribution, Replaced: e.Cfg.PanelReplaced})
 }
 
 func (s *Server) updateFeeds(w http.ResponseWriter, r *http.Request) {
