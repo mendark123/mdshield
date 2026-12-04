@@ -11,6 +11,12 @@
   list, "Downloaded by: each server itself" keeps the old behaviour. The
   blocklists table shows the panel's own download in its own column.
 
+### Fixes
+- the local web interface (port 8443) did not start on a server that has
+  blocklists from the central panel: it runs as its own user and could not
+  read `/etc/mdshield/central/blocklists.toml` (readable by root only); it
+  does not need that file, so it is skipped there
+
 ## 0.3.0 (2026-12-04)
 
 ### Central panel

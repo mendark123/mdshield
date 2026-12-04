@@ -481,7 +481,11 @@ func Load(path string) (*Config, error) {
 				return nil, fmt.Errorf("%s: %w", p, err)
 			}
 			c.Blocklist, c.PanelReplaced = MergePanelBlocklists(c.Blocklist, panel)
-		} else if !os.IsNotExist(err) {
+		} else if !os.IsNotExist(err) && !os.IsPermission(err) {
+			// The panel directory is readable by root only: the web
+			// interface (its own user) does not need these lists, it asks
+			// the daemon. Only a file that exists and cannot be read by
+			// root is an error.
 			return nil, err
 		}
 	}

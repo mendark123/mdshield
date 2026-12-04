@@ -58,3 +58,20 @@ func TestAdoptIntoEmpty(t *testing.T) {
 		t.Fatalf("%v %s", err, out)
 	}
 }
+
+func TestLoadSkipsUnreadablePanelLists(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root reads everything")
+	}
+	dir := t.TempDir()
+	cdir := dir + "/central"
+	os.Mkdir(cdir, 0o700)
+	os.WriteFile(cdir+"/"+PanelBlocklistsFile, []byte("[[blocklist]]\nname = \"x\"\nurl = \"https://example.com/x\"\n"), 0o644)
+	os.Chmod(cdir, 0o000)
+	defer os.Chmod(cdir, 0o700)
+	cfgPath := dir + "/mdshield.toml"
+	os.WriteFile(cfgPath, []byte("[central]\nenabled = true\nurl = \"https://panel.example.com:8445\"\ndir = \""+cdir+"\"\n[paths]\nblocklists = \""+dir+"/none.toml\"\n"), 0o644)
+	if _, err := Load(cfgPath); err != nil {
+		t.Fatalf("unreadable panel lists must not stop loading: %v", err)
+	}
+}
