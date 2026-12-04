@@ -335,6 +335,17 @@ for i in $(seq 1 20); do grep -q 'enabled  = false' $T/cdir/blocklists.toml && b
 check "turned off on one server"           "grep -q 'enabled  = false' $T/cdir/blocklists.toml"
 curl -sk -b $CJ -c $CJ -o /dev/null --data-urlencode "csrf=$(csrf)" -d "id=$BID&node=$SID" $CU/blocklists/toggle
 for i in $(seq 1 20); do grep -q 'enabled  = true' $T/cdir/blocklists.toml && break; sleep 0.5; done
+# a list the panel downloads once and hands to the server
+mkdir -p $T/www && printf '5.188.10.0/24\n45.155.205.0/24\n' > $T/www/list.txt
+(cd $T/www && exec python3 -m http.server 18999 --bind 127.0.0.1 > $T/www.log 2>&1) & WWW=$!
+sleep 1
+curl -sk -b $CJ -c $CJ -o /dev/null --data-urlencode "csrf=$(csrf)" -d "op=save&name=e2e-via-panel&url=http://127.0.0.1:18999/list.txt&interval=6h&enabled=on&source=panel&t=all" $CU/blocklists/save
+for i in $(seq 1 60); do nft get element inet mdshield blocklist4 { 5.188.10.7 } >/dev/null 2>&1 && break; sleep 1; done
+check "panel copy of a list reaches nft"   "nft get element inet mdshield blocklist4 { 5.188.10.7 } >/dev/null 2>&1"
+check "the list was downloaded only once"  "[ \$(grep -c 'GET /list.txt' $T/www.log) = 1 ]"
+check "server says it is the panel's copy" "curl -sk -b $CJ $CU/server/$SID/ui/feeds | grep -q 'copy from the central panel'"
+check "panel shows its own download"       "curl -sk -b $CJ $CU/blocklists | grep -q 'Downloaded by the panel'"
+kill $WWW 2>/dev/null
 check "look up runs on the server"         "curl -sk -b $CJ '$CU/search?ip=192.0.2.99' | grep -q 'temporary'"
 for i in 1 2 3; do echo "Dec  1 10:00:0$i web1 sshd[77]: Failed password for root from 198.18.0.98 port 4000 ssh2" >> $T/secure; done
 for i in $(seq 1 20); do curl -sk -b $CJ $CU/bans | grep -q '198.18.0.98' && break; sleep 0.5; done

@@ -58,6 +58,7 @@ func NewServer(cfg *Config, version string) (*Server, error) {
 	}
 	s := &Server{cfg: cfg, hub: NewHub(store, ca), allowed: allowed, version: version,
 		auth: webauth.NewManager(cfg.Users, "mdshield_central", "central", cfg.SessionTimeout.Duration)}
+	s.hub.Feeds = NewPanelFeeds(s.hub, filepath.Join(cfg.DataDir, "feeds"), version)
 	if err := s.loadTemplates(); err != nil {
 		return nil, err
 	}
@@ -118,6 +119,7 @@ func (s *Server) Serve(ctx context.Context, webLn, agentLn net.Listener) error {
 	go s.saver(ctx)
 	go NewMonitorFunc(s.hub, func() Alerts { return s.conf().Alerts }).Run(ctx)
 	go s.backupLoop(ctx)
+	go s.hub.Feeds.Run(ctx)
 	slog.Info("central panel listening", "web", "https://"+webLn.Addr().String(), "cert_sha256", fp,
 		"agents", "https://"+agentLn.Addr().String(), "ca", s.hub.CA.Fingerprint())
 	errc := make(chan error, 2)

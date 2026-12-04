@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+### Central panel
+- the panel downloads each blocklist once and hands it to the servers over
+  their panel connection, instead of every server downloading it; the
+  country data too. Servers keep their copies and download a list
+  themselves only while the panel is unreachable for more than two
+  intervals (or has not downloaded a new list within 10 minutes). Per
+  list, "Downloaded by: each server itself" keeps the old behaviour. The
+  blocklists table shows the panel's own download in its own column.
+
 ## 0.3.0 (2026-12-04)
 
 ### Central panel

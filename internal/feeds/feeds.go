@@ -180,6 +180,16 @@ type Status struct {
 	Skipped     int       `json:"skipped"`
 	Error       string    `json:"error,omitempty"`
 	Panel       bool      `json:"panel,omitempty"` // assigned by the central panel
+	// Via is where the data came from last: "panel" (the central panel's
+	// copy) or "direct" (downloaded by this server).
+	Via       string            `json:"via,omitempty"`
+	Version   string            `json:"version,omitempty"`  // of the panel's copy
+	Versions  map[string]string `json:"versions,omitempty"` // countries: per code
+	Counts    map[string]int    `json:"counts,omitempty"`   // countries: per code
+	WaitSince time.Time         `json:"wait_since,omitempty"`
+	// LastDirect is the last direct download tried while the panel was
+	// unavailable; a failed one is not retried for an hour.
+	LastDirect time.Time `json:"last_direct,omitempty"`
 }
 
 // Store keeps caches and status under dir (state_dir/feeds).
@@ -187,6 +197,9 @@ type Store struct {
 	Dir   string
 	Fetch Fetcher
 	Now   func() time.Time
+	// Panel, when set, hands out the central panel's copies: lists with
+	// source = "panel" and country data come from there first.
+	Panel Panel
 }
 
 // NewStore returns a store for the configuration's state directory.
@@ -208,6 +221,22 @@ func (s *Store) saveStatus(m map[string]Status) error {
 }
 
 func (s *Store) blPath(name string) string { return filepath.Join(s.Dir, "bl-"+name+".txt") }
+
+// BlocklistFile is the cache file of a blocklist (one network per line).
+func (s *Store) BlocklistFile(name string) string { return s.blPath(name) }
+
+// CountryFile is the cache file of a country's networks.
+func (s *Store) CountryFile(cc string) string { return s.ccPath(cc) }
+
+// StatusOf returns the saved state of a list ("countries" for the
+// country data).
+func (s *Store) StatusOf(name string) (Status, bool) {
+	st, ok := s.loadStatus()[name]
+	return st, ok
+}
+
+// CountriesKey names the country data in statuses.
+const CountriesKey = countriesKey
 func (s *Store) ccPath(cc string) string   { return filepath.Join(s.Dir, "cc-"+cc+".txt") }
 
 func writePrefixes(path string, ps []netip.Prefix) error {
@@ -337,9 +366,14 @@ func (s *Store) Statuses(cfg *config.Config) []Status {
 
 // Result summarizes an update run.
 type Result struct {
-	Updated []string
-	Errors  []error
+	Updated   []string
+	Errors    []error
+	retrySoon bool
 }
+
+// RetrySoon asks for another run in a minute: the panel is still
+// downloading a list this server has no data for yet.
+func (r Result) RetrySoon() bool { return r.retrySoon }
 
 // Changed reports whether any cache changed.
 func (r Result) Changed() bool { return len(r.Updated) > 0 }
@@ -368,43 +402,86 @@ func (s *Store) Update(ctx context.Context, cfg *config.Config, force bool) Resu
 			continue
 		}
 		st := m[b.Name]
-		if !due(st, b.Interval.Duration, b.URL) {
+		fallback := false
+		if b.FromPanel() && s.Panel != nil {
+			if s.blocklistFromPanel(ctx, b, &st, now, force, &res) {
+				m[b.Name] = st
+				continue
+			}
+			// the panel cannot help and the data is missing or too old
+			fallback = true
+			if st.Error != "" && !st.LastDirect.IsZero() && now.Sub(st.LastDirect) < retryAfter {
+				m[b.Name] = st
+				continue
+			}
+		} else if !due(st, b.Interval.Duration, b.URL) {
 			continue
 		}
+		panelErr := st.Error
 		st.Name, st.Kind, st.Source, st.LastAttempt = b.Name, "blocklist", b.URL, now
+		if fallback {
+			st.LastDirect = now
+		}
 		ps, skipped, err := s.fetchList(ctx, b)
 		if err != nil {
 			st.Error = err.Error()
+			if fallback {
+				st.Error = panelErr + "; downloading directly failed too: " + err.Error()
+			}
 			res.Errors = append(res.Errors, fmt.Errorf("blocklist %s: %w", b.Name, err))
 		} else if err := writePrefixes(s.blPath(b.Name), ps); err != nil {
 			st.Error = err.Error()
 			res.Errors = append(res.Errors, err)
 		} else {
 			st.Error, st.LastSuccess, st.Entries, st.Skipped = "", now, len(ps), skipped
+			st.Via, st.Version, st.WaitSince = "direct", "", time.Time{}
+			if fallback {
+				st.Error = panelErr + " (downloaded directly meanwhile)"
+			}
 			res.Updated = append(res.Updated, b.Name)
 		}
 		m[b.Name] = st
 	}
 	if cfg.Countries.Active() {
 		st := m[countriesKey]
+		fallback := false
+		handled := false
+		if s.Panel != nil && cfg.Countries.URL == "" { // a custom source is downloaded here
+			handled = s.countriesFromPanel(ctx, cfg, &st, now, force, &res)
+			fallback = !handled
+			if fallback && st.Error != "" && !st.LastDirect.IsZero() && now.Sub(st.LastDirect) < retryAfter {
+				handled = true
+			}
+		}
 		missing := false
 		for _, cc := range append(append([]string{}, cfg.Countries.Deny...), cfg.Countries.AllowOnly...) {
 			if _, err := os.Stat(s.ccPath(cc)); err != nil {
 				missing = true
 			}
 		}
-		if missing || due(st, cfg.Countries.Interval.Duration, st.Source) {
+		if !handled && (fallback || missing || due(st, cfg.Countries.Interval.Duration, st.Source)) {
+			panelErr := st.Error
 			st.Name, st.Kind, st.LastAttempt = countriesKey, "countries", now
+			if fallback {
+				st.LastDirect = now
+			}
 			src, n, err := s.fetchCountries(ctx, cfg)
 			if err != nil {
 				st.Error = err.Error()
+				if fallback {
+					st.Error = panelErr + "; downloading directly failed too: " + err.Error()
+				}
 				res.Errors = append(res.Errors, fmt.Errorf("country data: %w", err))
 			} else {
 				st.Error, st.LastSuccess, st.Entries, st.Source = "", now, n, src
+				st.Via, st.Versions, st.Counts, st.WaitSince = "direct", nil, nil, time.Time{}
+				if fallback {
+					st.Error = panelErr + " (downloaded directly meanwhile)"
+				}
 				res.Updated = append(res.Updated, countriesKey)
 			}
-			m[countriesKey] = st
 		}
+		m[countriesKey] = st
 	}
 	if err := s.saveStatus(m); err != nil {
 		res.Errors = append(res.Errors, err)

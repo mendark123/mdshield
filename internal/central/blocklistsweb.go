@@ -32,6 +32,7 @@ type blCell struct {
 type blRow struct {
 	List  SharedBlocklist
 	Where string // "All servers", "group web, server mail1"
+	Panel blCell // the panel's own download
 	Cells []blCell
 	On    int // servers where it is active
 }
@@ -158,7 +159,16 @@ func (s *Server) cell(b SharedBlocklist, n Node) blCell {
 		c.State, c.Short, c.Title = "waiting", "…", "Downloading on "+n.Name
 	default:
 		c.State, c.Short = "on", short(st.Entries)
-		c.Title = fmt.Sprintf("%s: %d addresses, downloaded %s", n.Name, st.Entries, st.LastSuccess.Local().Format("2006-01-02 15:04"))
+		c.Title = fmt.Sprintf("%s: %d addresses, updated %s", n.Name, st.Entries, st.LastSuccess.Local().Format("2006-01-02 15:04"))
+		switch {
+		case st.Via == "panel":
+			c.Title += ", from the panel's copy"
+		case st.Via == "direct" && b.panelSource() && st.Error != "":
+			c.State = "failed"
+			c.Title += ", downloaded by the server itself because the panel's copy was not available: " + st.Error
+		case st.Via == "direct" && b.panelSource():
+			c.Title += ", downloaded by the server itself (it takes the panel's copy at the next check)"
+		}
 	}
 	if !n.Online() && c.State == "on" {
 		c.Title += " (server offline: last known state)"
@@ -184,7 +194,7 @@ func (s *Server) blocklistsPage(w http.ResponseWriter, r *http.Request, sess *we
 		d.Groups[len(d.Groups)-1].Count++
 	}
 	for _, b := range s.hub.Store.SharedBlocklists() {
-		row := blRow{List: b, Where: s.where(b.Assign)}
+		row := blRow{List: b, Where: s.where(b.Assign), Panel: s.panelCell(b)}
 		for _, c := range d.Cols {
 			cell := s.cell(b, c.Node)
 			if cell.State == "on" {
@@ -230,8 +240,30 @@ func (s *Server) blocklistToggle(w http.ResponseWriter, r *http.Request, sess *w
 		s.hub.Log("INFO", "blocklist changed", map[string]string{"user": sess.User, "blocklist": b.Name, "server": n.Name, "change": verb})
 		s.flash(sess, true, "%s %s on %s.", b.Name, verb, n.Name)
 		s.hub.Wake(n.ID)
+		s.hub.Feeds.Trigger()
 	}
 	http.Redirect(w, r, back, http.StatusSeeOther)
+}
+
+// panelCell is the panel's own download of a list.
+func (s *Server) panelCell(b SharedBlocklist) blCell {
+	if !b.panelSource() {
+		return blCell{State: "none", Short: "direct", Title: "Every server downloads this list itself"}
+	}
+	st, ok := s.hub.Feeds.StatusOf(b.Name)
+	switch {
+	case !b.Enabled || len(b.Assign.Targets) == 0:
+		return blCell{State: "none", Short: "", Title: "Not downloaded: the list is off or not assigned"}
+	case !ok || (st.LastSuccess.IsZero() && st.Error == ""):
+		return blCell{State: "waiting", Short: "…", Title: "The panel is downloading it"}
+	case st.Error != "" && st.LastSuccess.IsZero():
+		return blCell{State: "failed", Short: "failed", Title: "The panel's download failed: " + st.Error}
+	case st.Error != "":
+		return blCell{State: "failed", Short: short(st.Entries), Title: fmt.Sprintf("%d addresses from %s; the last download failed: %s",
+			st.Entries, st.LastSuccess.Local().Format("2006-01-02 15:04"), st.Error)}
+	}
+	return blCell{State: "on", Short: short(st.Entries), Title: fmt.Sprintf("Downloaded by the panel %s: %d addresses (%d private ones left out)",
+		st.LastSuccess.Local().Format("2006-01-02 15:04"), st.Entries, st.Skipped)}
 }
 
 // ---- adding and editing one blocklist ----
@@ -301,7 +333,7 @@ func (s *Server) editData(b SharedBlocklist, isNew bool) blEditData {
 }
 
 func (s *Server) blocklistNew(w http.ResponseWriter, r *http.Request, sess *webauth.Session) {
-	b := SharedBlocklist{Enabled: true, Interval: "24h", Format: "auto", Assign: Assign{Targets: []Target{{}}}}
+	b := SharedBlocklist{Enabled: true, Interval: "24h", Format: "auto", Source: "panel", Assign: Assign{Targets: []Target{{}}}}
 	s.view(w, sess, "blocklist", "blocklists", "New blocklist", s.editData(b, true), "")
 }
 
@@ -321,7 +353,8 @@ func (s *Server) blocklistPost(w http.ResponseWriter, r *http.Request, sess *web
 	r.ParseForm()
 	b := SharedBlocklist{ID: r.PostFormValue("id"), Name: r.PostFormValue("name"), URL: r.PostFormValue("url"),
 		Format: r.PostFormValue("format"), Interval: strings.TrimSpace(r.PostFormValue("interval")),
-		Comment: r.PostFormValue("comment"), Enabled: r.PostFormValue("enabled") == "on", By: sess.User}
+		Comment: r.PostFormValue("comment"), Enabled: r.PostFormValue("enabled") == "on", By: sess.User,
+		Source: r.PostFormValue("source")}
 	isNew := b.ID == ""
 	var problems []string
 	if v := strings.TrimSpace(r.PostFormValue("max_entries")); v != "" {
@@ -370,8 +403,13 @@ func (s *Server) blocklistPost(w http.ResponseWriter, r *http.Request, sess *web
 			saved, err := s.hub.Store.SaveBlocklist(b)
 			if err == nil {
 				s.hub.Log("INFO", "blocklist saved", map[string]string{"user": sess.User, "blocklist": saved.Name, "applies_to": s.where(saved.Assign)})
-				s.flash(sess, true, "%s saved. Online servers get it within seconds and download it themselves.", saved.Name)
+				if saved.panelSource() {
+					s.flash(sess, true, "%s saved. The panel downloads it now and hands it to the servers.", saved.Name)
+				} else {
+					s.flash(sess, true, "%s saved. Online servers get it within seconds and download it themselves.", saved.Name)
+				}
 				s.hub.WakeAll()
+				s.hub.Feeds.Trigger()
 				http.Redirect(w, r, "/blocklists", http.StatusSeeOther)
 				return
 			}
@@ -471,7 +509,7 @@ func (s *Server) blocklistImport(w http.ResponseWriter, r *http.Request, sess *w
 			continue
 		}
 		sb := SharedBlocklist{Name: b.Name, URL: b.URL, Format: b.Format, Interval: b.Interval.String(),
-			Enabled: b.IsEnabled(), Assign: Assign{Targets: []Target{target}}, By: sess.User,
+			Enabled: b.IsEnabled(), Assign: Assign{Targets: []Target{target}}, By: sess.User, Source: "panel",
 			Comment: "imported from " + n.Name}
 		if b.MaxEntries != 200000 {
 			sb.MaxEntries = b.MaxEntries
@@ -485,6 +523,7 @@ func (s *Server) blocklistImport(w http.ResponseWriter, r *http.Request, sess *w
 	if len(added) > 0 {
 		s.hub.Log("INFO", "blocklists imported", map[string]string{"user": sess.User, "from": n.Name, "lists": strings.Join(added, ", "), "applies_to": s.where(Assign{Targets: []Target{target}})})
 		s.hub.WakeAll()
+		s.hub.Feeds.Trigger()
 	}
 	msg := fmt.Sprintf("Imported %d from %s.", len(added), n.Name)
 	if len(skipped) > 0 {

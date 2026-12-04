@@ -36,6 +36,9 @@ type Hub struct {
 	polling    map[string]int    // syncs in progress per server
 	bg         map[string]string // background command id -> description, for failure reports
 	sentShared map[string]string // server id -> shared lists version last sent at once
+
+	// Feeds downloads lists once for all servers (nil in some tests).
+	Feeds *PanelFeeds
 }
 
 // NewHub creates the hub.
@@ -215,6 +218,13 @@ func (h *Hub) AgentHandler() http.Handler {
 	})
 	m.HandleFunc("POST /agent/v1/enroll", h.enroll)
 	m.HandleFunc("POST /agent/v1/sync", h.sync)
+	m.HandleFunc("GET /agent/v1/feed/{kind}/{name}", func(w http.ResponseWriter, r *http.Request) {
+		if _, ok := h.node(r); !ok || h.Feeds == nil {
+			agentFail(w, http.StatusUnauthorized, "unknown server")
+			return
+		}
+		h.Feeds.serve(w, r)
+	})
 	return m
 }
 
@@ -300,6 +310,12 @@ func (h *Hub) node(r *http.Request) (Node, bool) {
 }
 
 func (h *Hub) sync(w http.ResponseWriter, r *http.Request) {
+	send := func(resp SyncResponse) {
+		if h.Feeds != nil {
+			resp.Feeds = h.Feeds.Version()
+		}
+		reply(w, resp)
+	}
 	n, ok := h.node(r)
 	if !ok {
 		agentFail(w, http.StatusUnauthorized, "this server is not registered with the panel (removed?): run 'mdshield join' again")
@@ -374,7 +390,7 @@ func (h *Hub) sync(w http.ResponseWriter, r *http.Request) {
 	if req.Push || !wasOnline {
 		// Pushes are answered at once; so is the first sync after being
 		// offline, so the server knows right away that it is connected.
-		reply(w, SyncResponse{AckSeq: ack, Shared: shared(), Bundle: bundle()})
+		send(SyncResponse{AckSeq: ack, Shared: shared(), Bundle: bundle()})
 		return
 	}
 	// A new version goes out at once, but only once: a server that keeps
@@ -402,7 +418,7 @@ func (h *Hub) sync(w http.ResponseWriter, r *http.Request) {
 		cmds := h.queues[n.ID]
 		delete(h.queues, n.ID)
 		h.mu.Unlock()
-		reply(w, SyncResponse{Commands: cmds, AckSeq: ack, Shared: sl, Bundle: bd})
+		send(SyncResponse{Commands: cmds, AckSeq: ack, Shared: sl, Bundle: bd})
 		return true
 	}
 	if sharedNow() {
@@ -418,7 +434,7 @@ func (h *Hub) sync(w http.ResponseWriter, r *http.Request) {
 		if len(cmds) > 0 {
 			delete(h.queues, n.ID)
 			h.mu.Unlock()
-			reply(w, SyncResponse{Commands: cmds, AckSeq: ack, Shared: shared(), Bundle: bundle()})
+			send(SyncResponse{Commands: cmds, AckSeq: ack, Shared: shared(), Bundle: bundle()})
 			return
 		}
 		ch, ok := h.wake[n.ID]
@@ -437,7 +453,7 @@ func (h *Hub) sync(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		case <-deadline.C:
-			reply(w, SyncResponse{AckSeq: ack, Shared: shared(), Bundle: bundle()})
+			send(SyncResponse{AckSeq: ack, Shared: shared(), Bundle: bundle()})
 			return
 		case <-r.Context().Done():
 			return

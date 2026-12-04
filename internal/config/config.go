@@ -138,8 +138,14 @@ type Blocklist struct {
 	Interval   Duration `toml:"interval"`
 	MaxEntries int      `toml:"max_entries"`
 	Enabled    *bool    `toml:"enabled"`
-	Panel      bool     `toml:"-"` // from the central panel
+	// Source: "direct" (this server downloads it) or "panel" (the central
+	// panel downloads it once and hands it out; written by the panel).
+	Source string `toml:"source"`
+	Panel  bool   `toml:"-"` // from the central panel
 }
+
+// FromPanel reports whether the list's data comes from the central panel.
+func (b Blocklist) FromPanel() bool { return b.Panel && b.Source == "panel" }
 
 // IsEnabled reports whether the list is enabled (default true).
 func (b Blocklist) IsEnabled() bool { return b.Enabled == nil || *b.Enabled }
@@ -694,6 +700,9 @@ func (c *Config) Validate() error {
 		}
 		if b.Format != "auto" && b.Format != "dshield" {
 			add("blocklist %q: format must be auto or dshield", b.Name)
+		}
+		if b.Source != "" && b.Source != "direct" && b.Source != "panel" {
+			add("blocklist %q: source must be direct or panel", b.Name)
 		}
 		if b.Interval.Duration == 0 {
 			b.Interval.Duration = 24 * time.Hour

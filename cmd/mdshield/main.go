@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/mendark123/mdshield/internal/api"
+	"github.com/mendark123/mdshield/internal/central"
 	"github.com/mendark123/mdshield/internal/config"
 	"github.com/mendark123/mdshield/internal/daemon"
 	"github.com/mendark123/mdshield/internal/engine"
@@ -117,6 +118,11 @@ func rewriteAliases(args []string) []string {
 		break
 	}
 	return out
+}
+
+func init() {
+	// a server joined to a central panel takes the panel's copies of lists
+	engine.PanelFeeds = central.NewFeedClient
 }
 
 func main() {

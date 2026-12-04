@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/tls"
 	"encoding/json"
+	"errors"
 	"io"
 	"net"
 	"net/http"
@@ -162,6 +163,9 @@ func setupPanel(t *testing.T) (*Server, string, string) {
 	s, err := NewServer(cfg, "test")
 	if err != nil {
 		t.Fatal(err)
+	}
+	s.hub.Feeds.store.Fetch = func(ctx context.Context, url string) ([]byte, error) {
+		return nil, errors.New("no downloads in tests")
 	}
 	webLn, _ := net.Listen("tcp", "127.0.0.1:0")
 	agentLn, _ := net.Listen("tcp", "127.0.0.1:0")

@@ -76,17 +76,20 @@ func (a *Assign) normalize() {
 // SharedBlocklist is a blocklist managed in the panel. Servers download it
 // themselves; the panel only sends its definition.
 type SharedBlocklist struct {
-	ID         string    `json:"id"`
-	Name       string    `json:"name"`
-	URL        string    `json:"url"`
-	Format     string    `json:"format,omitempty"`
-	Interval   string    `json:"interval"`
-	MaxEntries int       `json:"max_entries,omitempty"`
-	Enabled    bool      `json:"enabled"`
-	Comment    string    `json:"comment,omitempty"`
-	Assign     Assign    `json:"assign"`
-	By         string    `json:"by"`
-	Changed    time.Time `json:"changed"`
+	ID         string `json:"id"`
+	Name       string `json:"name"`
+	URL        string `json:"url"`
+	Format     string `json:"format,omitempty"`
+	Interval   string `json:"interval"`
+	MaxEntries int    `json:"max_entries,omitempty"`
+	// Source: "panel" (the panel downloads it once and hands it out; the
+	// default) or "direct" (every server downloads it).
+	Source  string    `json:"source,omitempty"`
+	Enabled bool      `json:"enabled"`
+	Comment string    `json:"comment,omitempty"`
+	Assign  Assign    `json:"assign"`
+	By      string    `json:"by"`
+	Changed time.Time `json:"changed"`
 }
 
 // check validates the definition like a [[blocklist]] of blocklists.toml.
@@ -102,6 +105,12 @@ func (b *SharedBlocklist) check() error {
 	}
 	if b.Interval == "" {
 		b.Interval = "24h"
+	}
+	if b.Source == "" {
+		b.Source = "panel"
+	}
+	if b.Source != "panel" && b.Source != "direct" {
+		return errors.New("source must be panel or direct")
 	}
 	if _, err := config.ParseBlocklists([]byte(b.toml(true))); err != nil {
 		return err
@@ -124,6 +133,11 @@ func (b SharedBlocklist) toml(enabled bool) string {
 	if b.MaxEntries > 0 {
 		fmt.Fprintf(&s, "max_entries = %d\n", b.MaxEntries)
 	}
+	src := b.Source
+	if src == "" {
+		src = "panel"
+	}
+	fmt.Fprintf(&s, "source   = %q\n", src)
 	fmt.Fprintf(&s, "enabled  = %t\n", enabled)
 	return s.String()
 }

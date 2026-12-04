@@ -44,6 +44,8 @@ type Agent struct {
 	// The bundle (blocklists from the panel), the same way.
 	BundleVersion func() string
 	ApplyBundle   func(Bundle) error
+	// FeedsChanged is called when the panel has new copies of lists.
+	FeedsChanged func()
 
 	mu     sync.Mutex
 	client *http.Client
@@ -108,6 +110,7 @@ func (a *Agent) Run(ctx context.Context) {
 		online        bool // last sync succeeded
 		refusedShared bool
 		bundleErr     string // why the last bundle was not installed
+		feeds         string // the panel's feeds version last seen
 		key           string // url + dir: rebuild the client when they change
 		client        *http.Client
 	)
@@ -193,6 +196,12 @@ func (a *Agent) Run(ctx context.Context) {
 					slog.Info("shared lists from the panel applied", "version", resp.Shared.Version)
 				}
 			}
+		}
+		if resp.Feeds != "" && resp.Feeds != feeds {
+			if feeds != "" && a.FeedsChanged != nil {
+				a.FeedsChanged()
+			}
+			feeds = resp.Feeds
 		}
 		if resp.Bundle != nil && a.ApplyBundle != nil {
 			switch {

@@ -2,7 +2,7 @@
 {{$d := .Data}}
 <header class="head">
   <h1>{{if $d.New}}New blocklist{{else}}{{$d.List.Name}}{{end}}</h1>
-  <p><a href="/blocklists">Blocklists</a>. Each server downloads the list itself, at the interval set here.</p>
+  <p><a href="/blocklists">Blocklists</a>.</p>
 </header>
 
 {{if .Viewer}}<div class="cf-body">{{else}}<form method="post" action="/blocklists/save" class="cf-body" id="bl-form">
@@ -28,6 +28,13 @@
         <div class="cf-input"><select id="format" name="format"{{if $.Viewer}} disabled{{end}}>
           <option value="auto"{{if ne $d.List.Format "dshield"}} selected{{end}}>auto: one address or network per line, CSV, JSON</option>
           <option value="dshield"{{if eq $d.List.Format "dshield"}} selected{{end}}>dshield: DShield block.txt</option></select></div>
+      </div>
+      <div class="cf-row">
+        <div class="cf-label"><label for="source">Downloaded by</label></div>
+        <div class="cf-input"><select id="source" name="source"{{if $.Viewer}} disabled{{end}}>
+          <option value="panel"{{if ne $d.List.Source "direct"}} selected{{end}}>the panel, once for all servers</option>
+          <option value="direct"{{if eq $d.List.Source "direct"}} selected{{end}}>each server itself</option></select>
+          <span class="cf-hint">"Each server" is for lists a provider gives only to registered addresses, lists with a per-server key, or addresses only the servers reach. If the panel is unreachable for two intervals, servers download a panel list themselves until it is back.</span></div>
       </div>
       <div class="cf-row">
         <div class="cf-label"><label for="interval">Download every</label></div>

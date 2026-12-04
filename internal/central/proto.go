@@ -59,6 +59,9 @@ type SyncResponse struct {
 	AckSeq   uint64       `json:"ack_seq"`          // events up to here are stored
 	Shared   *SharedLists `json:"shared,omitempty"` // sent when the server's version differs
 	Bundle   *Bundle      `json:"bundle,omitempty"` // likewise
+	// Feeds changes when the panel has new copies of lists (blocklists,
+	// country data): the server then asks for them right away.
+	Feeds string `json:"feeds,omitempty"`
 }
 
 // Command is a request for the server's local API.

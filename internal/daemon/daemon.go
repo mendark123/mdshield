@@ -77,6 +77,7 @@ func (d *Daemon) feedLoop(ctx context.Context) {
 	defer tick.Stop()
 	first := time.NewTimer(20 * time.Second)
 	defer first.Stop()
+	var soon <-chan time.Time // the panel is still downloading a list
 	for {
 		force := false
 		select {
@@ -84,8 +85,10 @@ func (d *Daemon) feedLoop(ctx context.Context) {
 			return
 		case <-first.C:
 		case <-tick.C:
+		case <-soon:
 		case force = <-d.feedCh:
 		}
+		soon = nil
 		eng := d.Engine()
 		if len(eng.Cfg.Blocklist) == 0 && !eng.Cfg.Countries.Active() {
 			continue
@@ -98,6 +101,17 @@ func (d *Daemon) feedLoop(ctx context.Context) {
 		for _, err := range res.Errors {
 			slog.Warn("external list update failed", "err", err)
 		}
+		if res.RetrySoon() {
+			soon = time.After(time.Minute)
+		}
+	}
+}
+
+// feedsChanged is called when the central panel has new copies of lists.
+func (d *Daemon) feedsChanged() {
+	select {
+	case d.feedCh <- false:
+	default:
 	}
 }
 
@@ -146,7 +160,7 @@ func (d *Daemon) Run(ctx context.Context) error {
 		Handler: api.NewServer(d, d.version).Handler(), Events: d.events.Since, Wake: d.events.Wake(),
 		Config:        func() config.Central { return d.Engine().Cfg.Central },
 		SharedVersion: d.sharedVersion, ApplyShared: d.applyShared,
-		BundleVersion: d.bundleVersion, ApplyBundle: d.applyBundle}
+		BundleVersion: d.bundleVersion, ApplyBundle: d.applyBundle, FeedsChanged: d.feedsChanged}
 	go agent.Run(ctx)
 
 	for {

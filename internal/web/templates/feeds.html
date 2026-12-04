@@ -39,7 +39,7 @@
         <td>{{.Entries}}{{if .Skipped}} <span class="muted small">({{.Skipped}} private ignored)</span>{{end}}</td>
         <td>{{if .LastSuccess.IsZero}}<span class="muted">never</span>{{else}}{{ago .LastSuccess}}{{end}}</td>
         <td>{{if not .Enabled}}<span class="tag">disabled</span>{{else if .Error}}<span class="tag bad">failed</span> <span class="small">{{.Error}}</span>{{else if .LastSuccess.IsZero}}<span class="tag">waiting</span>{{else}}<span class="tag good">ok</span>{{end}}</td>
-        <td class="mono small wrap hide-sm">{{.Source}}</td>
+        <td class="mono small wrap hide-sm">{{.Source}}{{if eq .Via "panel"}}<br><span class="muted">copy from the central panel</span>{{else if and .Panel (eq .Via "direct")}}<br><span class="muted">downloaded by this server</span>{{end}}</td>
       </tr>{{end}}
     </tbody>
   </table>

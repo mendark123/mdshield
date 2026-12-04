@@ -335,3 +335,4 @@ tr.muted td { color: var(--muted); }
   .blm .blm-name { min-width: 9rem; max-width: 11rem; }
   .blm-where { display: none; }
 }
+.blm .blm-panel { box-shadow: inset -1px 0 0 #dfe4ea; background: #f7f9fb; }

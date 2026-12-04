@@ -154,6 +154,8 @@ interfaces         = ["docker0", "br-*", "podman*", "cni-*"]
 # Country blocking (CSF CC_DENY / CC_ALLOW_FILTER), two-letter ISO codes.
 # Country data: IP Geolocation by DB-IP (https://db-ip.com), CC BY 4.0,
 # DB-IP updates it monthly; MDShield refreshes it on the interval below.
+# A server joined to the central panel takes the panel's copy (downloaded
+# once for all servers) and downloads it itself only if the panel is gone.
 [countries]
 # Block all traffic from these countries:
 deny = []

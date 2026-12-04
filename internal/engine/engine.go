@@ -39,8 +39,15 @@ type Engine struct {
 func (e *Engine) Feeds() *feeds.Store {
 	st := feeds.NewStore(e.Cfg, e.Version)
 	st.Now = e.Now
+	if e.Cfg.Central.Enabled && PanelFeeds != nil {
+		st.Panel = PanelFeeds(e.Cfg.Central)
+	}
 	return st
 }
+
+// PanelFeeds gives the central panel's copies of lists to a server
+// connected to it (set by the program; nil in tests).
+var PanelFeeds func(config.Central) feeds.Panel
 
 // Warnings lists other firewalls running next to MDShield and
 // configuration that is not (yet) in effect.
@@ -740,6 +747,8 @@ type Status struct {
 	BansLast24h     int           `json:"bans_last_24h"`
 	// Blocklists and their download state (the panel shows them per server).
 	Blocklists []feeds.Status `json:"blocklists,omitempty"`
+	// Country codes in [countries]: the panel downloads their data once.
+	Countries []string `json:"countries,omitempty"`
 }
 
 // GetStatus collects the dashboard snapshot.
@@ -750,6 +759,7 @@ func (e *Engine) GetStatus() (Status, error) {
 			s.Blocklists = append(s.Blocklists, f)
 		}
 	}
+	s.Countries = append(append([]string{}, e.Cfg.Countries.Deny...), e.Cfg.Countries.AllowOnly...)
 	s.Active = live()
 	s.Testing = e.Cfg.General.Testing
 	if _, d, ok := e.Pending(); ok {

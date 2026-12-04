@@ -349,12 +349,17 @@ servers with `read_only = true` refuse them.
 
 **Blocklists.** Blocklists can be managed in the panel too (Blocklists):
 each one applies to all servers, groups or single servers (several at
-once), and can be turned off on single servers. The panel sends only the
-definition; every server downloads the list itself and keeps it in
-`/etc/mdshield/central/blocklists.toml`, so it stays protected if the panel
-is unreachable. A panel list replaces a server's own list with the same name
-or URL (nothing is downloaded twice, and turning it off on a server turns
-off its own copy too). The page shows every list on every server: entries,
+once), and can be turned off on single servers. The panel downloads each
+list once and hands it to the servers over their panel connection; a list
+set to "each server itself" is downloaded by every server instead (for
+lists given only to registered addresses or with a per-server key). The
+country data is downloaded once by the panel the same way. Servers keep
+their copies in `/etc/mdshield/central/blocklists.toml` and their feed
+cache, so they stay protected if the panel is unreachable; after two
+intervals without the panel they download the lists themselves until it is
+back. A panel list replaces a server's own list with the same name or URL
+(turning it off on a server turns off its own copy too). The page shows
+every list on every server, and the panel's own download: entries,
 download errors, servers that refused it. "Start from a server's
 blocklists" brings the lists a server already uses into the panel.
 `mdshield leave` moves the panel's lists into the server's own
