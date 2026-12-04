@@ -287,3 +287,5 @@ tr.selected td { background: #eef4ff; }
   .cf-label { padding-top: 0; }
 }
 .cf-head .mono { word-break: break-all; }
+.cf-kinds { border: 0; margin: 0; padding: 0; display: grid; gap: .45rem; }
+.cf-kinds legend { font-weight: 600; margin-bottom: .45rem; padding: 0; }

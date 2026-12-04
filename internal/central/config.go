@@ -4,7 +4,6 @@ import (
 	"path/filepath"
 
 	"fmt"
-	"github.com/mendark123/mdshield/internal/alert"
 	"net"
 	"net/url"
 	"os"
@@ -32,7 +31,8 @@ type Config struct {
 	Alerts         Alerts          `toml:"alerts"`
 	Backup         Backup          `toml:"backup"`
 
-	path string // the file it was read from
+	path      string // the file it was read from
+	fromPanel struct{ Alerts, Backup bool }
 }
 
 // Path is the configuration file the settings came from.
@@ -48,6 +48,7 @@ type Alerts struct {
 	Sendmail         string          `toml:"sendmail"`
 	OfflineAfter     config.Duration `toml:"offline_after"` // no contact for this long: offline
 	MaxPerHour       int             `toml:"max_per_hour"`
+	Notify           []string        `toml:"notify"` // problem kinds that are e-mailed
 }
 
 // Backup configures the panel's automatic backups.
@@ -67,7 +68,8 @@ func DefaultConfig() *Config {
 		DataDir:        "/var/lib/mdshield-central",
 		Users:          "/etc/mdshield-central/users.toml",
 		Alerts: Alerts{SMTPPasswordFile: "/etc/mdshield-central/smtp.secret", Sendmail: "/usr/sbin/sendmail",
-			OfflineAfter: config.Duration{Duration: 3 * time.Minute}, MaxPerHour: 20},
+			OfflineAfter: config.Duration{Duration: 3 * time.Minute}, MaxPerHour: 20,
+			Notify: append([]string(nil), ProblemKinds...)},
 		Backup: Backup{Daily: true, Keep: 14},
 	}
 }
@@ -98,11 +100,8 @@ func LoadConfig(path string) (*Config, error) {
 	if (c.CertFile == "") != (c.KeyFile == "") {
 		return nil, fmt.Errorf("%s: set both cert_file and key_file, or neither", path)
 	}
-	if err := alert.CheckSMTP(c.Alerts.SMTP); err != nil {
-		return nil, fmt.Errorf("%s: %w", path, err)
-	}
-	if c.Alerts.OfflineAfter.Duration < OfflineTime {
-		return nil, fmt.Errorf("%s: alerts.offline_after must be at least %s", path, OfflineTime)
+	if err := c.Alerts.Check(); err != nil {
+		return nil, fmt.Errorf("%s: [alerts] %w", path, err)
 	}
 	if c.Backup.Keep < 1 {
 		return nil, fmt.Errorf("%s: backup.keep must be at least 1", path)
@@ -110,6 +109,12 @@ func LoadConfig(path string) (*Config, error) {
 	if c.Backup.Dir == "" {
 		c.Backup.Dir = filepath.Join(c.DataDir, "backups")
 	}
+	// settings saved in the web interface replace their sections
+	st, err := LoadSettings(c.DataDir)
+	if err != nil {
+		return nil, err
+	}
+	c.apply(st)
 	if c.SessionTimeout.Duration < time.Minute {
 		return nil, fmt.Errorf("%s: session_timeout must be at least 1m", path)
 	}

@@ -43,6 +43,10 @@ users = "/etc/mdshield-central/users.toml"
 # Servers, groups, ban history and the certificate authority.
 data_dir = "/var/lib/mdshield-central"
 
+# [alerts] and [backup] can also be changed in the panel (Manage >
+# Settings). Once saved there, the panel keeps them in data_dir/settings.json
+# and the two sections below no longer apply.
+
 [alerts]
 # E-mail when a server goes offline or comes back, its firewall is off,
 # new rules wait for confirmation, another firewall runs next to MDShield,
@@ -59,6 +63,8 @@ smtp_password_file = "/etc/mdshield-central/smtp.secret"
 # A server counts as offline after this long without contact.
 offline_after = "3m"
 max_per_hour  = 20
+# What to e-mail about: offline, firewall, testing, conflict, update.
+notify = ["offline", "firewall", "testing", "conflict", "update"]
 
 [backup]
 # A backup of the panel every day: its certificate authority (without it

@@ -1,0 +1,93 @@
+{{define "content"}}
+{{$d := .Data}}
+<header class="head">
+  <h1>Settings</h1>
+  <p>E-mail alerts about your servers and the panel's daily backups. Changes apply at once; the network settings (ports, certificate, who may open the panel) stay in {{with $d.ConfigPath}}<span class="mono">{{.}}</span>{{else}}central.toml{{end}}.</p>
+</header>
+
+{{if .Viewer}}<div class="cf-body">{{else}}<form method="post" action="/settings" class="cf-body">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">{{end}}
+
+  <section class="panel" aria-labelledby="h-alerts">
+    <h2 id="h-alerts">E-mail alerts</h2>
+    <div class="cf-help"><p>One e-mail per check (every 30 seconds) lists everything that changed. Everything also shows in Activity, e-mail or not.</p></div>
+
+    <div class="cf-group">
+      <div class="cf-row">
+        <div class="cf-label"><label for="email">Send to</label></div>
+        <div class="cf-input"><input type="text" id="email" name="email" value="{{$d.Alerts.Email}}" autocomplete="email" spellcheck="false" placeholder="admin@example.com"{{if $.Viewer}} readonly{{end}}>
+          <span class="cf-hint">Empty: no e-mail. Several addresses: separate them with commas.</span></div>
+      </div>
+      <div class="cf-row">
+        <div class="cf-label"><label for="from">From</label></div>
+        <div class="cf-input"><input type="text" id="from" name="from" value="{{$d.Alerts.From}}" spellcheck="false" placeholder="mdshield@example.com"{{if $.Viewer}} readonly{{end}}>
+          <span class="cf-hint">Empty: the SMTP user, or mdshield@ this machine.</span></div>
+      </div>
+    </div>
+
+    <div class="cf-group">
+      <div class="cf-help"><p>The panel sends through an SMTP server (it cannot run a local sendmail).</p></div>
+      <div class="cf-row">
+        <div class="cf-label"><label for="smtp">SMTP server</label></div>
+        <div class="cf-input"><input type="text" id="smtp" name="smtp" value="{{$d.Alerts.SMTP}}" class="mono" spellcheck="false" placeholder="smtps://mail.example.com:465"{{if $.Viewer}} readonly{{end}}>
+          <span class="cf-hint">smtps://host:465 (SSL) or smtp://host:587 (STARTTLS).</span></div>
+      </div>
+      <div class="cf-row">
+        <div class="cf-label"><label for="smtp_user">SMTP user</label></div>
+        <div class="cf-input"><input type="text" id="smtp_user" name="smtp_user" value="{{$d.Alerts.SMTPUser}}" autocomplete="off" spellcheck="false"{{if $.Viewer}} readonly{{end}}></div>
+      </div>
+      {{if not $.Viewer}}
+      <div class="cf-row">
+        <div class="cf-label"><label for="password">SMTP password</label>{{if $d.HasPassword}}<span class="cf-def">stored</span>{{end}}</div>
+        <div class="cf-input"><input type="password" id="password" name="password" autocomplete="new-password">
+          <span class="cf-hint">{{if $d.HasPassword}}Leave empty to keep the stored password.{{else}}No password stored yet.{{end}} It is kept in a file only the panel can read, never shown again.</span></div>
+      </div>
+      {{end}}
+    </div>
+
+    <div class="cf-group">
+      <fieldset class="cf-kinds">
+        <legend>E-mail me when</legend>
+        {{range $d.Kinds}}<label class="check"><input type="checkbox" name="notify_{{.Kind}}"{{if .On}} checked{{end}}{{if $.Viewer}} disabled{{end}}> {{.Label}}</label>{{end}}
+        <span class="cf-hint">The e-mail also says when the problem is over.</span>
+      </fieldset>
+    </div>
+
+    <div class="cf-group">
+      <div class="cf-row">
+        <div class="cf-label"><label for="offline_after">Offline after</label></div>
+        <div class="cf-input"><input type="text" id="offline_after" name="offline_after" value="{{$d.Offline}}" class="mono cf-short" spellcheck="false"{{if $.Viewer}} readonly{{end}}>
+          <span class="cf-hint">A server counts as offline after this long without contact (at least {{$d.MinOffline}}).</span></div>
+      </div>
+      <div class="cf-row">
+        <div class="cf-label"><label for="max_per_hour">E-mails per hour</label></div>
+        <div class="cf-input"><input type="text" id="max_per_hour" name="max_per_hour" value="{{$d.Alerts.MaxPerHour}}" class="mono cf-short" inputmode="numeric"{{if $.Viewer}} readonly{{end}}>
+          <span class="cf-hint">At most this many; 0 = no limit.</span></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="panel" aria-labelledby="h-backup">
+    <h2 id="h-backup">Daily backups</h2>
+    <div class="cf-group">
+      <div class="cf-row">
+        <div class="cf-label"><label for="daily">Daily backup</label></div>
+        <div class="cf-input"><label class="cf-switch"><input type="checkbox" id="daily" name="daily"{{if $d.Backup.Daily}} checked{{end}}{{if $.Viewer}} disabled{{end}}><span class="cf-on">On</span><span class="cf-off">Off</span></label>
+          <span class="cf-hint">{{with $d.Backup.Dir}}In <span class="mono">{{.}}</span>. {{end}}To download one, see <a href="/backup">Backup</a>.</span></div>
+      </div>
+      <div class="cf-row">
+        <div class="cf-label"><label for="keep">Backups to keep</label></div>
+        <div class="cf-input"><input type="text" id="keep" name="keep" value="{{$d.Backup.Keep}}" class="mono cf-short" inputmode="numeric"{{if $.Viewer}} readonly{{end}}>
+          <span class="cf-hint">The oldest are deleted.</span></div>
+      </div>
+    </div>
+  </section>
+
+  {{if not .Viewer}}
+  <div class="cf-bar">
+    <span class="cf-count">{{if or $d.FromAlerts $d.FromBackup}}Saved by the panel in <span class="mono">{{$d.Saved}}</span>; it overrides [alerts] and [backup] in central.toml.{{else}}Now read from central.toml. Saving keeps them in the panel from then on.{{end}}</span>
+    <button class="btn quiet" name="op" value="test" formnovalidate>Test the saved settings</button>
+    <button class="btn" name="op" value="save">Save</button>
+  </div>
+</form>{{else}}</div>{{end}}
+{{end}}

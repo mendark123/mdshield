@@ -17,7 +17,7 @@ import (
 // at most one e-mail, listing every change since the previous check.
 type Monitor struct {
 	hub    *Hub
-	cfg    Alerts
+	get    func() Alerts                    // the current settings: they change in the web interface
 	send   func(subject, body string) error // tests replace it
 	state  map[string]map[string]bool       // server id -> problem -> active
 	primed bool
@@ -27,9 +27,13 @@ type Monitor struct {
 
 // NewMonitor creates the monitor for the panel's [alerts].
 func NewMonitor(hub *Hub, cfg Alerts) *Monitor {
-	m := &Monitor{hub: hub, cfg: cfg, state: map[string]map[string]bool{}}
-	mailer := PanelMailer(cfg)
-	m.send = mailer.Send
+	return NewMonitorFunc(hub, func() Alerts { return cfg })
+}
+
+// NewMonitorFunc creates a monitor that reads its settings at each check.
+func NewMonitorFunc(hub *Hub, get func() Alerts) *Monitor {
+	m := &Monitor{hub: hub, get: get, state: map[string]map[string]bool{}}
+	m.send = func(subject, body string) error { return PanelMailer(m.get()).Send(subject, body) }
 	return m
 }
 
@@ -62,7 +66,7 @@ type change struct {
 // offline nothing else is known about it, so only "offline" is evaluated.
 func (m *Monitor) problems(n Node, now time.Time) (map[string]string, bool) {
 	p := map[string]string{}
-	if !n.LastSeen.IsZero() && now.Sub(n.LastSeen) > m.cfg.OfflineAfter.Duration {
+	if !n.LastSeen.IsZero() && now.Sub(n.LastSeen) > m.get().OfflineAfter.Duration {
 		p["offline"] = fmt.Sprintf("%s is offline: no contact since %s (last address %s).", n.Name, n.LastSeen.Local().Format("2006-01-02 15:04:05"), n.Addr)
 		return p, true
 	}
@@ -148,7 +152,18 @@ func (m *Monitor) Check(now time.Time) {
 }
 
 func (m *Monitor) mail(changes []change) {
-	if m.cfg.Email == "" {
+	cfg := m.get()
+	if cfg.Email == "" {
+		return
+	}
+	// only the kinds chosen in the settings; Activity still has them all
+	var wanted []change
+	for _, c := range changes {
+		if cfg.Notifies(c.problem) {
+			wanted = append(wanted, c)
+		}
+	}
+	if changes = wanted; len(changes) == 0 {
 		return
 	}
 	m.mu.Lock()
@@ -159,7 +174,7 @@ func (m *Monitor) mail(changes []change) {
 		}
 	}
 	m.sent = keep
-	if m.cfg.MaxPerHour > 0 && len(keep) >= m.cfg.MaxPerHour {
+	if cfg.MaxPerHour > 0 && len(keep) >= cfg.MaxPerHour {
 		m.mu.Unlock()
 		slog.Warn("central alert not sent: max_per_hour reached", "changes", len(changes))
 		return

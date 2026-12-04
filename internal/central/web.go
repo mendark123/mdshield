@@ -33,6 +33,7 @@ var templates embed.FS
 // Server is the panel: web interface plus the agent port.
 type Server struct {
 	cfg     *Config
+	cfgMu   sync.RWMutex // guards cfg.Alerts and cfg.Backup (Settings page)
 	hub     *Hub
 	auth    *webauth.Manager
 	allowed func(netip.Addr) bool
@@ -115,7 +116,7 @@ func (s *Server) Serve(ctx context.Context, webLn, agentLn net.Listener) error {
 	}()
 	go s.auth.Janitor(ctx)
 	go s.saver(ctx)
-	go NewMonitor(s.hub, s.cfg.Alerts).Run(ctx)
+	go NewMonitorFunc(s.hub, func() Alerts { return s.conf().Alerts }).Run(ctx)
 	go s.backupLoop(ctx)
 	slog.Info("central panel listening", "web", "https://"+webLn.Addr().String(), "cert_sha256", fp,
 		"agents", "https://"+agentLn.Addr().String(), "ca", s.hub.CA.Fingerprint())
@@ -167,6 +168,8 @@ func (s *Server) Handler() http.Handler {
 	m.HandleFunc("POST /servers/tokens/revoke", a(s.revokeToken))
 	m.HandleFunc("POST /updates", a(s.updateAll))
 	m.HandleFunc("POST /updates/check", a(s.checkAll))
+	m.HandleFunc("GET /settings", a(s.settingsPage))
+	m.HandleFunc("POST /settings", a(s.settingsPost))
 	m.HandleFunc("GET /backup", a(s.backupPage))
 	m.HandleFunc("POST /backup/download", a(s.backupDownload))
 	m.HandleFunc("GET /shared", a(s.sharedPage))
@@ -202,7 +205,7 @@ type page struct {
 func (s *Server) loadTemplates() error {
 	funcs := s.funcs()
 	s.pages = map[string]*template.Template{}
-	for _, n := range []string{"login", "overview", "node", "bans", "search", "activity", "add", "groups", "shared", "backup"} {
+	for _, n := range []string{"login", "overview", "node", "bans", "search", "activity", "add", "groups", "shared", "backup", "settings"} {
 		files := []string{"templates/layout.html", "templates/rail.html", "templates/" + n + ".html"}
 		if n == "login" {
 			files = []string{"templates/bare.html", "templates/login.html"}
@@ -973,8 +976,9 @@ type backupData struct {
 }
 
 func (s *Server) backupPage(w http.ResponseWriter, r *http.Request, sess *webauth.Session) {
-	s.view(w, sess, "backup", "backup", "Backup", backupData{Backups: ListBackups(s.cfg.Backup.Dir),
-		Daily: s.cfg.Backup.Daily, Keep: s.cfg.Backup.Keep, Dir: s.cfg.Backup.Dir}, "")
+	b := s.conf().Backup
+	s.view(w, sess, "backup", "backup", "Backup", backupData{Backups: ListBackups(b.Dir),
+		Daily: b.Daily, Keep: b.Keep, Dir: b.Dir}, "")
 }
 
 // backupDownload sends a backup (POST: view-only users cannot download the
@@ -996,7 +1000,7 @@ func (s *Server) backupDownload(w http.ResponseWriter, r *http.Request, sess *we
 	if name == "" {
 		s.hub.Store.Save()
 		var buf bytes.Buffer
-		if err := WriteBackup(s.cfg, s.cfg.path, s.version, &buf, ""); err != nil {
+		if err := WriteBackup(s.conf(), s.cfg.path, s.version, &buf, ""); err != nil {
 			s.flash(sess, false, "Backup failed: %s", err.Error())
 			http.Redirect(w, r, "/backup", http.StatusSeeOther)
 			return
@@ -1005,12 +1009,12 @@ func (s *Server) backupDownload(w http.ResponseWriter, r *http.Request, sess *we
 		name = "central-" + time.Now().Format("20060102-150405") + ".tar.gz"
 	} else {
 		ok := false
-		for _, b := range ListBackups(s.cfg.Backup.Dir) {
+		for _, b := range ListBackups(s.conf().Backup.Dir) {
 			ok = ok || b.Name == name
 		}
 		var err error
 		if ok {
-			data, err = os.ReadFile(filepath.Join(s.cfg.Backup.Dir, name))
+			data, err = os.ReadFile(filepath.Join(s.conf().Backup.Dir, name))
 		}
 		if !ok || err != nil {
 			http.NotFound(w, r)

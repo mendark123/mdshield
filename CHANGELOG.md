@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### Central panel
+- Manage > Settings: e-mail alerts (address, SMTP server, user, password,
+  offline delay, e-mails per hour) and daily backups are set in the panel,
+  with a test button. Choose which events are e-mailed (`[alerts] notify`):
+  offline, firewall off, testing mode, another firewall, failed update.
+  The settings apply at once and are kept in `data_dir/settings.json`.
+
 ## 0.2.0 (2026-12-04)
 
 ### Web interface

@@ -354,12 +354,16 @@ new version and updates them one by one or all at once. The update runs
 the package restarts the daemon; the firewall rules stay in place meanwhile.
 Its output is kept in `/var/lib/mdshield/update.log`.
 
-**Alerts.** With `[alerts] email` in `central.toml`, the panel e-mails you
-when a server goes offline or comes back, its firewall is off, new rules wait
-for confirmation, another firewall runs next to MDShield, or an update fails:
-one e-mail per check (every 30 seconds) with all changes. Use an SMTP server
-(`smtp`, `smtp_user`, password via `mdshield central smtp-password`) and
-check with `mdshield central test-alert`. Everything also shows in Activity.
+**Alerts.** The panel e-mails you when a server goes offline or comes back,
+its firewall is off, new rules wait for confirmation, another firewall runs
+next to MDShield, or an update fails: one e-mail per check (every 30
+seconds) with all changes. Set it up under Manage > Settings: address, SMTP
+server, user and password, which of these events to e-mail about, and a
+test button. Everything also shows in Activity. Once saved there, the
+settings are kept in `/var/lib/mdshield-central/settings.json` and replace
+`[alerts]` and `[backup]` of `central.toml`; without the web interface, set
+them in `central.toml` (password: `mdshield central smtp-password`, test:
+`mdshield central test-alert`).
 
 **Backup.** The panel's certificate authority is what servers trust: losing
 it means joining every server again. The panel makes a backup every day

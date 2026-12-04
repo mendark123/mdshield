@@ -15,7 +15,7 @@
 </section>
 <section class="panel">
   <h2>Daily backups on this machine</h2>
-  {{if .Data.Daily}}<p class="field-help">One a day in <code>{{.Data.Dir}}</code>, the newest {{.Data.Keep}} kept. They help after a wrong change; they do not help if this machine is lost.</p>{{else}}<p class="empty">Daily backups are off (<code>[backup] daily = false</code> in central.toml).</p>{{end}}
+  {{if .Data.Daily}}<p class="field-help">One a day in <code>{{.Data.Dir}}</code>, the newest {{.Data.Keep}} kept. They help after a wrong change; they do not help if this machine is lost.</p>{{else}}<p class="empty">Daily backups are off. Turn them on in <a href="/settings">Settings</a>.</p>{{end}}
   {{if .Data.Backups}}
   <table>
     <thead><tr><th>File</th><th>Made</th><th>Size</th><th><span class="sr">Actions</span></th></tr></thead>

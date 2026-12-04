@@ -264,9 +264,6 @@ func ListBackups(dir string) []BackupInfo {
 // backupLoop makes a backup every day (the first a few minutes after the
 // panel starts) and keeps the newest cfg.Backup.Keep.
 func (s *Server) backupLoop(ctx interface{ Done() <-chan struct{} }) {
-	if !s.cfg.Backup.Daily {
-		return
-	}
 	t := time.NewTimer(5 * time.Minute)
 	defer t.Stop()
 	for {
@@ -275,29 +272,33 @@ func (s *Server) backupLoop(ctx interface{ Done() <-chan struct{} }) {
 			return
 		case <-t.C:
 		}
-		if err := s.dailyBackup(); err != nil {
-			slog.Error("central backup failed", "err", err)
-			s.hub.Log("WARN", "backup failed", map[string]string{"error": err.Error()})
+		// read at every turn: daily backups can be turned on and off in Settings
+		if s.conf().Backup.Daily {
+			if err := s.dailyBackup(); err != nil {
+				slog.Error("central backup failed", "err", err)
+				s.hub.Log("WARN", "backup failed", map[string]string{"error": err.Error()})
+			}
 		}
 		t.Reset(24 * time.Hour)
 	}
 }
 
 func (s *Server) dailyBackup() error {
-	dir := s.cfg.Backup.Dir
+	cfg := s.conf()
+	dir := cfg.Backup.Dir
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
 	s.hub.Store.Save()
 	name := "central-" + time.Now().Format("20060102-150405") + ".tar.gz"
 	var buf bytes.Buffer
-	if err := WriteBackup(s.cfg, s.cfg.path, s.version, &buf, ""); err != nil {
+	if err := WriteBackup(cfg, cfg.path, s.version, &buf, ""); err != nil {
 		return err
 	}
 	if err := os.WriteFile(filepath.Join(dir, name), buf.Bytes(), 0o600); err != nil {
 		return err
 	}
-	for _, old := range ListBackups(dir)[min(len(ListBackups(dir)), s.cfg.Backup.Keep):] {
+	for _, old := range ListBackups(dir)[min(len(ListBackups(dir)), cfg.Backup.Keep):] {
 		os.Remove(filepath.Join(dir, old.Name))
 	}
 	slog.Info("central backup written", "file", filepath.Join(dir, name))

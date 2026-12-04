@@ -26,7 +26,7 @@ func TestMonitor(t *testing.T) {
 
 	var mu sync.Mutex
 	var mails []string
-	m := NewMonitor(h, Alerts{Email: "x@example.com", OfflineAfter: config.Duration{Duration: 3 * time.Minute}, MaxPerHour: 10})
+	m := NewMonitor(h, Alerts{Email: "x@example.com", OfflineAfter: config.Duration{Duration: 3 * time.Minute}, MaxPerHour: 10, Notify: ProblemKinds})
 	m.send = func(subject, body string) error {
 		mu.Lock()
 		mails = append(mails, subject+"\n"+body)
