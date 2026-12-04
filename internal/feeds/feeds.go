@@ -237,7 +237,8 @@ func (s *Store) StatusOf(name string) (Status, bool) {
 
 // CountriesKey names the country data in statuses.
 const CountriesKey = countriesKey
-func (s *Store) ccPath(cc string) string   { return filepath.Join(s.Dir, "cc-"+cc+".txt") }
+
+func (s *Store) ccPath(cc string) string { return filepath.Join(s.Dir, "cc-"+cc+".txt") }
 
 func writePrefixes(path string, ps []netip.Prefix) error {
 	var b bytes.Buffer
