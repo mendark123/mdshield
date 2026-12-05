@@ -177,3 +177,37 @@ func TestListsNewOnly(t *testing.T) {
 		t.Fatalf("new only: %s", out)
 	}
 }
+
+func TestPanelOut(t *testing.T) {
+	c := config.Default()
+	c.Ports.EgressFiltering = true
+	c.Central.Enabled = true
+	c.Central.URL = "https://192.0.2.10:8445"
+	out, err := Render(Input{Cfg: c})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, `ip daddr 192.0.2.10 tcp dport 8445 accept comment "central panel"`) {
+		t.Fatal("panel by address")
+	}
+	c.Central.URL = "https://panel.example.com:8445"
+	out, _ = Render(Input{Cfg: c})
+	if !strings.Contains(out, `tcp dport 8445 accept comment "central panel"`) || strings.Contains(out, "daddr panel") {
+		t.Fatal("panel by name")
+	}
+	c.Central.URL = "https://[2001:db8::5]:9000"
+	out, _ = Render(Input{Cfg: c})
+	if !strings.Contains(out, `ip6 daddr 2001:db8::5 tcp dport 9000 accept`) {
+		t.Fatal("panel v6")
+	}
+	c.Ports.EgressFiltering = false
+	out, _ = Render(Input{Cfg: c})
+	if strings.Contains(out, "central panel") {
+		t.Fatal("rule without egress filtering")
+	}
+	c.Ports.EgressFiltering, c.Central.Enabled = true, false
+	out, _ = Render(Input{Cfg: c})
+	if strings.Contains(out, "central panel") {
+		t.Fatal("rule without the panel")
+	}
+}

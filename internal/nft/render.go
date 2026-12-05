@@ -10,7 +10,9 @@ package nft
 import (
 	"fmt"
 	"net/netip"
+	"net/url"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -313,6 +315,10 @@ func Render(in Input) (string, error) {
 		if len(c.Ports.TCPOut) > 0 {
 			b.line(2, "tcp dport { %s } accept", portList(c.Ports.TCPOut))
 		}
+		// a server joined to the central panel always reaches it
+		if rule := panelOut(c.Central); rule != "" {
+			b.line(2, "%s", rule)
+		}
 		if len(c.Ports.UDPOut) > 0 {
 			b.line(2, "udp dport { %s } accept", portList(c.Ports.UDPOut))
 		}
@@ -420,4 +426,32 @@ func renderForward(b *builder, c *config.Config, in Input) {
 // the existing table in a single transaction (no window without rules).
 func Atomic(table string) string {
 	return fmt.Sprintf("table %s %s\ndelete table %s %s\n%s", Family, Table, Family, Table, table)
+}
+
+// panelOut lets a server joined to the central panel reach it when
+// outgoing traffic is filtered: to the panel's address if the URL holds
+// one, otherwise to its port.
+func panelOut(c config.Central) string {
+	if !c.Enabled || c.URL == "" {
+		return ""
+	}
+	u, err := url.Parse(c.URL)
+	if err != nil || u.Hostname() == "" {
+		return ""
+	}
+	port := u.Port()
+	if port == "" {
+		port = "443"
+	}
+	if _, err := strconv.Atoi(port); err != nil {
+		return ""
+	}
+	if a, err := netip.ParseAddr(u.Hostname()); err == nil {
+		fam := "ip"
+		if a.Is6() && !a.Is4In6() {
+			fam = "ip6"
+		}
+		return fmt.Sprintf(`%s daddr %s tcp dport %s accept comment "central panel"`, fam, a.Unmap(), port)
+	}
+	return fmt.Sprintf(`tcp dport %s accept comment "central panel"`, port)
 }

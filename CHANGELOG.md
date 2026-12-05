@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Firewall
+- with `egress_filtering = true`, a server joined to the central panel can
+  still reach it: the panel's port is opened by itself (to the panel's
+  address when the URL holds one), without adding it to `tcp_out`
+
 ## 0.5.0 (2026-12-05)
 
 ### Updates
