@@ -178,6 +178,13 @@ fi
 %config(noreplace) %attr(0640,root,mdshield-central) %{_sysconfdir}/mdshield-central/central.toml
 
 %changelog
+* Sat Dec 05 2026 mdshield maintainers - 0.5.0-1
+- Servers can take test versions (betas), set on their overview page or
+  from the central panel; the panel marks them and "Update all" installs
+  betas only there
+- Central panel: the blocklists table updates by itself; import help text
+  no longer overlaps the drop-downs
+
 * Sat Dec 05 2026 mdshield maintainers - 0.4.0-1
 - Central panel downloads blocklists and country data once and hands them
   to the servers; servers fall back to direct downloads when the panel is

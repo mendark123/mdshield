@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.0 (2026-12-05)
 
 ### Updates
 - a server can take test versions: "Take test versions" on its overview page
