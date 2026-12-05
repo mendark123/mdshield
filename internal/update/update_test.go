@@ -113,3 +113,41 @@ func TestCheckExitZeroWithUpdate(t *testing.T) {
 		t.Errorf("info: %+v", i)
 	}
 }
+
+func TestChannel(t *testing.T) {
+	dir := t.TempDir()
+	m := &Manager{StateDir: dir}
+	calls := fake(t, func(name string, args []string) (string, int) {
+		if name == "systemctl" {
+			return "inactive", 0
+		}
+		return "", 0
+	})
+	if m.Channel() != "stable" || m.Info().Channel != "stable" {
+		t.Fatal("default channel")
+	}
+	if err := m.SetChannel("nightly"); err == nil {
+		t.Fatal("unknown channel accepted")
+	}
+	if err := m.SetChannel("testing"); err != nil {
+		t.Fatal(err)
+	}
+	m.Check(context.Background())
+	m.Install()
+	joined := strings.Join(*calls, "\n")
+	if !strings.Contains(joined, "dnf -q --refresh --enablerepo=mdshield-testing check-update mdshield") ||
+		!strings.Contains(joined, "dnf -y --refresh --enablerepo=mdshield-testing upgrade $p") {
+		t.Fatalf("testing repo not used:\n%s", joined)
+	}
+	if err := m.SetChannel("stable"); err != nil {
+		t.Fatal(err)
+	}
+	*calls = nil
+	m.Check(context.Background())
+	if strings.Contains(strings.Join(*calls, "\n"), "enablerepo") {
+		t.Fatal("stable channel still uses testing")
+	}
+	if _, err := os.Stat(filepath.Join(dir, "update.channel")); !os.IsNotExist(err) {
+		t.Fatal("channel file left")
+	}
+}

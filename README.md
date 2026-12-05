@@ -147,7 +147,10 @@ differently, and no value you set is changed. The previous file is in the
 configuration history.
 
 To try a single beta without switching the server to betas:
-`dnf --enablerepo=mdshield-testing upgrade mdshield`.
+`dnf --enablerepo=mdshield-testing upgrade mdshield`. To have a server take
+betas from now on, use "Take test versions" on its overview page (also
+from the central panel); its checks and updates then include the testing
+repository.
 
 Betas are published only to the `mdshield-testing` repository:
 `dnf config-manager --set-enabled mdshield-testing`. To stay on final
@@ -370,7 +373,9 @@ blocklists" brings the lists a server already uses into the panel.
 new version and updates them one by one or all at once. The update runs
 `dnf upgrade` in its own systemd unit (`mdshield-update`), because upgrading
 the package restarts the daemon; the firewall rules stay in place meanwhile.
-Its output is kept in `/var/lib/mdshield/update.log`.
+Its output is kept in `/var/lib/mdshield/update.log`. Servers set to take
+test versions (marked "beta" in the panel) get betas too, so "Update all"
+installs a beta only on them and final versions everywhere.
 
 **Alerts.** The panel e-mails you when a server goes offline or comes back,
 its firewall is off, new rules wait for confirmation, another firewall runs

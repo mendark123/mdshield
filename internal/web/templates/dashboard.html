@@ -75,11 +75,16 @@
       <dt>Daemon</dt><dd>running for {{since .DaemonSince}}</dd>
       <dt>Testing mode</dt><dd>{{if .Testing}}on: every reload must be confirmed{{else}}off{{end}}</dd>
       <dt>MDShield</dt><dd>{{with .Update}}{{if .Supported}}{{.Installed}}{{if .Running}} <span class="tag">updating now</span>{{else if .Available}} <span class="tag good">{{.Available}} available</span>{{end}}{{if .Checking}} <span class="muted small">checking…</span>{{else if .CheckError}}<br><span class="muted small">last check failed: {{.CheckError}}</span>{{else if not .Checked.IsZero}}<br><span class="muted small">checked {{ago .Checked}}{{if .LastResult}}, last update: {{.LastResult}}{{end}}</span>{{end}}{{else}}{{$.Status.Version}}<br><span class="muted small">{{.Reason}}</span>{{end}}{{else}}{{.Version}}{{end}}</dd>
+      {{with .Update}}{{if and .Supported .Channel}}<dt>Test versions</dt><dd>{{if eq .Channel "testing"}}<span class="tag">on</span> this server also installs betas from the testing repository{{else}}off: final versions only{{end}}</dd>{{end}}{{end}}
     </dl>
     {{with .Update}}{{if and .Supported (not .Running)}}
     <div class="buttons stop needs-admin">
       {{if .Available}}<form method="post" action="{{$.Base}}/update/install"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="btn small" data-confirm="Update MDShield to {{.Available}}? The daemon restarts for a few seconds; the firewall rules stay in place.">Update to {{.Available}}</button></form>{{end}}
       <form method="post" action="{{$.Base}}/update/check"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="btn quiet small">Check for updates</button></form>
+      {{if .Channel}}<form method="post" action="{{$.Base}}/update/channel"><input type="hidden" name="csrf" value="{{$.CSRF}}">
+        {{if eq .Channel "testing"}}<input type="hidden" name="channel" value="stable"><button class="btn quiet small" data-confirm="Take final versions only? A beta already installed stays until the next final version, which replaces it.">Stop test versions</button>
+        {{else}}<input type="hidden" name="channel" value="testing"><button class="btn quiet small" data-confirm="Install test versions (betas) on this server too? Use it on servers where you try new versions first.">Take test versions</button>{{end}}
+      </form>{{end}}
     </div>
     {{end}}{{end}}
     {{if .Active}}

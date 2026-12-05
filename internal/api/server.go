@@ -251,6 +251,19 @@ func (s *Server) updateAction(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		audit(r, "update started")
+	case "channel":
+		var req struct {
+			Channel string `json:"channel"`
+		}
+		if !decode(w, r, &req) {
+			return
+		}
+		if err := u.SetChannel(req.Channel); err != nil {
+			fail(w, http.StatusBadRequest, err)
+			return
+		}
+		audit(r, "update channel set", "channel", req.Channel)
+		u.CheckAsync()
 	default:
 		fail(w, http.StatusNotFound, errors.New("unknown action"))
 		return

@@ -221,4 +221,10 @@ func (c *Client) UpdateAction(action string) (update.Info, error) {
 	return out, c.do("POST", "/v1/update/"+action, nil, &out)
 }
 
+// SetUpdateChannel chooses "stable" or "testing" (betas too).
+func (c *Client) SetUpdateChannel(channel string) (update.Info, error) {
+	var out update.Info
+	return out, c.do("POST", "/v1/update/channel", map[string]string{"channel": channel}, &out)
+}
+
 func (c *Client) Reload() error { return c.do("POST", "/v1/reload", nil, nil) }

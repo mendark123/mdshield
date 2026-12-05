@@ -746,6 +746,18 @@ func (s *Server) historyRestore(w http.ResponseWriter, r *http.Request, sess *se
 
 func (s *Server) updateAction(w http.ResponseWriter, r *http.Request, sess *session) {
 	action := r.PathValue("action")
+	if action == "channel" {
+		ch := r.PostFormValue("channel")
+		if _, err := s.api(r, sess).SetUpdateChannel(ch); err != nil {
+			s.setFlash(sess, false, "%s", err.Error())
+		} else if ch == "testing" {
+			s.setFlash(sess, true, "This server now takes test versions too. Looking for one; reload this page in a few seconds.")
+		} else {
+			s.setFlash(sess, true, "This server takes final versions only from now on.")
+		}
+		s.redirect(w, r, "/")
+		return
+	}
 	if action != "check" && action != "install" {
 		http.NotFound(w, r)
 		return

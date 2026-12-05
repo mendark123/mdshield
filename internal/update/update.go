@@ -55,6 +55,9 @@ type Info struct {
 	LastResult string    `json:"last_result,omitempty"` // "ok" or what failed
 	LastLog    string    `json:"last_log,omitempty"`
 	Supported  bool      `json:"supported"`
+	// Channel is "stable" or "testing" (test versions too, from the
+	// mdshield-testing repository).
+	Channel string `json:"channel,omitempty"`
 	Reason     string    `json:"reason,omitempty"` // why updates are not available here
 }
 
@@ -68,6 +71,47 @@ type Manager struct {
 }
 
 func (m *Manager) logPath() string { return filepath.Join(m.StateDir, "update.log") }
+
+func (m *Manager) channelPath() string { return filepath.Join(m.StateDir, "update.channel") }
+
+// TestingRepo is the repository with test versions (dist/mdshield.repo).
+const TestingRepo = "mdshield-testing"
+
+// Channel returns "testing" when this server takes test versions too.
+func (m *Manager) Channel() string {
+	b, _ := os.ReadFile(m.channelPath())
+	if strings.TrimSpace(string(b)) == "testing" {
+		return "testing"
+	}
+	return "stable"
+}
+
+// SetChannel chooses whether this server takes test versions too.
+func (m *Manager) SetChannel(channel string) error {
+	if channel != "stable" && channel != "testing" {
+		return errors.New("channel must be stable or testing")
+	}
+	if channel == "stable" {
+		if err := os.Remove(m.channelPath()); err != nil && !os.IsNotExist(err) {
+			return err
+		}
+	} else if err := os.WriteFile(m.channelPath(), []byte("testing\n"), 0o644); err != nil {
+		return err
+	}
+	m.mu.Lock()
+	m.info.Available = "" // the next check answers for the new channel
+	m.mu.Unlock()
+	slog.Info("update channel changed", "channel", channel)
+	return nil
+}
+
+// repoArgs adds the testing repository for the testing channel.
+func (m *Manager) repoArgs() []string {
+	if m.Channel() == "testing" {
+		return []string{"--enablerepo=" + TestingRepo}
+	}
+	return nil
+}
 
 func (m *Manager) supported() (bool, string) {
 	for _, p := range []string{"dnf", "rpm", "systemd-run"} {
@@ -85,6 +129,7 @@ func (m *Manager) Info() Info {
 	info.Checking = m.checking
 	m.mu.Unlock()
 	info.Supported, info.Reason = m.supported()
+	info.Channel = m.Channel()
 	if !info.Supported {
 		return info
 	}
@@ -147,9 +192,10 @@ func (m *Manager) Check(ctx context.Context) {
 	// dnf writes its cache and log, which the daemon's sandbox does not
 	// allow (ProtectSystem=strict): run it in a short-lived unit of its own
 	// and read the answer. Exit 100 means "updates available".
-	out, code, err := Run(c, "systemd-run", "--unit="+Unit+"-check", "--wait", "--pipe", "--collect", "--quiet",
-		"--property=TimeoutStartSec=170", "--property=SuccessExitStatus=100",
-		"dnf", "-q", "--refresh", "check-update", "mdshield")
+	args := []string{"--unit=" + Unit + "-check", "--wait", "--pipe", "--collect", "--quiet",
+		"--property=TimeoutStartSec=170", "--property=SuccessExitStatus=100", "dnf", "-q", "--refresh"}
+	args = append(append(args, m.repoArgs()...), "check-update", "mdshield")
+	out, code, err := Run(c, "systemd-run", args...)
 	// With SuccessExitStatus=100 systemd reports success (0) for "updates
 	// available", and versions differ in passing the code through: decide
 	// by dnf's output, which lists the package when there is an update.
@@ -230,8 +276,12 @@ func (m *Manager) Install() error {
 	log := m.logPath()
 	// mdshield-selinux only where it is installed: dnf refuses to upgrade a
 	// package that is not.
+	repo := ""
+	for _, a := range m.repoArgs() {
+		repo += " " + a
+	}
 	script := fmt.Sprintf("{ date; p=mdshield; rpm -q mdshield-selinux >/dev/null 2>&1 && p=\"$p mdshield-selinux\"; "+
-		"dnf -y --refresh upgrade $p --setopt=install_weak_deps=False; echo \"exit=$?\"; } > %q 2>&1", log)
+		"dnf -y --refresh%s upgrade $p --setopt=install_weak_deps=False; echo \"exit=$?\"; } > %q 2>&1", repo, log)
 	out, code, err := Run(ctx, "systemd-run", "--unit="+Unit, "--collect", "--quiet",
 		"--property=TimeoutStartSec=900", "/bin/sh", "-c", script)
 	if err != nil {

@@ -55,7 +55,7 @@
       <tbody>{{range .Data.Nodes}}
         <tr><td><a href="{{serverURL .Node}}">{{.Name}}</a>{{if ne .Name .Hostname}} <span class="muted small">{{.Hostname}}</span>{{end}}</td>
         <td><span class="dot st-{{.StateName}}"></span>{{stateLabel .StateName}}{{if .Policy.ReadOnly}} <span class="tag">view only</span>{{end}}</td>
-        <td class="hide-sm">{{.Group}}</td><td class="hide-sm">{{.Version}}{{with .Status}}{{with .Update}}{{if .Running}} <span class="tag">updating</span>{{else if .Available}} <span class="tag good">→ {{.Available}}</span>{{end}}{{end}}{{end}}</td>
+        <td class="hide-sm">{{.Group}}</td><td class="hide-sm">{{.Version}}{{with .Status}}{{with .Update}}{{if eq .Channel "testing"}} <span class="tag" title="Takes test versions (betas) too">beta</span>{{end}}{{if .Running}} <span class="tag">updating</span>{{else if .Available}} <span class="tag good">→ {{.Available}}</span>{{end}}{{end}}{{end}}</td>
         <td>{{if .Online}}now{{else if .LastSeen.IsZero}}never{{else}}{{ago .LastSeen}}{{end}}{{if .Pending}} <span class="tag">{{.Pending}} queued</span>{{end}}</td></tr>
       {{end}}</tbody>
     </table>

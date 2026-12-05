@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Updates
+- a server can take test versions: "Take test versions" on its overview page
+  (locally or from the central panel). Its update checks and updates then
+  include the testing repository; the panel marks it "beta", so "Update
+  all" installs a beta only on these servers. "Stop test versions" goes
+  back to final versions (a beta already installed stays until the next
+  final version replaces it).
+
 ### Central panel
 - the blocklists table updates by itself: every few seconds while a change
   is on its way to the servers, every 30 seconds otherwise; no more
