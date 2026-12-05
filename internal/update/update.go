@@ -58,7 +58,7 @@ type Info struct {
 	// Channel is "stable" or "testing" (test versions too, from the
 	// mdshield-testing repository).
 	Channel string `json:"channel,omitempty"`
-	Reason     string    `json:"reason,omitempty"` // why updates are not available here
+	Reason  string `json:"reason,omitempty"` // why updates are not available here
 }
 
 // Manager keeps the update state of this server.
