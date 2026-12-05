@@ -134,4 +134,39 @@
   document.querySelectorAll("select[data-autosubmit]").forEach(function (sel) {
     sel.addEventListener("change", function () { sel.form.submit(); });
   });
+
+  // a section that updates by itself: every 3 seconds while something is
+  // on its way to a server, every 30 seconds otherwise (only while the
+  // page is visible and nobody is typing in it)
+  var live = document.querySelector("[data-live]");
+  if (live && window.fetch && window.DOMParser) {
+    var busy = function () { return !!live.querySelector(".c-waiting"); };
+    var timer = null;
+    var plan = function () {
+      clearTimeout(timer);
+      timer = setTimeout(refresh, busy() ? 3000 : 30000);
+    };
+    var refresh = function () {
+      if (document.hidden || live.contains(document.activeElement) && document.activeElement.tagName === "SELECT") { plan(); return; }
+      fetch(location.href, { credentials: "same-origin", headers: { "X-Requested-With": "refresh" } })
+        .then(function (r) { return r.ok && !r.redirected ? r.text() : null; })
+        .then(function (html) {
+          if (!html) { plan(); return; }
+          var fresh = new DOMParser().parseFromString(html, "text/html").getElementById(live.id);
+          if (fresh) {
+            var x = live.querySelector(".blm-wrap"), left = x ? x.scrollLeft : 0;
+            live.innerHTML = fresh.innerHTML;
+            var nx = live.querySelector(".blm-wrap");
+            if (nx) nx.scrollLeft = left;
+            live.querySelectorAll("select[data-autosubmit]").forEach(function (sel) {
+              sel.addEventListener("change", function () { sel.form.submit(); });
+            });
+          }
+          plan();
+        })
+        .catch(plan);
+    };
+    document.addEventListener("visibilitychange", function () { if (!document.hidden) refresh(); });
+    plan();
+  }
 })();

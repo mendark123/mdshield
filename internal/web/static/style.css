@@ -336,3 +336,4 @@ tr.muted td { color: var(--muted); }
   .blm-where { display: none; }
 }
 .blm .blm-panel { box-shadow: inset -1px 0 0 #dfe4ea; background: #f7f9fb; }
+.bl-pick + .field-help, table + .field-help { margin-top: .8rem; }

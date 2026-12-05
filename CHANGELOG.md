@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### Central panel
+- the blocklists table updates by itself: every few seconds while a change
+  is on its way to the servers, every 30 seconds otherwise; no more
+  reloading the page after turning a list on or off
+- the help text under "Apply them to" (importing blocklists) no longer
+  overlaps the drop-downs
+
 ## 0.4.0 (2026-12-05)
 
 ### Central panel
