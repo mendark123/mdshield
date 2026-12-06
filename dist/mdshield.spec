@@ -178,6 +178,10 @@ fi
 %config(noreplace) %attr(0640,root,mdshield-central) %{_sysconfdir}/mdshield-central/central.toml
 
 %changelog
+* Sun Dec 06 2026 mdshield maintainers - 0.5.1-1
+- With egress filtering on, a server joined to the central panel opens the
+  panel's port by itself
+
 * Sat Dec 05 2026 mdshield maintainers - 0.5.0-1
 - Servers can take test versions (betas), set on their overview page or
   from the central panel; the panel marks them and "Update all" installs

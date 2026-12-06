@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.1 (2026-12-06)
 
 ### Firewall
 - with `egress_filtering = true`, a server joined to the central panel can
