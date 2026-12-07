@@ -343,6 +343,26 @@ func ScanProcesses(cfg config.Process) []Finding {
 	return out
 }
 
+// dracutDir is the work directory dracut makes (mktemp -d) while it builds
+// an initramfs, after every kernel update; it holds scripts for a few
+// seconds.
+var dracutDir = regexp.MustCompile(`^dracut\.[A-Za-z0-9]{6,12}$`)
+
+// systemWorkDir reports a work directory of a system tool: named like one
+// and, as mktemp makes it, owned by root and closed to everyone else (so
+// another user cannot hide files behind the name).
+func systemWorkDir(d os.DirEntry) bool {
+	if !dracutDir.MatchString(d.Name()) {
+		return false
+	}
+	info, err := d.Info()
+	if err != nil {
+		return false
+	}
+	st, ok := info.Sys().(*syscall.Stat_t)
+	return ok && st.Uid == 0 && info.Mode().Perm()&0o077 == 0
+}
+
 func isELF(b []byte) bool    { return len(b) >= 4 && string(b[:4]) == "\x7fELF" }
 func isScript(b []byte) bool { return len(b) >= 2 && b[0] == '#' && b[1] == '!' }
 
@@ -373,6 +393,9 @@ func ScanDirs(cfg config.DirWatch, quarantineDir string) []Finding {
 				}
 				// systemd PrivateTmp directories belong to services
 				if strings.HasPrefix(d.Name(), "systemd-private-") {
+					return filepath.SkipDir
+				}
+				if systemWorkDir(d) {
 					return filepath.SkipDir
 				}
 				return nil

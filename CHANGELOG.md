@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Detection
+- directory watching no longer reports the scripts dracut puts in
+  `/var/tmp/dracut.XXXXXXX/` while it builds an initramfs (after every
+  kernel update); only directories made by root and closed to other users
+  are skipped, so the name cannot be used to hide files
+
 ## 0.5.1 (2026-12-06)
 
 ### Firewall

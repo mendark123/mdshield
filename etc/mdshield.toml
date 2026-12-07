@@ -207,7 +207,9 @@ depth    = 3
 # Move findings to /var/lib/mdshield/quarantine (mode 0600) instead of
 # only reporting them.
 quarantine = false
-# Regular expressions on the path to skip, e.g. ['^/tmp/myapp-cache/']
+# Regular expressions on the path to skip, e.g. ['^/tmp/myapp-cache/'].
+# Work directories of system tools (systemd PrivateTmp, dracut during a
+# kernel update) are skipped already.
 ignore = []
 
 # ---------------------------------------------------------------------------

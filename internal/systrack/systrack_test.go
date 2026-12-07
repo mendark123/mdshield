@@ -161,3 +161,37 @@ func TestSeen(t *testing.T) {
 		t.Fatal("entries did not expire")
 	}
 }
+
+func TestScanDirsSkipsDracut(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("needs root to own the work directory")
+	}
+	root := t.TempDir()
+	Root = root
+	defer func() { Root = "" }()
+	vt := filepath.Join(root, "var/tmp")
+	mk := func(dir string, mode os.FileMode, uid int) {
+		os.MkdirAll(filepath.Join(vt, dir, "initramfs"), 0o700)
+		os.Chmod(filepath.Join(vt, dir), mode)
+		os.Chown(filepath.Join(vt, dir), uid, uid)
+		os.WriteFile(filepath.Join(vt, dir, "initramfs", "shutdown"), []byte("#!/bin/sh\n"), 0o755)
+	}
+	mk("dracut.dUHND5t", 0o700, 0)    // the real thing: skipped
+	mk("dracut.AAAAAA", 0o755, 0)     // open to others: reported
+	mk("dracut.BBBBBB", 0o700, 65534) // not root's: reported
+	mk("dracut.waytoolongname1", 0o700, 0)
+	cfg := config.Default().DirWatch
+	cfg.Paths = []string{"/var/tmp"}
+	got := map[string]bool{}
+	for _, f := range ScanDirs(cfg, "") {
+		got[f.Path] = true
+	}
+	if got["/var/tmp/dracut.dUHND5t/initramfs/shutdown"] {
+		t.Error("dracut's work directory reported")
+	}
+	for _, p := range []string{"/var/tmp/dracut.AAAAAA/initramfs/shutdown", "/var/tmp/dracut.BBBBBB/initramfs/shutdown", "/var/tmp/dracut.waytoolongname1/initramfs/shutdown"} {
+		if !got[p] {
+			t.Errorf("%s not reported", p)
+		}
+	}
+}
