@@ -178,6 +178,10 @@ fi
 %config(noreplace) %attr(0640,root,mdshield-central) %{_sysconfdir}/mdshield-central/central.toml
 
 %changelog
+* Mon Dec 07 2026 mdshield maintainers - 0.5.2-1
+- Directory watching skips dracut's work directories (initramfs builds
+  after kernel updates)
+
 * Sun Dec 06 2026 mdshield maintainers - 0.5.1-1
 - With egress filtering on, a server joined to the central panel opens the
   panel's port by itself

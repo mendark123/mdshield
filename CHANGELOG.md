@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.2 (2026-12-07)
 
 ### Detection
 - directory watching no longer reports the scripts dracut puts in
