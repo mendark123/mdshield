@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.9 (2026-12-11)
 
 ### Web UI
 - new logo: a shield with a solid half cut into firewall rules and an

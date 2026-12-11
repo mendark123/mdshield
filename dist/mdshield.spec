@@ -178,6 +178,12 @@ fi
 %config(noreplace) %attr(0640,root,mdshield-central) %{_sysconfdir}/mdshield-central/central.toml
 
 %changelog
+* Fri Dec 11 2026 mdshield maintainers - 0.5.9-1
+- New logo
+- Panel pages for many servers: Blocklists by server and group with sums,
+  folding and a problems filter; Look up, Shared lists, Bans, Activity and
+  drop-downs grouped and trimmed to what needs a look
+
 * Fri Dec 11 2026 mdshield maintainers - 0.5.8-1
 - Panel overview for many servers: tiles only for servers needing a look,
   grouped searchable and sortable server table; grouped server list with
