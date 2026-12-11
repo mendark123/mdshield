@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Detection
+- new rule `axigen`: login failures of the Axigen mail server (webmail,
+  IMAP, POP3, SMTP, WebAdmin) from its security log
+  (`/var/opt/axigen/log/security.txt`, with `enableSecurityLog = yes`);
+  5 failures in an hour ban for an hour, like the usual CSF filter
+
 ## 0.5.2 (2026-12-07)
 
 ### Detection

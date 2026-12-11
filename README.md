@@ -239,7 +239,7 @@ panels      = []                          # e.g. ["cpanel"]; empty = everywhere
 
 Bundled rules: sshd, sshd-preauth, postfix-sasl, dovecot, exim-auth,
 pure-ftpd, vsftpd, proftpd, cpanel-login, directadmin-login, plesk-login,
-webmin, wordpress-login, modsecurity, http-auth, vaultwarden, mdshield-web,
+webmin, axigen, wordpress-login, modsecurity, http-auth, vaultwarden, mdshield-web,
 mdshield-central and portscan (disabled by default), plus the login alerts
 ssh-login, su-root and web-login. The web and mail rules know the log paths
 of the common panels, Webuzo's per-domain Apache logs included. A rule whose

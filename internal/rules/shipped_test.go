@@ -28,6 +28,12 @@ var shippedCases = []struct{ rule, line, want string }{
 	{"exim-auth", "2026-12-01 10:00:00 dovecot_plain authenticator failed for host.example (helo) [203.0.113.15]:25: 535 Incorrect authentication data", "203.0.113.15"},
 	{"exim-auth", "2026-12-01 10:00:00 dovecot_login authenticator failed for (x) [9.9.9.9]) [203.0.113.16]:1: 535 Incorrect", ""},
 
+	{"axigen", "2016-03-08 12:41:29 +0200 02 aximon SECURITY:PROXY_WEBMAIL;0002607C;203.0.113.30;61707;OP_FAIL;root@q.me;Mozilla/5.0 (Macintosh; Intel Mac OS X 10.11; rv:45.0) Gecko/20100101 Firefox/45.0;Authentication error; Invalid password", "203.0.113.30"},
+	{"axigen", "2026-12-11 08:10:02 +0200 08 mail SECURITY:IMAP;00A1B2C3;::ffff:203.0.113.31;50122;OP_FAIL;info@example.com;;Authentication error; Invalid password", "203.0.113.31"},
+	{"axigen", "2026-12-11 08:10:02 +0200 08 mail SECURITY:SMTP_IN;00A1B2C4;2001:db8::31;50122;OP_FAIL;x@example.com;;Authentication error", "2001:db8::31"},
+	{"axigen", "2026-12-11 08:10:02 +0200 08 mail SECURITY:IMAP;00A1B2C3;203.0.113.32;50122;OP_SUCCESS;info@example.com;;OK", ""},
+	{"axigen", "2026-12-11 08:10:02 +0200 08 mail SECURITY:WEBMAIL;00A1B2C5;203.0.113.33;1;OP_SUCCESS;x;ua SECURITY:WEBMAIL;0;198.51.100.7;1;OP_FAIL;y;", ""},
+
 	{"pure-ftpd", "Dec  1 web1 pure-ftpd: (?@203.0.113.17) [WARNING] Authentication failed for user [admin]", "203.0.113.17"},
 	{"vsftpd", `Tue Dec  1 10:00:00 2026 [pid 3] [bob] FAIL LOGIN: Client "::ffff:203.0.113.18"`, "203.0.113.18"},
 	{"proftpd", "proftpd[123]: web1 (scan.example[203.0.113.19]) - USER admin (Login failed): Incorrect password", "203.0.113.19"},

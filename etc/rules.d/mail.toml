@@ -42,3 +42,19 @@ patterns    = [
 threshold   = 5
 window      = "10m"
 ban         = "1h"
+
+[[rule]]
+name        = "axigen"
+description = "Axigen login failures (webmail, IMAP, POP3, SMTP, WebAdmin...)"
+# Axigen writes them only with enableSecurityLog = yes in axigen.cfg
+# (Axigen 9 or newer; this matches the ';' separator of Axigen 10+).
+requires    = ["/opt/axigen/bin/axigen"]
+files       = ["/var/opt/axigen/log/security.txt"]
+patterns    = [
+  # Anchored at the start: the account and the browser come after the
+  # address and are chosen by the visitor, so they cannot fake a line.
+  '^\d{4}-\d\d-\d\d [\d:]+ [+-]\d{4} \S+ \S+ SECURITY:[A-Z0-9_-]+;[0-9A-F]+;%IP%;\d+;OP_FAIL;',
+]
+threshold   = 5
+window      = "1h"
+ban         = "1h"
