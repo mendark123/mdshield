@@ -287,9 +287,9 @@ check "daemon connected to the panel"      "grep -q 'central panel connected' $T
 CJ=$T/cjar; CU=https://127.0.0.1:18444
 csrf() { curl -sk -b $CJ -c $CJ $CU/ | grep -o 'name="csrf" value="[^"]*"' | head -1 | sed 's/.*value="//; s/"$//'; }
 curl -sk -c $CJ -b $CJ -o /dev/null -d 'user=boss&password=e2e-password-123' $CU/login
-for i in $(seq 1 20); do curl -sk -b $CJ $CU/ | grep -q 'tile st-ok' && break; sleep 0.5; done
+for i in $(seq 1 20); do curl -sk -b $CJ $CU/ | grep -q 'dot st-ok' && break; sleep 0.5; done
 check "panel shows the server protected"   "curl -sk -b $CJ $CU/ | grep -q 'e2e-server'"
-check "panel shows the state tile"         "curl -sk -b $CJ $CU/ | grep -q 'tile st-ok'"
+check "panel shows the server as protected" "curl -sk -b $CJ $CU/ | grep -q 'dot st-ok'"
 SID=$(curl -sk -b $CJ $CU/ | grep -o '/server/[a-z0-9]*/ui/' | head -1 | cut -d/ -f3)
 curl -sk -b $CJ -c $CJ -o /dev/null -d "csrf=$(csrf)&ip=192.0.2.99&action=block&duration=1h&target=all" $CU/act
 for i in $(seq 1 20); do nft get element inet mdshield tempdeny4 { 192.0.2.99 } >/dev/null 2>&1 && break; sleep 0.5; done
