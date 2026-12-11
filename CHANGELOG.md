@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.8 (2026-12-11)
 
 ### Central panel
 - many servers: the overview shows large tiles only for servers that need a

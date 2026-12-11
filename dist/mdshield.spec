@@ -178,6 +178,11 @@ fi
 %config(noreplace) %attr(0640,root,mdshield-central) %{_sysconfdir}/mdshield-central/central.toml
 
 %changelog
+* Fri Dec 11 2026 mdshield maintainers - 0.5.8-1
+- Panel overview for many servers: tiles only for servers needing a look,
+  grouped searchable and sortable server table; grouped server list with
+  search; names sorted with numbers by value
+
 * Fri Dec 11 2026 mdshield maintainers - 0.5.7-1
 - Connections page: visitors by address with status and Block 1h,
   listening services and how they are reachable, outgoing connections
