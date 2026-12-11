@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Web UI
+- new logo: a shield with a solid half cut into firewall rules and an
+  outlined half; in the menu it still takes the color of the firewall state
+
 ## 0.5.8 (2026-12-11)
 
 ### Central panel

@@ -55,7 +55,7 @@ main { padding: 1.75rem 2.25rem 3rem; max-width: 78rem; width: 100%; }
 
 /* brand: the mark is a shield whose fill is the firewall state */
 .brand { display: flex; align-items: center; gap: .6rem; font-weight: 750; font-size: 1.2rem; letter-spacing: -.01em; color: var(--ink); text-decoration: none; }
-.mark { width: 1.5rem; height: 1.75rem; background: var(--state); clip-path: polygon(50% 0, 100% 14%, 100% 52%, 50% 100%, 0 52%, 0 14%); flex: none; }
+.mark { width: 1.5rem; height: 1.75rem; background: var(--state); -webkit-mask: url("mark.svg") center / contain no-repeat; mask: url("mark.svg") center / contain no-repeat; flex: none; }
 .brand.big { font-size: 1.6rem; justify-content: center; }
 .brand.big .mark { width: 2rem; height: 2.35rem; background: var(--ink); }
 

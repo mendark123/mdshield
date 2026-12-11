@@ -1,4 +1,4 @@
-# MDShield
+<h1><img src="docs/logo.svg" alt="" height="44" align="top"> MDShield</h1>
 
 [![Build and release](https://github.com/mendark123/mdshield/actions/workflows/ci.yml/badge.svg)](https://github.com/mendark123/mdshield/actions/workflows/ci.yml)
 
