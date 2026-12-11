@@ -11,7 +11,7 @@ It runs on plain servers and on hosting control panels (cPanel, DirectAdmin,
 Plesk, CyberPanel, CWP, InterWorx, Hestia, Webuzo), with Docker and Podman,
 and an optional central panel manages several servers from one place.
 
-> Status: stable (0.5.3). It replaces CSF, APF and BFD on
+> Status: stable (0.5.4). It replaces CSF, APF and BFD on
 > production servers; as with any firewall, use testing mode for the first
 > start and keep console access at hand.
 

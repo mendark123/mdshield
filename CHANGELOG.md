@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.4 (2026-12-11)
 
 ### Alerts
 - new login alerts, like CSF: `sudo-root` (every sudo to root: `sudo -i`,
