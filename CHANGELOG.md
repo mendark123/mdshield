@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.12 (2026-12-11)
 
 ### Bans
 - `[ban] perm_expire`: automatic permanent bans (from `perm_after`) are

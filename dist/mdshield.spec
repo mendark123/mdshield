@@ -178,6 +178,9 @@ fi
 %config(noreplace) %attr(0640,root,mdshield-central) %{_sysconfdir}/mdshield-central/central.toml
 
 %changelog
+* Fri Dec 11 2026 mdshield maintainers - 0.5.12-1
+- ban.perm_expire: automatic permanent bans can expire after a set time
+
 * Fri Dec 11 2026 mdshield maintainers - 0.5.11-1
 - mdshield join opens the panel port itself when egress is filtered
 - Webuzo shown as the panel in the web interface; clearer testing status
