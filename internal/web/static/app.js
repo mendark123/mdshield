@@ -145,8 +145,15 @@
       var apply = function () {
         var t = inp.value.trim().toLowerCase();
         filterText[sel] = inp.value;
-        document.querySelectorAll(sel + " tbody tr").forEach(function (tr) {
-          tr.hidden = t !== "" && tr.textContent.toLowerCase().indexOf(t) < 0;
+        document.querySelectorAll(sel + " tbody").forEach(function (tb) {
+          var grp = null, shown = 0;
+          Array.prototype.forEach.call(tb.rows, function (tr) {
+            if (tr.classList.contains("grp")) { grp = tr; return; }
+            tr.hidden = t !== "" && tr.textContent.toLowerCase().indexOf(t) < 0 &&
+              (tr.getAttribute("data-group") || "").toLowerCase().indexOf(t) < 0;
+            if (!tr.hidden) shown++;
+          });
+          if (grp) grp.hidden = shown === 0;
         });
       };
       if (filterText[sel]) inp.value = filterText[sel];
@@ -155,6 +162,77 @@
     });
   };
   bindFilters(document);
+
+
+  // sortable tables: <table class="sortable"> with <th data-sort="text|num">;
+  // each <tbody> (a group) is sorted on its own, its header row kept first
+  document.querySelectorAll("table.sortable").forEach(function (table) {
+    var ths = table.querySelectorAll("thead th[data-sort]");
+    ths.forEach(function (th, col) {
+      var btn = th.querySelector("button");
+      if (!btn) return;
+      btn.addEventListener("click", function () {
+        var dir = th.getAttribute("aria-sort") === "ascending" ? "descending" : "ascending";
+        ths.forEach(function (o) { o.setAttribute("aria-sort", "none"); });
+        th.setAttribute("aria-sort", dir);
+        var num = th.getAttribute("data-sort") === "num";
+        table.querySelectorAll("tbody").forEach(function (tb) {
+          var rows = Array.prototype.filter.call(tb.rows, function (r) { return !r.classList.contains("grp"); });
+          var val = function (r) {
+            var c = r.cells[col], v = c ? (c.getAttribute("data-v") || c.textContent) : "";
+            return num ? parseFloat(v) || 0 : v.toLowerCase();
+          };
+          rows.sort(function (a, b) {
+            var x = val(a), y = val(b), r = x < y ? -1 : x > y ? 1 : 0;
+            return dir === "ascending" ? r : -r;
+          });
+          rows.forEach(function (r) { tb.appendChild(r); });
+        });
+      });
+    });
+  });
+
+  // panel rail: groups remember being folded; the group of the open server
+  // stays open; the search box shows matching servers only
+  var railKey = "mdshield.rail.closed";
+  var closed = {};
+  try { closed = JSON.parse(localStorage.getItem(railKey) || "{}") || {}; } catch (e) { closed = {}; }
+  document.querySelectorAll(".rail details.rgrp").forEach(function (d) {
+    var name = d.getAttribute("data-grp");
+    if (closed[name] && !d.querySelector("[aria-current]")) d.open = false;
+    d.addEventListener("toggle", function () {
+      if (d.hasAttribute("data-searching")) return;
+      if (d.open) delete closed[name]; else closed[name] = 1;
+      try { localStorage.setItem(railKey, JSON.stringify(closed)); } catch (e) {}
+    });
+  });
+  var railFind = document.querySelector("input[data-railfind]");
+  if (railFind) {
+    var was = null;
+    railFind.addEventListener("input", function () {
+      var t = railFind.value.trim().toLowerCase(), any = false;
+      var groups = document.querySelectorAll(".rail details.rgrp");
+      if (t && was === null) {
+        was = [];
+        groups.forEach(function (d) { was.push(d.open); });
+      }
+      document.querySelectorAll(".rail .srv-list a.srv").forEach(function (a) {
+        var hit = !t || a.textContent.toLowerCase().indexOf(t) >= 0;
+        a.parentNode.hidden = !hit;
+        if (hit) any = true;
+      });
+      groups.forEach(function (d, i) {
+        var n = d.querySelectorAll("li:not([hidden])").length;
+        d.hidden = t !== "" && n === 0;
+        d.setAttribute("data-searching", "");
+        if (t) d.open = true; else if (was) d.open = was[i];
+        setTimeout(function () { d.removeAttribute("data-searching"); }, 0);
+      });
+      if (!t) was = null;
+      var none = document.querySelector("[data-railnone]");
+      if (none) none.hidden = any;
+    });
+  }
 
   // a section that updates by itself: every 3 seconds while something is
   // on its way to a server, every 30 seconds otherwise (only while the

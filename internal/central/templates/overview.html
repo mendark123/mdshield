@@ -1,17 +1,21 @@
 {{define "content"}}
 {{with .Data}}
 {{if .Nodes}}
-<section class="fleet" aria-label="Servers">
-  {{range .Nodes}}
-  <a class="tile st-{{.StateName}}" href="{{serverURL .Node}}">
-    <span class="tile-name">{{.Name}}</span>
-    <span class="tile-state">{{stateLabel .StateName}}</span>
+{{if .Attention}}
+<section class="fleet" aria-label="Servers that need a look">
+  {{range .Attention}}
+  <a class="tile {{.Tone}}" href="{{serverURL .Node}}">
+    <span class="tile-name">{{wbr .Name}}</span>
+    <span class="tile-state">{{index .Notes 0}}</span>
+    {{range $i, $n := .Notes}}{{if $i}}<span class="tile-warn">{{$n}}</span>{{end}}{{end}}
     <span class="tile-facts">{{if .Status}}{{plural (len .Status.TempDeny) "ban" "bans"}} now, {{.Status.BansLast24h}} in 24h{{else}}no data yet{{end}}</span>
-    {{if and .Status .Status.Conflicts}}<span class="tile-warn">Another firewall is active</span>{{end}}
     <span class="tile-meta">{{if .Online}}group {{.Group}}{{else if .LastSeen.IsZero}}never connected{{else}}seen {{ago .LastSeen}}{{end}}</span>
   </a>
   {{end}}
 </section>
+{{else}}
+<p class="all-ok"><span class="dot st-ok"></span>{{if eq (len .Nodes) 1}}The server is{{else if eq (len .Nodes) 2}}Both servers are{{else}}All {{len .Nodes}} servers are{{end}} protected and up to date.</p>
+{{end}}
 <p class="fleet-sum">
   {{len .Nodes}} {{if eq (len .Nodes) 1}}server{{else}}servers{{end}}{{with index .Counts "ok"}}, {{.}} protected{{end}}{{with index .Counts "testing"}}, {{.}} testing{{end}}{{with index .Counts "off"}}, <strong class="bad-text">{{.}} with the firewall off</strong>{{end}}{{with index .Counts "offline"}}, <strong class="bad-text">{{.}} offline</strong>{{end}}{{with .Conflicts}}, <strong class="bad-text">{{.}} with another firewall active</strong>{{end}}.
   {{.TempBans}} temporary {{if eq .TempBans 1}}ban{{else}}bans{{end}} across the fleet, {{.Bans24h}} in the last 24 hours.
@@ -19,6 +23,36 @@
 {{else}}
 <section class="band"><div><h1>No servers yet</h1><p>Connect your first MDShield server: create a join token and run one command on the server.</p></div><a class="btn on-band" href="/servers/add">Add a server</a></section>
 {{end}}
+{{end}}
+
+{{if .Data.Nodes}}
+<section class="panel fleet-table" aria-labelledby="h-servers">
+  <div class="panel-head"><h2 id="h-servers">Servers</h2>
+    <label class="conn-find"><span class="sr">Find a server</span><input type="search" placeholder="Find a server, group or version" data-filter="#servers" autocomplete="off"></label>
+    <form method="post" action="/updates/check" class="needs-admin"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn quiet small">Check all for updates</button></form>
+  </div>
+  <div class="table-wrap">
+  <table id="servers" class="sortable">
+    <thead><tr><th data-sort="text" aria-sort="none"><button>Server</button></th><th data-sort="num" aria-sort="none"><button>State</button></th><th class="num" data-sort="num" aria-sort="none"><button>Bans now</button></th><th class="num hide-sm" data-sort="num" aria-sort="none"><button>In 24h</button></th><th class="hide-sm" data-sort="text" aria-sort="none"><button>Version</button></th><th data-sort="num" aria-sort="none"><button>Last seen</button></th></tr></thead>
+    {{$many := gt (len .Data.ByGroup) 1}}
+    {{range .Data.ByGroup}}
+    <tbody>
+      {{if $many}}<tr class="grp"><th colspan="6" scope="rowgroup">{{.Name}} <span class="muted">{{plural (len .Rows) "server" "servers"}}{{with .Attention}}, {{plural . "needs" "need"}} a look{{end}}</span></th></tr>{{end}}
+      {{range .Rows}}
+      <tr data-group="{{.Group}}">
+        <td data-v="{{.Name}}"><a href="{{serverURL .Node}}">{{.Name}}</a>{{if ne .Name .Hostname}} <span class="muted small">{{.Hostname}}</span>{{end}}</td>
+        <td data-v="{{.RankNum}}"><span class="dot {{.Tone}}"></span>{{stateLabel .StateName}}{{if .Status}}{{if .Status.Conflicts}} <span class="tag bad">another firewall</span>{{end}}{{end}}{{if .Policy.ReadOnly}} <span class="tag">view only</span>{{end}}</td>
+        <td class="num" data-v="{{if .Status}}{{len .Status.TempDeny}}{{else}}-1{{end}}">{{if .Status}}{{len .Status.TempDeny}}{{else}}<span class="muted">-</span>{{end}}</td>
+        <td class="num hide-sm" data-v="{{if .Status}}{{.Status.BansLast24h}}{{else}}-1{{end}}">{{if .Status}}{{.Status.BansLast24h}}{{else}}<span class="muted">-</span>{{end}}</td>
+        <td class="hide-sm" data-v="{{.Version}}">{{.Version}}{{with .Status}}{{with .Update}}{{if eq .Channel "testing"}} <span class="tag" title="Takes test versions (betas) too">beta</span>{{end}}{{if .Running}} <span class="tag">updating</span>{{else if .Available}} <span class="tag good">→ {{.Available}}</span>{{end}}{{end}}{{end}}</td>
+        <td data-v="{{if .Online}}0{{else if .LastSeen.IsZero}}99999999999{{else}}{{.SeenAgo}}{{end}}">{{if .Online}}now{{else if .LastSeen.IsZero}}never{{else}}{{ago .LastSeen}}{{end}}{{if .Pending}} <span class="tag">{{.Pending}} queued</span>{{end}}</td>
+      </tr>
+      {{end}}
+    </tbody>
+    {{end}}
+  </table>
+  </div>
+</section>
 {{end}}
 
 {{if .Data.Nodes}}
@@ -46,20 +80,6 @@
     {{else}}<p class="empty">No bans reported yet. Bans by each server's detection rules appear here.</p>{{end}}
   </section>
 
-  <section class="panel">
-    <div class="panel-head"><h2>Servers</h2>
-      <form method="post" action="/updates/check" class="needs-admin"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn quiet small">Check all for updates</button></form>
-    </div>
-    <table>
-      <thead><tr><th>Server</th><th>State</th><th class="hide-sm">Group</th><th class="hide-sm">Version</th><th>Last seen</th></tr></thead>
-      <tbody>{{range .Data.Nodes}}
-        <tr><td><a href="{{serverURL .Node}}">{{.Name}}</a>{{if ne .Name .Hostname}} <span class="muted small">{{.Hostname}}</span>{{end}}</td>
-        <td><span class="dot st-{{.StateName}}"></span>{{stateLabel .StateName}}{{if .Policy.ReadOnly}} <span class="tag">view only</span>{{end}}</td>
-        <td class="hide-sm">{{.Group}}</td><td class="hide-sm">{{.Version}}{{with .Status}}{{with .Update}}{{if eq .Channel "testing"}} <span class="tag" title="Takes test versions (betas) too">beta</span>{{end}}{{if .Running}} <span class="tag">updating</span>{{else if .Available}} <span class="tag good">→ {{.Available}}</span>{{end}}{{end}}{{end}}</td>
-        <td>{{if .Online}}now{{else if .LastSeen.IsZero}}never{{else}}{{ago .LastSeen}}{{end}}{{if .Pending}} <span class="tag">{{.Pending}} queued</span>{{end}}</td></tr>
-      {{end}}</tbody>
-    </table>
-  </section>
 </div>
 {{end}}
 {{end}}

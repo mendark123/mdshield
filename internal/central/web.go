@@ -239,6 +239,18 @@ func (s *Server) funcs() template.FuncMap {
 		return "/server/" + n.ID
 	}
 	funcs["stateLabel"] = stateLabel
+	funcs["bygroup"] = byGroup
+	// stateNotes is the state, or the reasons for a look, as one line
+	funcs["stateNotes"] = func(n nodeRow) string {
+		if notes := n.Notes(); len(notes) > 0 {
+			return strings.Join(notes, "; ")
+		}
+		return stateLabel(n.StateName)
+	}
+	// wbr lets a host name break after its dots, not inside a word
+	funcs["wbr"] = func(s string) template.HTML {
+		return template.HTML(strings.ReplaceAll(template.HTMLEscapeString(s), ".", ".<wbr>"))
+	}
 	funcs["plural"] = func(n int, one, many string) string {
 		if n == 1 {
 			return fmt.Sprintf("%d %s", n, one)
@@ -366,6 +378,8 @@ type nodeRow struct {
 
 type overviewData struct {
 	Nodes       []nodeRow
+	ByGroup     []rowGroup
+	Attention   []nodeRow // servers needing a look, worst first
 	Groups      []Group
 	Counts      map[string]int
 	TempBans    int
@@ -405,6 +419,15 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request, sess *webauth.
 			}
 		}
 	}
+	d.ByGroup = byGroup(rows)
+	for _, g := range d.ByGroup {
+		for _, n := range g.Rows {
+			if n.Attention() {
+				d.Attention = append(d.Attention, n)
+			}
+		}
+	}
+	sort.SliceStable(d.Attention, func(a, b int) bool { return d.Attention[a].rank() < d.Attention[b].rank() })
 	d.RecentBans = s.hub.Store.Events("", 12, func(e FleetEvent) bool { return IsBan(e.Event) })
 	s.view(w, sess, "overview", "overview", "Overview", d, "")
 }

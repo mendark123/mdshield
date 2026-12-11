@@ -10,7 +10,20 @@
       <li><a href="/shared" {{if eq .Nav "shared"}}aria-current="page"{{end}}>Shared lists</a></li>
       <li><a href="/blocklists" {{if eq .Nav "blocklists"}}aria-current="page"{{end}}>Blocklists</a></li>
       <li class="group">Servers</li>
-      {{range .Rail}}<li><a href="{{serverURL .Node}}" class="srv" {{if eq $.Nav (printf "server:%s" .ID)}}aria-current="page"{{end}}><span class="dot st-{{.StateName}}" title="{{stateLabel .StateName}}"></span>{{.Name}}</a></li>{{else}}<li class="none">None yet</li>{{end}}
+      {{if .Rail}}
+      {{if gt (len .Rail) 8}}<li class="rail-find"><label><span class="sr">Find a server</span><input type="search" placeholder="Find a server" data-railfind autocomplete="off"></label></li>{{end}}
+      <li class="srv-list"><div class="srv-scroll">
+        {{$groups := bygroup .Rail}}{{$many := gt (len $groups) 1}}
+        {{range $groups}}
+        {{if $many}}<details class="rgrp" data-grp="{{.Name}}" open><summary><span class="rgrp-name">{{.Name}}</span> <span class="rgrp-n">{{len .Rows}}</span>{{if .Attention}}<span class="dot {{.Tone}}" title="{{plural .Attention "server needs" "servers need"}} a look"></span>{{end}}</summary>{{end}}
+        <ul>
+          {{range .Rows}}<li><a href="{{serverURL .Node}}" class="srv" {{if eq $.Nav (printf "server:%s" .ID)}}aria-current="page"{{end}}><span class="dot {{.Tone}}" title="{{stateNotes .}}"></span><span class="srv-name">{{.Name}}</span></a></li>{{end}}
+        </ul>
+        {{if $many}}</details>{{end}}
+        {{end}}
+        <p class="none" hidden data-railnone>No server matches.</p>
+      </div></li>
+      {{else}}<li class="none">None yet</li>{{end}}
       <li class="group">Manage</li>
       <li><a href="/servers/add" {{if eq .Nav "add"}}aria-current="page"{{end}}>Add a server</a></li>
       <li><a href="/groups" {{if eq .Nav "groups"}}aria-current="page"{{end}}>Groups</a></li>

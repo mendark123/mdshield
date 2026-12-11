@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+### Central panel
+- many servers: the overview shows large tiles only for servers that need a
+  look (firewall off, offline, testing, another firewall active, an update
+  waiting), or one line when all are fine; below, every server in a table
+  grouped by group, with a search box and sortable columns (state, bans now,
+  bans in 24h, version, last seen)
+- the server list on the left is grouped by group, with folding groups
+  (remembered in the browser), a search box from 9 servers up, the servers
+  needing a look first in their group, and its own scroll
+- servers are sorted by name with numbers by value (srv2 before srv10);
+  long host names on the tiles break at the dots
+
 ## 0.5.7 (2026-12-11)
 
 ### Web UI

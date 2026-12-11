@@ -315,6 +315,12 @@ configuration, activity, firewall start/stop/confirm), so day-to-day work
 needs no login on the server and no local web interface. It is optional: a server
 that never joins a panel works exactly as before.
 
+The overview is built for many servers: large tiles only for the servers
+that need a look (firewall off, offline, testing, another firewall active,
+an update waiting), then every server in a table grouped by group, with
+search and sorting. The server list on the left is grouped the same way,
+with folding groups and a search box.
+
 **Servers connect to the panel, never the other way around.** They need no
 extra open port and can sit behind NAT. Only the panel opens two ports: the
 web interface (8444) and the agent port the servers connect to (8445).
