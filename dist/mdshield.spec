@@ -178,6 +178,9 @@ fi
 %config(noreplace) %attr(0640,root,mdshield-central) %{_sysconfdir}/mdshield-central/central.toml
 
 %changelog
+* Fri Dec 11 2026 mdshield maintainers - 0.5.3-1
+- New detection rule for Axigen login failures
+
 * Mon Dec 07 2026 mdshield maintainers - 0.5.2-1
 - Directory watching skips dracut's work directories (initramfs builds
   after kernel updates)
