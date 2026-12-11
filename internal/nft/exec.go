@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/netip"
 	"os/exec"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -195,4 +196,40 @@ func SetContains(listing string, a netip.Addr) bool {
 		}
 	}
 	return false
+}
+
+// OpenOut inserts, at the top of the output chain, a rule accepting TCP to
+// addr:port, and returns its handle. Used by mdshield join to reach the
+// panel while outgoing traffic is filtered; the next full load of the
+// ruleset replaces it with the permanent "central panel" rule.
+func OpenOut(addr netip.Addr, port int) (string, error) {
+	fam := "ip"
+	if addr.Is6() && !addr.Is4In6() {
+		fam = "ip6"
+	}
+	out, err := run("", "-a", "-e", "insert", "rule", Family, Table, "output",
+		fam, "daddr", addr.Unmap().String(), "tcp", "dport", strconv.Itoa(port), "accept")
+	if err != nil {
+		return "", err
+	}
+	return handleOf(out), nil
+}
+
+// handleOf finds the rule handle in nft -a -e output:
+// "insert rule ... accept # handle 3\n# new generation 3 by process 625 (nft)".
+func handleOf(out string) string {
+	i := strings.Index(out, "# handle ")
+	if i < 0 {
+		return ""
+	}
+	if f := strings.Fields(out[i+len("# handle "):]); len(f) > 0 {
+		return f[0]
+	}
+	return ""
+}
+
+// DeleteRule removes a rule of the output or input chain by its handle.
+func DeleteRule(chain, handle string) error {
+	_, err := run("", "delete", "rule", Family, Table, chain, "handle", handle)
+	return err
 }

@@ -178,6 +178,10 @@ fi
 %config(noreplace) %attr(0640,root,mdshield-central) %{_sysconfdir}/mdshield-central/central.toml
 
 %changelog
+* Fri Dec 11 2026 mdshield maintainers - 0.5.11-1
+- mdshield join opens the panel port itself when egress is filtered
+- Webuzo shown as the panel in the web interface; clearer testing status
+
 * Fri Dec 11 2026 mdshield maintainers - 0.5.10-1
 - mdshield ignore/unignore; allow, allow filters and ignore documented
   (ports reached, protection from bans, reverse proxies)

@@ -11,7 +11,7 @@ It runs on plain servers and on hosting control panels (cPanel, DirectAdmin,
 Plesk, CyberPanel, CWP, InterWorx, Hestia, Webuzo), with Docker and Podman,
 and an optional central panel manages several servers from one place.
 
-> Status: stable (0.5.10). It replaces CSF, APF and BFD on
+> Status: stable (0.5.11). It replaces CSF, APF and BFD on
 > production servers; as with any firewall, use testing mode for the first
 > start and keep console access at hand.
 
@@ -398,7 +398,9 @@ mdshield join https://panel.example.com:8445 <token> --read-only   # panel may o
 reloads the daemon, which connects within seconds. `mdshield leave`
 disconnects it. With `egress_filtering = true`, a joined server opens the
 panel's port by itself (to the panel's address when `url` holds an IP, to
-the port only when it holds a host name), so it never loses the panel.
+the port only when it holds a host name), so it never loses the panel;
+`join` itself opens the way to the panel for the join, so nothing has to be
+allowed by hand first.
 
 **Shared lists.** Addresses allowed or blocked on all servers, or on one
 group, are managed once in the panel (Shared lists). Each server keeps them

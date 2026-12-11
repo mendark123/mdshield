@@ -211,3 +211,13 @@ func TestPanelOut(t *testing.T) {
 		t.Fatal("rule without the panel")
 	}
 }
+
+func TestHandleOf(t *testing.T) {
+	out := "insert rule inet mdshield output ip daddr 203.0.113.9 tcp dport 8445 accept # handle 3\n# new generation 3 by process 625 (nft)\n"
+	if h := handleOf(out); h != "3" {
+		t.Fatalf("handle %q", h)
+	}
+	if h := handleOf("nothing"); h != "" {
+		t.Fatalf("handle %q", h)
+	}
+}

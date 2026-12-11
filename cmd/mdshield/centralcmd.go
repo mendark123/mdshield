@@ -7,6 +7,8 @@ import (
 	"flag"
 	"fmt"
 	"log/slog"
+	"net"
+	"net/netip"
 	"net/url"
 	"os"
 	"os/exec"
@@ -23,6 +25,7 @@ import (
 	"github.com/mendark123/mdshield/internal/config"
 	"github.com/mendark123/mdshield/internal/engine"
 	"github.com/mendark123/mdshield/internal/lists"
+	"github.com/mendark123/mdshield/internal/nft"
 )
 
 // CentralGroup is the system group of the panel service.
@@ -184,6 +187,53 @@ func cmdCentralUser(args []string) error {
 	return cmdUsers(rest)
 }
 
+// openPanelOut lets join reach the panel when outgoing traffic is
+// filtered: it opens the panel's address and port in the loaded ruleset
+// and returns the rule handles. After a successful join the rules stay
+// (the daemon connects through them) until the next load of the ruleset,
+// which has the permanent "central panel" rule instead.
+func openPanelOut(cfg *config.Config, panel string) []string {
+	if !cfg.Ports.EgressFiltering || !nft.Exists() {
+		return nil
+	}
+	u, err := url.Parse(panel)
+	if err != nil {
+		return nil
+	}
+	port, err := strconv.Atoi(u.Port())
+	if err != nil {
+		return nil
+	}
+	var addrs []netip.Addr
+	if a, err := netip.ParseAddr(u.Hostname()); err == nil {
+		addrs = []netip.Addr{a}
+	} else if ips, err := net.LookupIP(u.Hostname()); err == nil {
+		for _, ip := range ips {
+			if a, ok := netip.AddrFromSlice(ip); ok {
+				addrs = append(addrs, a.Unmap())
+			}
+		}
+	}
+	var handles []string
+	for _, a := range addrs {
+		if (a.Is6() && !cfg.General.IPv6) || a.IsLoopback() {
+			continue
+		}
+		h, err := nft.OpenOut(a, port)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "mdshield: could not open %s:%d outgoing (%v); allow it yourself if join cannot connect\n", a, port, err)
+			continue
+		}
+		if h != "" {
+			handles = append(handles, h)
+		}
+	}
+	if len(handles) > 0 {
+		fmt.Printf("Outgoing traffic is filtered: opened port %d to the panel for the join.\n", port)
+	}
+	return handles
+}
+
 // normalizePanel turns "panel.example.com" into "https://panel.example.com:8445".
 func normalizePanel(s string) (string, error) {
 	if !strings.Contains(s, "://") {
@@ -223,8 +273,12 @@ func cmdJoin(cfgPath string, args []string) error {
 	if err != nil {
 		return err
 	}
+	opened := openPanelOut(cfg, panel)
 	id, err := central.Join(panel, rest[1], cfg.Central.Dir)
 	if err != nil {
+		for _, h := range opened {
+			nft.DeleteRule("output", h)
+		}
 		return err
 	}
 	text, err := os.ReadFile(cfgPath)

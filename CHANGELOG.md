@@ -1,8 +1,13 @@
 # Changelog
 
-## Unreleased
+## 0.5.11 (2026-12-11)
 
 ### Fixes
+- `mdshield join` works on a server with egress filtering: it opens the
+  panel's address and port for the join (and the daemon's first
+  connection) by itself; the next load of the firewall has the permanent
+  "central panel" rule instead. Before, the join was blocked unless the
+  panel was in allow.list or its port in tcp_out
 - web interface and panel: a Webuzo server showed "No control panel" under
   This server, although detection (and its rules) worked
 - `mdshield status` in testing mode now says that only `mdshield restart`
