@@ -241,7 +241,7 @@ Bundled rules: sshd, sshd-preauth, postfix-sasl, dovecot, exim-auth,
 pure-ftpd, vsftpd, proftpd, cpanel-login, directadmin-login, plesk-login,
 webmin, axigen, wordpress-login, modsecurity, http-auth, vaultwarden, mdshield-web,
 mdshield-central and portscan (disabled by default), plus the login alerts
-ssh-login, su-root and web-login. The web and mail rules know the log paths
+ssh-login, console-login, su-root, sudo-root and web-login. The web and mail rules know the log paths
 of the common panels, Webuzo's per-domain Apache logs included. A rule whose
 log file is missing falls back to the journal only if that service is
 installed; otherwise it stays inactive.

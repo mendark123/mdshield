@@ -1,4 +1,5 @@
-# Login alerts (like CSF LF_SSH_EMAIL_ALERT, LF_SU_EMAIL_ALERT).
+# Login alerts (like CSF LF_SSH_EMAIL_ALERT, LF_SU_EMAIL_ALERT,
+# LF_CONSOLE_EMAIL_ALERT; sudo to root as well).
 # action = "alert" reports every match instead of banning: the event appears
 # in the activity log, and is e-mailed when [alerts] email is set and
 # on_login = true. (?P<user>...) captures the account name; %IP% is optional.
@@ -25,6 +26,26 @@ patterns    = [
 ]
 # root switching to root is not interesting
 ignore      = ['by (?:root)?\(uid=0\)\s*$']
+
+[[rule]]
+name        = "sudo-root"
+description = "sudo to root"
+action      = "alert"
+files       = ["/var/log/secure", "/var/log/auth.log"]
+patterns    = [
+  # one line per sudo command or session (sudo -i, sudo su -, sudo cmd)
+  'sudo(?:\[\d+\])?: pam_unix\(sudo(?:-i)?:session\): session opened for user root(?:\(uid=0\))? by (?P<user>[^\s(]*)',
+]
+ignore      = ['by (?:root)?\(uid=0\)\s*$']
+
+[[rule]]
+name        = "console-login"
+description = "Console login (local screen, KVM/VNC console, serial)"
+action      = "alert"
+files       = ["/var/log/secure", "/var/log/auth.log"]
+patterns    = [
+  'login(?:\[\d+\])?: pam_unix\(login:session\): session opened for user (?P<user>[^\s(]+)',
+]
 
 [[rule]]
 name        = "web-login"

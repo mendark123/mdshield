@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Alerts
+- new login alerts, like CSF: `sudo-root` (every sudo to root: `sudo -i`,
+  `sudo su -`, `sudo command`) and `console-login` (a login on the local
+  screen, a KVM/VNC console or a serial console), next to the existing
+  `ssh-login` and `su-root`. They are e-mailed with `[alerts] on_login`
+
 ## 0.5.3 (2026-12-11)
 
 ### Detection
