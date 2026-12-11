@@ -737,12 +737,29 @@ func cmdTestRule(eng *engine.Engine, args []string) error {
 	for sc.Scan() {
 		lines++
 		for i, r := range rs {
-			if a, ok := r.Match(sc.Text()); ok {
-				res[i].hits++
-				res[i].perIP[a.String()]++
-				if len(res[i].samples) < 3 {
-					res[i].samples = append(res[i].samples, sc.Text())
+			key := ""
+			if r.IsAlert() {
+				// alert rules report every match: count by who and from where
+				m, ok := r.Alert(sc.Text())
+				if !ok {
+					continue
 				}
+				key = m.User
+				if key == "" {
+					key = "(no user)"
+				}
+				if m.IP.IsValid() {
+					key += " from " + m.IP.String()
+				}
+			} else if a, ok := r.Match(sc.Text()); ok {
+				key = a.String()
+			} else {
+				continue
+			}
+			res[i].hits++
+			res[i].perIP[key]++
+			if len(res[i].samples) < 3 {
+				res[i].samples = append(res[i].samples, sc.Text())
 			}
 		}
 	}
@@ -752,6 +769,25 @@ func cmdTestRule(eng *engine.Engine, args []string) error {
 	fmt.Printf("Read %d lines from %s\n", lines, filepath.Base(args[1]))
 	for i, r := range rs {
 		x := res[i]
+		if r.IsAlert() {
+			fmt.Printf("\nRule %q (alert, no ban): %d %s would be reported\n", r.Name, x.hits, plural(x.hits, "event", "events"))
+			keys := make([]string, 0, len(x.perIP))
+			for k := range x.perIP {
+				keys = append(keys, k)
+			}
+			sort.Strings(keys)
+			for j, k := range keys {
+				if j == 10 {
+					fmt.Printf("  ... and %d more\n", len(keys)-10)
+					break
+				}
+				fmt.Printf("  %-40s %d\n", k, x.perIP[k])
+			}
+			for _, s := range x.samples {
+				fmt.Printf("  sample: %s\n", s)
+			}
+			continue
+		}
 		fmt.Printf("\nRule %q: %d matching lines, %d distinct addresses (threshold %d in %s, ban %s)\n",
 			r.Name, x.hits, len(x.perIP), r.Threshold, r.Window, r.Ban)
 		type kv struct {

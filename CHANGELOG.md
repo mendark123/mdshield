@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Command line
+- `mdshield test-rule` shows alert rules (SSH and console logins, su and
+  sudo to root) as events that would be reported, by user and address,
+  instead of a ban threshold; rules without an address (su, sudo) are
+  counted too
+
 ## 0.5.5 (2026-12-11)
 
 ### Fixes
