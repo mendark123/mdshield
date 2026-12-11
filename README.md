@@ -319,7 +319,10 @@ The overview is built for many servers: large tiles only for the servers
 that need a look (firewall off, offline, testing, another firewall active,
 an update waiting), then every server in a table grouped by group, with
 search and sorting. The server list on the left is grouped the same way,
-with folding groups and a search box.
+with folding groups and a search box. The other pages follow: Blocklists
+lists the servers by group with a sum per group, Look up shows only the
+servers where an address was found, and Shared lists only the servers that
+are not up to date.
 
 **Servers connect to the panel, never the other way around.** They need no
 extra open port and can sit behind NAT. Only the panel opens two ports: the

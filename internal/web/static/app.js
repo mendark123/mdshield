@@ -123,6 +123,9 @@
         o.hidden = !!hide;
         o.disabled = !!hide;
       });
+      node.querySelectorAll("optgroup").forEach(function (og) {
+        og.hidden = !og.querySelector("option:not([hidden])");
+      });
       if (node.selectedOptions[0] && node.selectedOptions[0].disabled) node.value = "";
       node.options[0].textContent = g ? "Every server in group " + g : "Every server";
     };
@@ -137,30 +140,70 @@
 
 
   // a search box that hides table rows not containing its text
-  // (<input data-filter="#table-id">); kept across live refreshes
-  var filterText = {};
+  // (<input data-filter="#table-id">), and a box that keeps only rows with
+  // class "prob" (<input type="checkbox" data-problems="#table-id">); a
+  // group header row (tr.grp) hides when its group has no row left. Both
+  // are kept across live refreshes.
+  var filterText = {}, filterProb = {};
+  var applyFilter = function (sel) {
+    var table = document.querySelector(sel);
+    if (!table) return;
+    var t = (filterText[sel] || "").trim().toLowerCase(), prob = !!filterProb[sel], any = 0;
+    table.classList.toggle("filtering", t !== "" || prob);
+    table.querySelectorAll("tbody").forEach(function (tb) {
+      if (tb.classList.contains("blp")) return;
+      var grp = null, shown = 0;
+      Array.prototype.forEach.call(tb.rows, function (tr) {
+        if (tr.classList.contains("grp")) { grp = tr; return; }
+        var text = (tr.textContent + " " + (tr.getAttribute("data-group") || "")).toLowerCase();
+        tr.hidden = (t !== "" && text.indexOf(t) < 0) || (prob && !tr.classList.contains("prob"));
+        if (!tr.hidden) shown++;
+      });
+      if (grp) grp.hidden = shown === 0;
+      any += shown;
+    });
+    var none = document.querySelector("[data-blmnone]");
+    if (none && sel === "#blm") none.hidden = any > 0;
+  };
   var bindFilters = function (root) {
     root.querySelectorAll("input[data-filter]").forEach(function (inp) {
       var sel = inp.getAttribute("data-filter");
-      var apply = function () {
-        var t = inp.value.trim().toLowerCase();
-        filterText[sel] = inp.value;
-        document.querySelectorAll(sel + " tbody").forEach(function (tb) {
-          var grp = null, shown = 0;
-          Array.prototype.forEach.call(tb.rows, function (tr) {
-            if (tr.classList.contains("grp")) { grp = tr; return; }
-            tr.hidden = t !== "" && tr.textContent.toLowerCase().indexOf(t) < 0 &&
-              (tr.getAttribute("data-group") || "").toLowerCase().indexOf(t) < 0;
-            if (!tr.hidden) shown++;
-          });
-          if (grp) grp.hidden = shown === 0;
-        });
-      };
       if (filterText[sel]) inp.value = filterText[sel];
-      inp.addEventListener("input", apply);
-      apply();
+      inp.addEventListener("input", function () { filterText[sel] = inp.value; applyFilter(sel); });
+      applyFilter(sel);
+    });
+    root.querySelectorAll("input[data-problems]").forEach(function (inp) {
+      var sel = inp.getAttribute("data-problems");
+      inp.checked = !!filterProb[sel];
+      inp.addEventListener("change", function () { filterProb[sel] = inp.checked; applyFilter(sel); });
+      applyFilter(sel);
     });
   };
+
+  // folding groups of a table (<tbody data-grp> with a button.fold in its
+  // header row); a choice is remembered in the browser
+  var foldKey = "mdshield.fold";
+  var folds = {};
+  try { folds = JSON.parse(localStorage.getItem(foldKey) || "{}") || {}; } catch (e) { folds = {}; }
+  var bindFolds = function (root) {
+    root.querySelectorAll("tbody[data-grp]").forEach(function (tb) {
+      var name = tb.getAttribute("data-grp"), btn = tb.querySelector("button.fold");
+      if (!btn) return;
+      var set = function (folded) {
+        tb.classList.toggle("folded", folded);
+        btn.setAttribute("aria-expanded", folded ? "false" : "true");
+      };
+      if (folds[name] === "open") set(false);
+      if (folds[name] === "folded") set(true);
+      btn.addEventListener("click", function () {
+        var folded = !tb.classList.contains("folded");
+        set(folded);
+        folds[name] = folded ? "folded" : "open";
+        try { localStorage.setItem(foldKey, JSON.stringify(folds)); } catch (e) {}
+      });
+    });
+  };
+  bindFolds(document);
   bindFilters(document);
 
 
@@ -261,6 +304,7 @@
             live.querySelectorAll("select[data-autosubmit]").forEach(function (sel) {
               sel.addEventListener("change", function () { sel.form.submit(); });
             });
+            bindFolds(live);
             bindFilters(live);
           }
           plan();

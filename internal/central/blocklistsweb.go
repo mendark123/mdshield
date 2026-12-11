@@ -29,32 +29,53 @@ type blCell struct {
 	Excl  bool
 }
 
-type blRow struct {
+// blList is one blocklist: a column of the table.
+type blList struct {
 	List  SharedBlocklist
-	Where string // "All servers", "group web, server mail1"
+	Where string // "all servers", "group web, server mail1"
 	Panel blCell // the panel's own download
-	Cells []blCell
-	On    int // servers where it is active
 }
 
-type blCol struct {
-	Node
-	Online bool
+// blSrv is one server: a row, with a cell per blocklist.
+type blSrv struct {
+	nodeRow
+	Cells   []blCell
+	Problem bool // a list failed, was refused or needs an update here
 }
 
-type blGroup struct {
-	Name  string
-	Count int
+// blSum is one blocklist over a group of servers.
+type blSum struct {
+	On, Total int
+	State     string // the worst state in the group ("on" when all are)
+	Label     string // that state in words, when not all are on
+}
+
+// blSrvGroup is a group of servers: a header row with the sums, then
+// the servers (folded by default when nothing needs a look).
+type blSrvGroup struct {
+	Name     string
+	Servers  []blSrv
+	Sums     []blSum
+	Problems int
+	Folded   bool
 }
 
 type blocklistsData struct {
-	Rows     []blRow
-	Cols     []blCol
-	Groups   []blGroup // column groups, in order
-	AllGroup []Group
-	Filter   string
+	Lists    []blList
+	Groups   []blSrvGroup
+	Many     bool // more than one group: show the group rows
+	Problems int  // servers with a problem
+	Servers  int
 	Online   []Node // for the import
 }
+
+// problem states: something on the server is not as the panel wants it
+var blProblem = map[string]bool{"failed": true, "refused": true, "readonly": true, "old": true}
+
+// blRank orders cell states for a group's sum, worst first.
+var blRank = map[string]int{"failed": 0, "refused": 1, "readonly": 1, "old": 2, "offline": 3, "waiting": 4, "off": 5, "on": 6}
+
+var blLabel = map[string]string{"failed": "failed", "refused": "refused", "readonly": "refused", "old": "update", "offline": "waiting", "waiting": "waiting", "off": "off"}
 
 // nodesByGroup orders servers by group, then name.
 func nodesByGroup(ns []Node) []Node {
@@ -177,32 +198,53 @@ func (s *Server) cell(b SharedBlocklist, n Node) blCell {
 }
 
 func (s *Server) blocklistsPage(w http.ResponseWriter, r *http.Request, sess *webauth.Session) {
-	filter := r.URL.Query().Get("group")
-	d := blocklistsData{AllGroup: s.hub.Store.Groups(), Filter: filter}
-	nodes := nodesByGroup(s.hub.Store.Nodes())
-	for _, n := range nodes {
-		if n.Online() {
-			d.Online = append(d.Online, n)
-		}
-		if filter != "" && n.Group != filter {
-			continue
-		}
-		d.Cols = append(d.Cols, blCol{Node: n, Online: n.Online()})
-		if k := len(d.Groups); k == 0 || d.Groups[k-1].Name != n.Group {
-			d.Groups = append(d.Groups, blGroup{Name: n.Group})
-		}
-		d.Groups[len(d.Groups)-1].Count++
+	var d blocklistsData
+	shared := s.hub.Store.SharedBlocklists()
+	for _, b := range shared {
+		d.Lists = append(d.Lists, blList{List: b, Where: s.where(b.Assign), Panel: s.panelCell(b)})
 	}
-	for _, b := range s.hub.Store.SharedBlocklists() {
-		row := blRow{List: b, Where: s.where(b.Assign), Panel: s.panelCell(b)}
-		for _, c := range d.Cols {
-			cell := s.cell(b, c.Node)
-			if cell.State == "on" {
-				row.On++
-			}
-			row.Cells = append(row.Cells, cell)
+	rows, _ := s.rows()
+	for _, g := range byGroup(rows) {
+		sg := blSrvGroup{Name: g.Name, Sums: make([]blSum, len(shared))}
+		for i := range sg.Sums {
+			sg.Sums[i].State = "none"
 		}
-		d.Rows = append(d.Rows, row)
+		for _, n := range g.Rows {
+			if n.Online() {
+				d.Online = append(d.Online, n.Node)
+			}
+			srv := blSrv{nodeRow: n}
+			for i, b := range shared {
+				c := s.cell(b, n.Node)
+				srv.Cells = append(srv.Cells, c)
+				srv.Problem = srv.Problem || blProblem[c.State]
+				sum := &sg.Sums[i]
+				if c.State == "none" {
+					continue
+				}
+				sum.Total++
+				if c.State == "on" {
+					sum.On++
+				}
+				if r, ok := blRank[c.State]; ok && (sum.State == "none" || r < blRank[sum.State]) {
+					sum.State = c.State
+				}
+			}
+			if srv.Problem {
+				sg.Problems++
+			}
+			sg.Servers = append(sg.Servers, srv)
+		}
+		for i := range sg.Sums {
+			sg.Sums[i].Label = blLabel[sg.Sums[i].State]
+		}
+		d.Problems += sg.Problems
+		d.Servers += len(sg.Servers)
+		d.Groups = append(d.Groups, sg)
+	}
+	d.Many = len(d.Groups) > 1
+	for i := range d.Groups {
+		d.Groups[i].Folded = d.Many && d.Groups[i].Problems == 0
 	}
 	s.view(w, sess, "blocklists", "blocklists", "Blocklists", d, "")
 }
@@ -210,9 +252,6 @@ func (s *Server) blocklistsPage(w http.ResponseWriter, r *http.Request, sess *we
 // blocklistToggle turns a list off or on again on one server (the cell).
 func (s *Server) blocklistToggle(w http.ResponseWriter, r *http.Request, sess *webauth.Session) {
 	back := "/blocklists"
-	if g := r.PostFormValue("group"); g != "" {
-		back += "?group=" + g
-	}
 	b, ok := s.hub.Store.SharedBlocklist(r.PostFormValue("id"))
 	n, ok2 := s.hub.Store.Node(r.PostFormValue("node"))
 	if !ok || !ok2 {

@@ -6,6 +6,22 @@
 - new logo: a shield with a solid half cut into firewall rules and an
   outlined half; in the menu it still takes the color of the firewall state
 
+### Central panel
+- Blocklists for many servers: servers are now the rows and the lists the
+  columns; servers are grouped, each group with a row that sums every list
+  ("8/9", "7/8 failed") and folds away (groups with nothing wrong start
+  folded; your choice is remembered), with a search box and "Only servers
+  with a problem"
+- Look up shows the servers where the address was found first; the servers
+  where it is not listed fold into one line
+- Shared lists: one line says how many servers have the latest lists; only
+  the others are listed
+- Bans: a search box on both tables (address, server, group, rule)
+- Activity: filter by group as well as by server
+- server choices in every drop-down are sorted into their groups
+- Groups shows how many servers of a group need a look
+- servers are sorted by name with numbers by value on every page
+
 ## 0.5.8 (2026-12-11)
 
 ### Central panel

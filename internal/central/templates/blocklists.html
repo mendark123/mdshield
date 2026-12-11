@@ -11,62 +11,69 @@
 <section class="panel" aria-labelledby="h-matrix" id="blm-live" data-live>
   <div class="blm-top">
     <h2 id="h-matrix">On the servers</h2>
-    {{if gt (len $d.AllGroup) 1}}
-    <form method="get" action="/blocklists" class="blm-filter">
-      <label for="blm-group">Show</label>
-      <select id="blm-group" name="group" data-autosubmit>
-        <option value="">All groups</option>
-        {{range $d.AllGroup}}<option value="{{.Name}}"{{if eq .Name $d.Filter}} selected{{end}}>Group {{.Name}}</option>{{end}}
-      </select>
-      <noscript><button class="btn quiet">Show</button></noscript>
-    </form>
+    {{if and $d.Lists (gt $d.Servers 1)}}
+    <div class="blm-tools">
+      <label class="chk"><input type="checkbox" data-problems="#blm"> Only servers with a problem{{if $d.Problems}} ({{$d.Problems}}){{end}}</label>
+      <label class="conn-find"><span class="sr">Find a server or group</span><input type="search" placeholder="Find a server or group" data-filter="#blm" autocomplete="off"></label>
+    </div>
     {{end}}
   </div>
-  {{if not $d.Rows}}
+  {{if not $d.Lists}}
     <p class="empty">No blocklists in the panel yet. Add one, or start from the lists a server already uses (below).</p>
-  {{else if not $d.Cols}}
-    <p class="empty">No servers{{if $d.Filter}} in group {{$d.Filter}}{{end}}.</p>
+  {{else if not $d.Servers}}
+    <p class="empty">No servers yet.</p>
   {{else}}
   <div class="blm-wrap" tabindex="0" role="region" aria-label="Blocklists by server">
-  <table class="blm">
+  <table class="blm" id="blm">
     <thead>
-      {{if gt (len $d.Groups) 1}}<tr class="blm-groups"><th scope="col"></th><th scope="col"></th>{{range $d.Groups}}<th scope="colgroup" colspan="{{.Count}}">{{.Name}}</th>{{end}}</tr>{{end}}
-      <tr><th scope="col" class="blm-name">Blocklist</th><th scope="col" class="blm-srv blm-panel" title="The panel downloads these lists once and hands them to the servers">Panel</th>
-        {{range $d.Cols}}<th scope="col" class="blm-srv"><a href="/server/{{.ID}}" title="{{.Name}} (group {{.Group}}){{if not .Online}}, offline{{end}}"><span class="dot st-{{.State}}"></span>{{.Name}}</a></th>{{end}}
+      <tr><th scope="col" class="blm-name">Server</th>
+        {{range $d.Lists}}<th scope="col" class="blm-l"><a href="/blocklists/edit/{{.List.ID}}" class="blm-title" title="{{.Where}}">{{.List.Name}}</a>{{if not .List.Enabled}} <span class="tag">off</span>{{end}}<span class="blm-where">every {{.List.Interval}}</span></th>{{end}}
       </tr>
     </thead>
-    <tbody>
-    {{range $d.Rows}}{{$row := .}}
-      <tr>
-        <th scope="row" class="blm-name">
-          <a href="/blocklists/edit/{{.List.ID}}" class="blm-title">{{.List.Name}}</a>{{if not .List.Enabled}} <span class="tag">off in the panel</span>{{end}}
-          <span class="blm-where">{{.Where}}; every {{.List.Interval}}</span>
-        </th>
-        <td class="blm-c blm-panel c-{{.Panel.State}}"><span title="{{.Panel.Title}}">{{if .Panel.Short}}{{.Panel.Short}}{{else}}<span aria-hidden="true">·</span><span class="sr">{{.Panel.Title}}</span>{{end}}</span></td>
-        {{range .Cells}}
+    <tbody class="blp">
+      <tr><th scope="row" class="blm-name"><span class="blm-pname">Panel</span><span class="blm-where">downloads each list once</span></th>
+        {{range $d.Lists}}<td class="blm-c c-{{.Panel.State}}"><span title="{{.Panel.Title}}">{{if .Panel.Short}}{{.Panel.Short}}{{else}}<span aria-hidden="true">·</span><span class="sr">{{.Panel.Title}}</span>{{end}}</span></td>{{end}}
+      </tr>
+    </tbody>
+    {{range $d.Groups}}
+    <tbody data-grp="{{.Name}}"{{if .Folded}} class="folded"{{end}}>
+      {{if $d.Many}}
+      <tr class="grp blg{{if .Problems}} prob{{end}}">
+        <th scope="rowgroup" class="blm-name"><button type="button" class="fold" aria-expanded="{{if .Folded}}false{{else}}true{{end}}">{{.Name}}</button>
+          <span class="blm-where">{{plural (len .Servers) "server" "servers"}}{{if .Problems}}, {{plural .Problems "with a problem" "with a problem"}}{{end}}</span></th>
+        {{range .Sums}}<td class="blm-c s-{{.State}}">{{if eq .State "none"}}<span aria-hidden="true">·</span>{{else}}{{.On}}/{{.Total}}{{if ne .State "on"}} <small>{{.Label}}</small>{{end}}{{end}}</td>{{end}}
+      </tr>
+      {{end}}
+      {{range .Servers}}{{$srv := .}}
+      <tr data-group="{{.Group}}"{{if .Problem}} class="prob"{{end}}>
+        <th scope="row" class="blm-name blm-srvrow"><a href="/server/{{.ID}}" title="{{stateLabel .StateName}}"><span class="dot {{if .Problem}}st-off{{else}}{{.Tone}}{{end}}"></span>{{.Name}}</a></th>
+        {{range $i, $c := .Cells}}
         <td class="blm-c c-{{.State}}">
           {{if and .Can (not $.Viewer)}}
           <form method="post" action="/blocklists/toggle">
-            <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="id" value="{{$row.List.ID}}"><input type="hidden" name="node" value="{{.Node}}"><input type="hidden" name="group" value="{{$d.Filter}}">
+            <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="id" value="{{(index $d.Lists $i).List.ID}}"><input type="hidden" name="node" value="{{$srv.ID}}">
             <button title="{{.Title}}. Click to turn it {{if .Excl}}on again{{else}}off{{end}} on this server." aria-label="{{.Title}}. Turn it {{if .Excl}}on again{{else}}off{{end}} here.">{{if .Short}}{{.Short}}{{else}}·{{end}}</button>
           </form>
           {{else}}<span title="{{.Title}}">{{if .Short}}{{.Short}}{{else}}<span aria-hidden="true">·</span><span class="sr">{{.Title}}</span>{{end}}</span>{{end}}
         </td>
         {{end}}
       </tr>
-    {{end}}
+      {{end}}
     </tbody>
+    {{end}}
   </table>
   </div>
+  <p class="empty" hidden data-blmnone>No server matches.</p>
   <ul class="blm-legend" aria-label="Legend">
     <li><span class="blm-key c-on">12k</span> active, addresses blocked</li>
+    {{if $d.Many}}<li><span class="blm-key s-on">8/9</span> active on 8 of the group's 9 servers it is assigned to</li>{{end}}
     <li><span class="blm-key c-waiting">…</span> on its way or downloading</li>
     <li><span class="blm-key c-failed">failed</span> download failed (hover for the reason)</li>
     <li><span class="blm-key c-off">off</span> turned off on that server</li>
     <li><span class="blm-key c-refused">refused</span> the server did not accept it</li>
     <li><span class="blm-key c-none">·</span> not assigned</li>
   </ul>
-  {{if not .Viewer}}<p class="field-help">Click a cell to turn a list off or on again on that server. To assign a list to more servers, open it. The table updates by itself.</p>{{end}}
+  {{if not .Viewer}}<p class="field-help">Click a cell to turn a list off or on again on that server. To assign a list to more servers, open it (click its name). Click a group to fold or unfold it. The table updates by itself.</p>{{end}}
   {{end}}
 </section>
 
@@ -76,7 +83,7 @@
   <p class="field-help">Shows the lists in that server's own blocklists.toml; you choose which to bring into the panel and where they apply.</p>
   {{if $d.Online}}
   <form method="get" action="/blocklists/import" class="inline">
-    <label class="grow">Server<select name="node">{{range $d.Online}}<option value="{{.ID}}">{{.Name}} (group {{.Group}})</option>{{end}}</select></label>
+    <label class="grow">Server<select name="node">{{template "nodeopts" (dict "Groups" (nodegroups $d.Online) "Sel" "" "Attr" false)}}</select></label>
     <button class="btn quiet">Show its blocklists</button>
   </form>
   {{else}}<p class="empty">No server is online right now.</p>{{end}}

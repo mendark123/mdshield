@@ -5,7 +5,7 @@
 </header>
 <section class="panel">
   <form method="get" action="/activity" class="inline">
-    <label>Server<select name="server"><option value="">All servers</option>{{range .Data.Nodes}}<option value="{{.ID}}" {{if eq .ID $.Data.Filter}}selected{{end}}>{{.Name}}</option>{{end}}</select></label>
+    <label>Servers<select name="server"><option value="">All servers</option>{{if gt (len .Data.Groups) 1}}{{range .Data.Groups}}<option value="group:{{.Name}}" {{if eq (printf "group:%s" .Name) $.Data.Filter}}selected{{end}}>Group {{.Name}}</option>{{end}}{{end}}{{template "nodeopts" (dict "Groups" (nodegroups .Data.Nodes) "Sel" .Data.Filter "Attr" false)}}</select></label>
     <label>Show<select name="only">
       <option value="">Everything</option>
       <option value="bans" {{if eq .Data.Only "bans"}}selected{{end}}>Bans</option>

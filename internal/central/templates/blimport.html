@@ -32,7 +32,7 @@
       </select></label>
       <label>Which<select name="pick_node" id="pick-node">
         <option value="">Every server in it</option>
-        {{range $d.Nodes}}<option value="{{.ID}}" data-group="{{.Group}}">{{.Name}} (group {{.Group}})</option>{{end}}
+        {{template "nodeopts" (dict "Groups" (nodegroups $d.Nodes) "Sel" "" "Attr" true)}}
       </select></label>
       <button class="btn">Import selected</button>
     </div>

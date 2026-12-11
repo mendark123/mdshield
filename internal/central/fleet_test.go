@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/mendark123/mdshield/internal/api"
+	"github.com/mendark123/mdshield/internal/feeds"
 	"github.com/mendark123/mdshield/internal/update"
 )
 
@@ -55,6 +56,19 @@ func TestServeForLook(t *testing.T) {
 	s, web, _ := setupPanel(t)
 	st := s.hub.Store
 	now := time.Now()
+	for _, g := range []string{"HostAR", "Mendark", "Clients-Webuzo"} {
+		st.PutGroup(Group{Name: g})
+	}
+	var lists []SharedBlocklist
+	for _, l := range []string{"abuseipdb", "blocklist-de", "spamhaus-drop", "ucpl1"} {
+		b, err := st.SaveBlocklist(SharedBlocklist{Name: l, URL: "https://example.com/" + l, Interval: "6h", Enabled: true, Source: "direct", Assign: Assign{Targets: []Target{{}}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		lists = append(lists, b)
+	}
+	lists[3].Assign.Exclude = []string{"n12"}
+	st.SaveBlocklist(lists[3])
 	st.mu.Lock()
 	for i := 0; i < 34; i++ {
 		group := []string{"HostAR", "Mendark", "Clients-Webuzo", "default"}[i%4]
@@ -75,6 +89,23 @@ func TestServeForLook(t *testing.T) {
 		st.nodes[n.ID] = n
 	}
 	st.mu.Unlock()
+	for _, n := range st.Nodes() {
+		b := st.BundleFor(n)
+		st.mu.Lock()
+		p := st.nodes[n.ID]
+		p.Bundle, p.BundleOK = b.Version, true
+		for j, l := range lists {
+			fs := feeds.Status{Name: l.Name, Kind: "blocklist", Enabled: true, LastSuccess: now, Entries: []int{10234, 26011, 1757, 108400}[j]}
+			if n.ID == "n02" && j == 1 {
+				fs.LastSuccess, fs.Error = time.Time{}, "HTTP 503"
+			}
+			p.Status.Blocklists = append(p.Status.Blocklists, fs)
+		}
+		if n.ID == "n06" {
+			p.Bundle, p.BundleError = "old", "blocklist ucpl1: bad format"
+		}
+		st.mu.Unlock()
+	}
 	fmt.Println("LOOK", web)
 	time.Sleep(10 * time.Minute)
 }

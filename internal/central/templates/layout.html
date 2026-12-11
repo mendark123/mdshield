@@ -25,7 +25,7 @@
 <label>Apply to<select name="target" required>
   <option value="all">All servers</option>
   {{range .Groups}}<option value="group:{{.Name}}">Group {{.Name}}</option>{{end}}
-  {{range .Nodes}}<option value="server:{{.ID}}">{{.Name}}</option>{{end}}
+  {{$gs := bygroup .Nodes}}{{if gt (len $gs) 1}}{{range $gs}}<optgroup label="{{.Name}}">{{range .Rows}}<option value="server:{{.ID}}">{{.Name}}</option>{{end}}</optgroup>{{end}}{{else}}{{range .Nodes}}<option value="server:{{.ID}}">{{.Name}}</option>{{end}}{{end}}
 </select></label>
 {{end}}
 
@@ -45,3 +45,7 @@
   <button class="btn">Apply</button>
 </form>
 {{end}}
+
+{{/* server choices, in optgroups by group when there are several groups:
+   (dict "Groups" (nodegroups NODES) "Sel" ID "Attr" true) */}}
+{{define "nodeopts"}}{{$sel := .Sel}}{{$attr := .Attr}}{{if gt (len .Groups) 1}}{{range .Groups}}<optgroup label="{{.Name}}">{{range .Rows}}<option value="{{.ID}}"{{if $attr}} data-group="{{.Group}}"{{end}}{{if eq .ID $sel}} selected{{end}}>{{.Name}}</option>{{end}}</optgroup>{{end}}{{else}}{{range .Groups}}{{range .Rows}}<option value="{{.ID}}"{{if $attr}} data-group="{{.Group}}"{{end}}{{if eq .ID $sel}} selected{{end}}>{{.Name}}</option>{{end}}{{end}}{{end}}{{end}}

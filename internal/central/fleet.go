@@ -139,3 +139,27 @@ func digits(s string) int {
 	}
 	return i
 }
+
+// nodeGroup is servers of one group, for the choices of a select.
+type nodeGroup struct {
+	Name string
+	Rows []Node
+}
+
+// nodeGroups sorts servers into their groups like byGroup, by name only.
+func nodeGroups(ns []Node) []nodeGroup {
+	rows := make([]nodeRow, len(ns))
+	for i, n := range ns {
+		rows[i] = nodeRow{Node: n, StateName: "ok"}
+	}
+	var out []nodeGroup
+	for _, g := range byGroup(rows) {
+		ng := nodeGroup{Name: g.Name}
+		for _, r := range g.Rows {
+			ng.Rows = append(ng.Rows, r.Node)
+		}
+		sort.SliceStable(ng.Rows, func(a, b int) bool { return natLess(ng.Rows[a].Name, ng.Rows[b].Name) })
+		out = append(out, ng)
+	}
+	return out
+}

@@ -319,7 +319,7 @@ for i in $(seq 1 20); do nft get element inet mdshield allow4 { 192.0.2.120 } >/
 check "shared list reaches nft"            "nft get element inet mdshield allow4 { 192.0.2.120 } >/dev/null 2>&1"
 check "shared entry kept apart"            "grep -q 192.0.2.120 $T/cdir/shared-allow.list && ! grep -q 192.0.2.120 $T/allow.list"
 check "shared entry marked on server page" "curl -sk -b $CJ $CU/server/$SID/ui/lists/allow | grep -A1 '192.0.2.120' | grep -q 'central panel'"
-check "panel shows server up to date"      "curl -sk -b $CJ $CU/shared | grep -q 'up to date'"
+check "panel shows server up to date"      "curl -sk -b $CJ $CU/shared | grep -q 'The server has the latest shared lists'"
 SHID=$(curl -sk -b $CJ $CU/shared | grep -o 'name="id" value="[0-9a-f]*"' | head -1 | sed 's/.*value="//; s/"//')
 curl -sk -b $CJ -c $CJ -o /dev/null -d "csrf=$(csrf)&op=remove&id=$SHID" $CU/shared
 for i in $(seq 1 20); do nft get element inet mdshield allow4 { 192.0.2.120 } >/dev/null 2>&1 || break; sleep 0.5; done

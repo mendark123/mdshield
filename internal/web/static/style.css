@@ -380,3 +380,32 @@ tr.grp .muted { font-weight: 400; font-size: .87rem; }
   .rail .srv-scroll { max-height: 14rem; }
   .rail .srv-list ul { display: flex; flex-wrap: wrap; gap: .25rem; }
 }
+
+/* blocklists: servers as rows */
+.blm-tools { display: flex; gap: .9rem; align-items: center; flex-wrap: wrap; }
+.chk { display: flex; gap: .4rem; align-items: center; font-size: .92rem; }
+.blm thead th.blm-l { text-align: center; }
+.blm thead th.blm-l .blm-title { font-size: .84rem; }
+.blm thead th.blm-l .blm-where { font-weight: 400; }
+.blm-pname { font-weight: 650; }
+.blm tbody.blp th, .blm tbody.blp td { background: #f7f9fb; }
+.blm tr.blg th, .blm tr.blg td { background: var(--bg); border-top: 1px solid #dfe4ea; }
+.blm .fold { all: unset; cursor: pointer; font-weight: 700; color: var(--ink); }
+.blm .fold::before { content: "\25BE"; display: inline-block; width: 1rem; color: var(--muted); }
+.blm .fold[aria-expanded="false"]::before { content: "\25B8"; }
+.blm .fold:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.blm tbody.folded tr:not(.grp) { display: none; }
+.blm.filtering tbody.folded tr:not(.grp):not([hidden]) { display: table-row; }
+.blm-srvrow a { color: var(--ink); text-decoration: none; display: inline-flex; align-items: center; font-weight: 400; }
+.blm-srvrow a:hover { text-decoration: underline; }
+.blm-c small { font-size: .78rem; font-weight: 600; margin-left: .15rem; }
+.s-on { color: var(--ok); font-weight: 650; }
+.s-failed { color: var(--bad); font-weight: 650; }
+.s-refused, .s-readonly, .s-old { color: var(--warn); font-weight: 650; }
+.s-waiting, .s-offline, .s-off { color: var(--muted); font-weight: 600; }
+.s-none { color: #b8c0c9; }
+details.notfound { margin-top: .6rem; color: var(--muted); }
+details.notfound summary { cursor: pointer; }
+details.notfound p { margin: .4rem 0 0; line-height: 1.7; }
+.shared-sum { margin: 0 0 .6rem; }
+.panel-head .conn-find { margin-left: auto; }

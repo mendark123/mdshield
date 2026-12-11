@@ -31,13 +31,26 @@
 <section class="panel">
   <h2>On the servers</h2>
   {{if .Data.Nodes}}
+  {{$ok := 0}}{{range .Data.Nodes}}{{if eq .State "ok"}}{{$ok = add $ok 1}}{{end}}{{end}}
+  {{$n := len .Data.Nodes}}
+  <p class="shared-sum"><span class="dot {{if eq $ok $n}}st-ok{{else}}st-testing{{end}}"></span>{{if eq $ok $n}}{{if eq $n 1}}The server has{{else}}All {{$n}} servers have{{end}} the latest shared lists.{{else}}<strong>{{$ok}} of {{$n}} servers</strong> have the latest shared lists.{{end}}</p>
+  {{if lt $ok $n}}
   <table>
-    <thead><tr><th>Server</th><th>Group</th><th>Shared lists</th></tr></thead>
-    <tbody>{{range .Data.Nodes}}
-      <tr><td><a href="{{serverURL .Node.Node}}">{{.Node.Name}}</a></td><td>{{.Node.Group}}</td>
-      <td>{{if eq .State "ok"}}<span class="dot st-ok"></span>up to date{{else if eq .State "readonly"}}<span class="dot st-off"></span>refused: view only for the panel{{else if eq .State "offline"}}<span class="dot st-offline"></span>waiting: server offline{{else}}<span class="dot st-testing"></span>updating{{end}}</td></tr>
-    {{end}}</tbody>
+    <thead><tr><th>Server</th><th class="hide-sm">Group</th><th>Shared lists</th></tr></thead>
+    <tbody>{{range .Data.Nodes}}{{if ne .State "ok"}}
+      <tr><td><a href="{{serverURL .Node.Node}}">{{.Node.Name}}</a></td><td class="hide-sm">{{.Node.Group}}</td>
+      <td>{{template "sharedstate" .}}</td></tr>
+    {{end}}{{end}}</tbody>
   </table>
+  {{end}}
+  {{if $ok}}
+  <details class="notfound"><summary>{{if lt $ok $n}}Up to date: {{plural $ok "server" "servers"}}{{else}}Show the servers{{end}}</summary>
+    <p>{{$i := 0}}{{range .Data.Nodes}}{{if eq .State "ok"}}{{if $i}}, {{end}}{{$i = 1}}<a href="{{serverURL .Node.Node}}">{{.Node.Name}}</a>{{end}}{{end}}</p>
+  </details>
+  {{end}}
   {{else}}<p class="empty">No servers yet.</p>{{end}}
 </section>
+
 {{end}}
+
+{{define "sharedstate"}}{{if eq .State "ok"}}<span class="dot st-ok"></span>up to date{{else if eq .State "readonly"}}<span class="dot st-off"></span>refused: view only for the panel{{else if eq .State "offline"}}<span class="dot st-offline"></span>waiting: server offline{{else}}<span class="dot st-testing"></span>updating{{end}}{{end}}

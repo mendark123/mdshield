@@ -7,7 +7,7 @@
   <table>
     <thead><tr><th>Group</th><th>Servers</th><th>Bans</th><th><span class="sr">Actions</span></th></tr></thead>
     <tbody>{{range .Data.Groups}}
-      <tr><td>{{.Name}}</td><td>{{index $.Data.Count .Name}}</td>
+      <tr><td>{{.Name}}</td><td>{{index $.Data.Count .Name}}{{with index $.Data.Attention .Name}} <span class="tag bad">{{plural . "needs" "need"}} a look</span>{{end}}</td>
       <td>{{if .ShareBans}}<span class="tag good">shared in the group</span>{{else}}<span class="tag">each server keeps its own</span>{{end}}</td>
       <td class="act"><div class="buttons">
         <form method="post" action="/groups"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="name" value="{{.Name}}">

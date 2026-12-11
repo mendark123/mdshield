@@ -8,24 +8,28 @@
   {{template "actform" (dict "CSRF" .CSRF "Back" "/bans" "Data" .Data)}}
 </section>
 <section class="panel">
-  <h2>Active temporary bans</h2>
+  <div class="panel-head"><h2>Active temporary bans</h2>
+    {{if .Data.Active}}<label class="conn-find"><span class="sr">Find an address, server, group or rule</span><input type="search" placeholder="Find an address, server, group or rule" data-filter="#bans-active" autocomplete="off"></label>{{end}}
+  </div>
   {{if .Data.Active}}
-  <table>
+  <table id="bans-active">
     <thead><tr><th>Address</th><th>Server</th><th class="hide-sm">Why</th><th>Ends in</th><th><span class="sr">Actions</span></th></tr></thead>
     <tbody>{{range .Data.Active}}
-      <tr><td class="mono">{{.IP}}</td><td><a href="/server/{{.NodeID}}">{{.Node}}</a></td><td class="hide-sm">{{.Rule}}{{if .Reason}}: {{.Reason}}{{end}}</td><td>{{until .Until}}</td>
+      <tr data-group="{{index $.Data.GroupOf .NodeID}}"><td class="mono">{{.IP}}</td><td><a href="/server/{{.NodeID}}">{{.Node}}</a></td><td class="hide-sm">{{.Rule}}{{if .Reason}}: {{.Reason}}{{end}}</td><td>{{until .Until}}</td>
       <td class="act"><form method="post" action="/server/{{.NodeID}}/unlist"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="list" value="temp"><input type="hidden" name="ip" value="{{.IP}}"><input type="hidden" name="back" value="/bans"><button class="link">Unblock</button></form></td></tr>
     {{end}}</tbody>
   </table>
   {{else}}<p class="empty">No temporary bans on any server.</p>{{end}}
 </section>
 <section class="panel">
-  <h2>Ban history</h2>
+  <div class="panel-head"><h2>Ban history</h2>
+    {{if .Data.History}}<label class="conn-find"><span class="sr">Find an address, server, group or rule</span><input type="search" placeholder="Find an address, server, group or rule" data-filter="#bans-history" autocomplete="off"></label>{{end}}
+  </div>
   {{if .Data.History}}
-  <table>
+  <table id="bans-history">
     <thead><tr><th>When</th><th>Server</th><th>Address</th><th>Rule</th><th class="hide-sm">Length</th></tr></thead>
     <tbody>{{range .Data.History}}
-      <tr><td class="nowrap">{{clock .Time}}</td><td>{{with index $.Data.Names .Node}}{{.}}{{else}}<span class="muted">removed server</span>{{end}}</td><td class="mono">{{.Attrs.ip}}</td><td>{{.Attrs.rule}}</td><td class="hide-sm">{{if eq .Msg "permanent ban"}}permanent{{else}}{{.Attrs.duration}}{{end}}</td></tr>
+      <tr data-group="{{index $.Data.GroupOf .Node}}"><td class="nowrap">{{clock .Time}}</td><td>{{with index $.Data.Names .Node}}{{.}}{{else}}<span class="muted">removed server</span>{{end}}</td><td class="mono">{{.Attrs.ip}}</td><td>{{.Attrs.rule}}</td><td class="hide-sm">{{if eq .Msg "permanent ban"}}permanent{{else}}{{.Attrs.duration}}{{end}}</td></tr>
     {{end}}</tbody>
   </table>
   {{else}}<p class="empty">No bans reported yet.</p>{{end}}

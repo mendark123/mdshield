@@ -240,6 +240,20 @@ func (s *Server) funcs() template.FuncMap {
 	}
 	funcs["stateLabel"] = stateLabel
 	funcs["bygroup"] = byGroup
+	funcs["add"] = func(a, b int) int { return a + b }
+	funcs["nodegroups"] = func(v any) []nodeGroup {
+		switch ns := v.(type) {
+		case []Node:
+			return nodeGroups(ns)
+		case []nodeRow:
+			out := make([]Node, len(ns))
+			for i, n := range ns {
+				out[i] = n.Node
+			}
+			return nodeGroups(out)
+		}
+		return nil
+	}
 	// stateNotes is the state, or the reasons for a look, as one line
 	funcs["stateNotes"] = func(n nodeRow) string {
 		if notes := n.Notes(); len(notes) > 0 {
@@ -399,6 +413,7 @@ func (s *Server) rows() ([]nodeRow, map[string]string) {
 		rows = append(rows, nodeRow{Node: n, StateName: n.State(), Pending: s.hub.Pending(n.ID)})
 		names[n.ID] = n.Name
 	}
+	sort.SliceStable(rows, func(a, b int) bool { return natLess(rows[a].Name, rows[b].Name) })
 	return rows, names
 }
 
@@ -531,6 +546,7 @@ type banRow struct {
 }
 
 type bansData struct {
+	GroupOf map[string]string // server id: group, for the search
 	Active  []banRow
 	History []FleetEvent
 	Names   map[string]string
@@ -540,7 +556,10 @@ type bansData struct {
 
 func (s *Server) bansPage(w http.ResponseWriter, r *http.Request, sess *webauth.Session) {
 	rows, names := s.rows()
-	d := bansData{Names: names, Groups: s.hub.Store.Groups(), Nodes: rows}
+	d := bansData{Names: names, Groups: s.hub.Store.Groups(), Nodes: rows, GroupOf: map[string]string{}}
+	for _, n := range rows {
+		d.GroupOf[n.ID] = n.Group
+	}
 	for _, n := range rows {
 		if n.Status == nil {
 			continue
@@ -599,6 +618,22 @@ func (s *Server) searchPage(w http.ResponseWriter, r *http.Request, sess *webaut
 				}(i, n.ID)
 			}
 			wg.Wait()
+			// where it was found first, then the servers not checked
+			rank := func(h searchHit) int {
+				switch {
+				case len(h.Findings) > 0:
+					return 0
+				case h.Err != "":
+					return 1
+				}
+				return 2
+			}
+			sort.SliceStable(d.Hits, func(a, b int) bool {
+				if ra, rb := rank(d.Hits[a]), rank(d.Hits[b]); ra != rb {
+					return ra < rb
+				}
+				return natLess(d.Hits[a].Node.Name, d.Hits[b].Node.Name)
+			})
 		}
 	}
 	s.view(w, sess, "search", "search", "Look up", d, errMsg)
@@ -607,6 +642,7 @@ func (s *Server) searchPage(w http.ResponseWriter, r *http.Request, sess *webaut
 // ---- activity ----
 
 type activityData struct {
+	Groups []Group
 	Events []FleetEvent
 	Names  map[string]string
 	Nodes  []nodeRow
@@ -629,7 +665,19 @@ func (s *Server) activityPage(w http.ResponseWriter, r *http.Request, sess *weba
 		}
 		return !noise[e.Msg]
 	}
-	d := activityData{Events: s.hub.Store.Events(node, 500, keep), Names: names, Nodes: rows, Filter: node, Only: only}
+	from := node
+	if g, ok := strings.CutPrefix(node, "group:"); ok {
+		in := map[string]bool{}
+		for _, n := range rows {
+			if n.Group == g {
+				in[n.ID] = true
+			}
+		}
+		from = ""
+		base := keep
+		keep = func(e FleetEvent) bool { return in[e.Node] && base(e) }
+	}
+	d := activityData{Events: s.hub.Store.Events(from, 500, keep), Names: names, Nodes: rows, Filter: node, Only: only, Groups: s.hub.Store.Groups()}
 	s.view(w, sess, "activity", "activity", "Activity", d, "")
 }
 
@@ -692,14 +740,19 @@ func (s *Server) revokeToken(w http.ResponseWriter, r *http.Request, sess *webau
 // ---- groups ----
 
 type groupsData struct {
-	Groups []Group
-	Count  map[string]int
+	Groups    []Group
+	Count     map[string]int
+	Attention map[string]int // servers needing a look, by group
 }
 
 func (s *Server) groupsPage(w http.ResponseWriter, r *http.Request, sess *webauth.Session) {
-	d := groupsData{Groups: s.hub.Store.Groups(), Count: map[string]int{}}
-	for _, n := range s.hub.Store.Nodes() {
+	d := groupsData{Groups: s.hub.Store.Groups(), Count: map[string]int{}, Attention: map[string]int{}}
+	rows, _ := s.rows()
+	for _, n := range rows {
 		d.Count[n.Group]++
+		if n.Attention() {
+			d.Attention[n.Group]++
+		}
 	}
 	s.view(w, sess, "groups", "groups", "Groups", d, "")
 }
@@ -938,6 +991,7 @@ func (s *Server) sharedPage(w http.ResponseWriter, r *http.Request, sess *webaut
 		}
 		d.Nodes = append(d.Nodes, sharedNode{Node: n, State: st})
 	}
+	sort.SliceStable(d.Nodes, func(a, b int) bool { return natLess(d.Nodes[a].Node.Name, d.Nodes[b].Node.Name) })
 	s.view(w, sess, "shared", "shared", "Shared lists", d, "")
 }
 

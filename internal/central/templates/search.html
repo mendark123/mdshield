@@ -12,13 +12,22 @@
 {{if .Data.Hits}}
 <section class="panel">
   <h2>{{.Data.IP}}</h2>
+  {{$found := 0}}{{range .Data.Hits}}{{if or .Findings .Err}}{{$found = 1}}{{end}}{{end}}
+  {{if $found}}
   <table>
-    <thead><tr><th>Server</th><th>Found</th></tr></thead>
-    <tbody>{{range .Data.Hits}}
-      <tr><td><a href="/server/{{.Node.ID}}">{{.Node.Name}}</a></td>
-      <td>{{if .Err}}<span class="muted">{{.Err}}</span>{{else if .Findings}}{{range .Findings}}<div><strong>{{.Where}}</strong> <span class="muted">{{.Detail}}</span></div>{{end}}{{else}}<span class="muted">not listed anywhere</span>{{end}}</td></tr>
-    {{end}}</tbody>
+    <thead><tr><th>Server</th><th class="hide-sm">Group</th><th>Found</th></tr></thead>
+    <tbody>{{range .Data.Hits}}{{if or .Findings .Err}}
+      <tr><td><a href="/server/{{.Node.ID}}">{{.Node.Name}}</a></td><td class="hide-sm">{{.Node.Group}}</td>
+      <td>{{if .Err}}<span class="muted">not checked: {{.Err}}</span>{{else}}{{range .Findings}}<div><strong>{{.Where}}</strong> <span class="muted">{{.Detail}}</span></div>{{end}}{{end}}</td></tr>
+    {{end}}{{end}}</tbody>
   </table>
+  {{end}}
+  {{$none := 0}}{{range .Data.Hits}}{{if not (or .Findings .Err)}}{{$none = add $none 1}}{{end}}{{end}}
+  {{if $none}}
+  <details class="notfound"><summary>{{if $found}}Not listed on the other {{plural $none "server" "servers"}}{{else}}Not listed on any of the {{plural $none "server" "servers"}}{{end}}</summary>
+    <p>{{$i := 0}}{{range .Data.Hits}}{{if not (or .Findings .Err)}}{{if $i}}, {{end}}{{$i = 1}}<a href="/server/{{.Node.ID}}">{{.Node.Name}}</a>{{end}}{{end}}</p>
+  </details>
+  {{end}}
 </section>
 <section class="panel needs-admin">
   <h2>Act on {{.Data.IP}}</h2>
