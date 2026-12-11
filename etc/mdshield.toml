@@ -90,6 +90,13 @@ smtp_ports       = ["25", "465", "587"]
 perm_after  = 4
 perm_window = "24h"
 
+# Lift automatic permanent bans after this long ("30d", "90d", "12h"), so
+# addresses that change hands (dynamic IPs) are not blocked forever; an
+# address that attacks again is banned again. "0" keeps them forever (CSF).
+# Only entries the daemon added (comment "mdshield: <rule>, ...") expire;
+# addresses you blocked yourself never do.
+perm_expire = "0"
+
 # Longer bans for repeat offenders (BFD BAN_ESCALATION): "none" or
 # "double". With "double", every ban of the same address within
 # perm_window after the first escalate_after bans lasts twice as long as

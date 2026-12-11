@@ -311,9 +311,22 @@ func (d *Daemon) process(ctx context.Context, lines <-chan tail.Line, done chan<
 			if err := d.refreshProtected(); err != nil {
 				slog.Warn("refreshing allow/ignore lists failed", "err", err)
 			}
+			d.expirePermanent()
 		case l := <-lines:
 			d.Handle(l)
 		}
+	}
+}
+
+// expirePermanent lifts automatic permanent bans past ban.perm_expire
+// (checked every minute; reading deny.list is cheap).
+func (d *Daemon) expirePermanent() {
+	gone, err := d.Engine().ExpirePermanent()
+	if err != nil {
+		slog.Warn("expiring permanent bans failed", "err", err)
+	}
+	for _, en := range gone {
+		slog.Info("permanent ban expired", "ip", lists.FormatPrefix(en.Prefix), "after", d.Engine().Cfg.Ban.PermExpire.String(), "was", en.Comment)
 	}
 }
 

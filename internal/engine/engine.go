@@ -552,6 +552,49 @@ func (e *Engine) Ban(a netip.Addr, d time.Duration, rule, reason string) (BanRes
 	return res, nil
 }
 
+// autoBanTime returns when the daemon added a deny-list entry, from its
+// comment ("mdshield: sshd, 4 bans - reason - 2026-12-11 23:30:00"), or
+// false for entries added by hand.
+func autoBanTime(comment string) (time.Time, bool) {
+	if !strings.HasPrefix(comment, "mdshield: ") {
+		return time.Time{}, false
+	}
+	i := strings.LastIndex(comment, " - ")
+	if i < 0 {
+		return time.Time{}, false
+	}
+	t, err := time.ParseInLocation("2006-01-02 15:04:05", strings.TrimSpace(comment[i+3:]), time.Local)
+	return t, err == nil
+}
+
+// ExpirePermanent removes automatic permanent bans older than
+// Ban.PermExpire from the deny list and returns them.
+func (e *Engine) ExpirePermanent() ([]lists.Entry, error) {
+	keep := e.Cfg.Ban.PermExpire.Duration
+	if keep <= 0 || keep == config.Permanent {
+		return nil, nil
+	}
+	entries, err := lists.Load(e.Cfg.Paths.DenyList)
+	if err != nil {
+		return nil, err
+	}
+	now := e.Now()
+	var gone []lists.Entry
+	for _, en := range entries {
+		if t, ok := autoBanTime(en.Comment); ok && now.Sub(t) >= keep {
+			if n, err := lists.Remove(e.Cfg.Paths.DenyList, en.Prefix); err != nil {
+				return gone, err
+			} else if n > 0 {
+				gone = append(gone, en)
+			}
+		}
+	}
+	if len(gone) > 0 && live() {
+		return gone, e.reapply()
+	}
+	return gone, nil
+}
+
 // Protected returns addresses that must never be blocked automatically:
 // allow list, ignore list, temporary allows, loopback/link-local and
 // (optionally) the server's own addresses.

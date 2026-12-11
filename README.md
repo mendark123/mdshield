@@ -519,6 +519,15 @@ address within `perm_window` lasts twice as long as the previous one
 (4h, 8h, 16h...), up to `escalation_cap`. Set `perm_after = 0` to never
 block permanently.
 
+Permanent bans made by the daemon can expire: `perm_expire = "30d"` (any
+length, from `1h`) lifts them after that long, so an address that changes
+hands (a dynamic IP) is not blocked forever; if it attacks again, it is
+banned again. The default `"0"` keeps them forever, as in CSF. Only entries
+the daemon added (comment `mdshield: <rule>, ...`) expire, never the
+addresses you blocked yourself. Unlike CSF's `DENY_IP_LIMIT`, no size limit
+is needed: the deny list is an nftables set, as fast with 100,000 entries as
+with 10.
+
 ## Advanced filters
 
 `allow.list` and `deny.list` accept CSF's advanced syntax as well as plain

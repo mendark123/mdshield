@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Bans
+- `[ban] perm_expire`: automatic permanent bans (from `perm_after`) are
+  lifted after this long, e.g. `"30d"`; `"0"` (default) keeps them forever.
+  Addresses blocked by hand never expire. Each lifted ban is logged
+  ("permanent ban expired") and shows in Activity
+
 ## 0.5.11 (2026-12-11)
 
 ### Fixes

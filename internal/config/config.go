@@ -288,8 +288,11 @@ type PortFlood struct {
 }
 
 type Ban struct {
-	PermAfter       int      `toml:"perm_after"`
-	PermWindow      Duration `toml:"perm_window"`
+	PermAfter  int      `toml:"perm_after"`
+	PermWindow Duration `toml:"perm_window"`
+	// PermExpire lifts automatic permanent bans (perm_after) after this
+	// long; 0 keeps them forever. Entries added by hand never expire.
+	PermExpire      Duration `toml:"perm_expire"`
 	IgnoreServerIPs bool     `toml:"ignore_server_ips"`
 	// Escalation lengthens repeated temporary bans (BFD BAN_ESCALATION):
 	// "none", or "double" (each ban after escalate_after lasts twice as
@@ -764,6 +767,11 @@ func (c *Config) Validate() error {
 	}
 	if c.Ban.PermAfter < 0 {
 		add("ban.perm_after must be >= 0 (0 disables)")
+	}
+	if c.Ban.PermExpire.Duration == Permanent {
+		add(`ban.perm_expire: use "0" to keep permanent bans forever`)
+	} else if c.Ban.PermExpire.Duration < 0 || (c.Ban.PermExpire.Duration > 0 && c.Ban.PermExpire.Duration < time.Hour) {
+		add("ban.perm_expire must be 0 (never) or at least 1h")
 	}
 	if c.Process.Interval.Duration < 10*time.Second {
 		add("process_tracking.interval must be at least 10s")
