@@ -11,7 +11,7 @@ It runs on plain servers and on hosting control panels (cPanel, DirectAdmin,
 Plesk, CyberPanel, CWP, InterWorx, Hestia, Webuzo), with Docker and Podman,
 and an optional central panel manages several servers from one place.
 
-> Status: stable (0.5.5). It replaces CSF, APF and BFD on
+> Status: stable (0.5.6). It replaces CSF, APF and BFD on
 > production servers; as with any firewall, use testing mode for the first
 > start and keep console access at hand.
 
@@ -56,11 +56,11 @@ and an optional central panel manages several servers from one place.
 | `LF_PERMBLOCK` | `[ban] perm_after`, `perm_window` |
 | `csf.blocklists` | `/etc/mdshield/blocklists.toml` |
 | advanced filters `tcp\|in\|d=22\|s=1.2.3.4` | the same syntax in `allow.list` / `deny.list` |
-| `LF_SSH_EMAIL_ALERT`, `LF_SU_EMAIL_ALERT` | `rules.d/alerts.toml` (`action = "alert"`), `[alerts] on_login` |
+| `LF_SSH_EMAIL_ALERT`, `LF_SU_EMAIL_ALERT`, `LF_CONSOLE_EMAIL_ALERT` | `rules.d/alerts.toml` (`ssh-login`, `su-root`, `console-login`, plus `sudo-root`), `[alerts] on_login` |
 | `PT_USERPROC`, `PT_USERMEM`, `PT_USERTIME`, `PT_USERKILL`, suspicious processes | `[process_tracking]` |
 | `LF_DIRWATCH`, `LF_DIRWATCH_DISABLE` | `[dir_watch]` (`quarantine = true`) |
 | `CT_LIMIT`, `CT_PORTS`, `CT_BLOCK_TIME` | `[connection_tracking]` |
-| `LF_INTEGRITY` | `[integrity]` (with RPM verification) |
+| `LF_INTEGRITY` | `[integrity]` (with RPM verification: no alerts after OS updates) |
 | `AT_ALERT` | `[accounts]` |
 | `PORTKNOCKING` | `[[port_knocking]]` + `mdshield knock` |
 | `CC_DENY`, `CC_ALLOW_FILTER`, `CC_ALLOW_PORTS` | `[countries] deny`, `allow_only`, `allow_only_ports` |
@@ -213,6 +213,9 @@ mdshield remove 203.0.113.9           remove from every list
 mdshield grep 203.0.113.9             where is this address listed?
 mdshield detect                       detected panel and which rules are active
 mdshield test-rule sshd /var/log/secure   try a rule against a real log
+mdshield test-rule ssh-login /var/log/secure   alert rules: what would be reported
+mdshield test-alert                   send a test e-mail
+mdshield config-update --dry-run      settings a new version would add
 mdshield render                       show the generated nftables ruleset
 ```
 
@@ -341,8 +344,11 @@ mdshield join https://panel.example.com:8445 <token> --read-only   # panel may o
 ```
 
 `join` writes the server's certificate to `/etc/mdshield/central/`, sets
-`[central] enabled = true` and reloads the daemon, which connects within
-seconds. `mdshield leave` disconnects it.
+`[central] enabled = true` and the panel's address in `[central] url`, and
+reloads the daemon, which connects within seconds. `mdshield leave`
+disconnects it. With `egress_filtering = true`, a joined server opens the
+panel's port by itself (to the panel's address when `url` holds an IP, to
+the port only when it holds a host name), so it never loses the panel.
 
 **Shared lists.** Addresses allowed or blocked on all servers, or on one
 group, are managed once in the panel (Shared lists). Each server keeps them
@@ -441,6 +447,7 @@ when the server has none:
 ```toml
 [alerts]
 email     = "admin@example.com"
+from      = "MDShield web1 <noreply@example.com>"  # optional; a name helps
 smtp      = "smtps://mail.example.com:465"   # or smtp://...:587 (STARTTLS)
 smtp_user = "noreply@example.com"
 ```
@@ -448,7 +455,9 @@ smtp_user = "noreply@example.com"
 Store the password with `mdshield smtp-password` (it goes to
 `/etc/mdshield/smtp.secret`, readable by root only, not in `mdshield.toml`)
 and check everything with `mdshield test-alert`. Only encrypted connections
-are used: a server that does not offer TLS gets no password.
+are used: a server that does not offer TLS gets no password. The address in
+`from` must be one the mail server lets you send as (often only the
+`smtp_user` address); the name before it may hold diacritics.
 
 ## Repeat offenders
 
@@ -478,11 +487,19 @@ Protocol defaults to `tcp` and direction to `in`. Ports may be lists
 
 ## Login alerts, process tracking, directory watching
 
-**Login alerts.** `rules.d/alerts.toml` reports every SSH login, every `su`
-to root and every web interface login, with user, address and reverse DNS.
-They show in the activity log and are e-mailed when `[alerts] email` is set
-(`on_login = true`). Rules with `action = "alert"` work like detection rules,
-so you can add your own.
+**Login alerts.** `rules.d/alerts.toml` reports every SSH login
+(`ssh-login`), console login on the local screen, a KVM/VNC console or a
+serial line (`console-login`), `su` to root (`su-root`), `sudo` to root
+(`sudo-root`: `sudo -i`, `sudo su -`, `sudo command`) and web interface
+login (`web-login`), with user, address and reverse DNS. Root switching to
+root is not reported. They show in the activity log and are e-mailed when
+`[alerts] email` is set (`on_login = true`). Logins of the same user from
+the same address within two minutes give one e-mail (SSH clients often open
+a second connection for their file browser); the activity log lists them
+all. The SSH rules match both `sshd[pid]` and `sshd-session[pid]` (OpenSSH
+9.8 and newer, EL10 and recent EL9). Rules with `action = "alert"` work like
+detection rules, so you can add your own; `mdshield test-rule` shows what
+they would report from a log file.
 
 **Process tracking** (`[process_tracking]`) reports:
 - programs running from `/tmp`, `/var/tmp`, `/dev/shm`, or from memory
@@ -495,6 +512,10 @@ so you can add your own.
 **Directory watching** (`[dir_watch]`) reports executables, `#!` scripts and
 web scripts (`.php`, `.pl`, `.py`…) that appear in temporary directories,
 and can move them to `/var/lib/mdshield/quarantine` (`quarantine = true`).
+Work directories of system tools are skipped: systemd's PrivateTmp and the
+`dracut.XXXXXXX` directories of initramfs builds after kernel updates (only
+when owned by root and closed to other users, so the name cannot hide
+files).
 
 Both only report by default. Each finding is reported once (remembered
 across restarts) and e-mailed when `on_system = true`, at most

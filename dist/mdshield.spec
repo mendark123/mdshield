@@ -178,6 +178,11 @@ fi
 %config(noreplace) %attr(0640,root,mdshield-central) %{_sysconfdir}/mdshield-central/central.toml
 
 %changelog
+* Fri Dec 11 2026 mdshield maintainers - 0.5.6-1
+- One e-mail for repeated logins of the same user and address within two
+  minutes; sender names (with diacritics) in alert e-mails
+- test-rule reports alert rules as events; README updated
+
 * Fri Dec 11 2026 mdshield maintainers - 0.5.5-1
 - Fix: SSH bans and SSH login alerts on systems where OpenSSH logs as
   sshd-session (EL10, recent EL9)

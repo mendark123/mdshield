@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.6 (2026-12-11)
 
 ### Alerts
 - one e-mail for logins of the same user from the same address within two
@@ -15,6 +15,12 @@
   sudo to root) as events that would be reported, by user and address,
   instead of a ban threshold; rules without an address (su, sudo) are
   counted too
+
+### Documentation
+- the README covers the new login alerts (console, sudo), the sender name,
+  one e-mail per repeated login, `test-rule` for alert rules,
+  `test-alert` and `config-update`, the dracut exception and the panel port
+  under egress filtering
 
 ## 0.5.5 (2026-12-11)
 
