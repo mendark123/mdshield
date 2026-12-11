@@ -61,6 +61,11 @@ var shippedCases = []struct{ rule, line, want string }{
 	{"vaultwarden", "[2026-12-03 08:02:02.000][vaultwarden::api::core::two_factor::authenticator][ERROR] Invalid TOTP code! Server time: 2026-12-03 06:02:02 UTC IP: 2001:db8::44", "2001:db8::44"},
 	{"ssh-login", "Dec  2 19:40:01 srv5 sshd[2211]: Accepted publickey for root from 192.168.90.2 port 51544 ssh2: RSA SHA256:abc", "192.168.90.2 root"},
 	{"ssh-login", "Dec  2 19:40:01 srv5 sshd[2211]: Failed password for root from 192.168.90.2 port 51544 ssh2", ""},
+	// OpenSSH 9.8 and newer (EL10) log the session as sshd-session
+	{"ssh-login", "Dec 11 09:45:12 srv3 sshd-session[5120]: Accepted publickey for root from 192.168.90.2 port 50122 ssh2: ED25519 SHA256:abc", "192.168.90.2 root"},
+	{"sshd", "Dec 11 09:45:12 srv3 sshd-session[5121]: Failed password for invalid user admin from 203.0.113.40 port 50123 ssh2", "203.0.113.40"},
+	{"sshd", "Dec 11 09:45:12 srv3 sshd-session[5122]: Invalid user oracle from 203.0.113.41 port 50124", "203.0.113.41"},
+	{"sshd-preauth", "Dec 11 09:45:12 srv3 sshd-session[5123]: Unable to negotiate with 203.0.113.42 port 50125: no matching key exchange method found.", "203.0.113.42"},
 	{"su-root", "Dec  2 19:41:00 srv5 su[2300]: pam_unix(su-l:session): session opened for user root(uid=0) by alice(uid=1000)", " alice"},
 	{"su-root", "Dec  2 19:41:00 srv5 su[2300]: pam_unix(su:session): session opened for user root by bob(uid=1001)", " bob"},
 	{"su-root", "Dec  2 19:41:00 srv5 su[2300]: pam_unix(su-l:session): session opened for user root(uid=0) by (uid=0)", ""},

@@ -36,9 +36,9 @@ patterns    = [
   # Greedy .* plus the end anchor always captures the real address, which
   # sshd appends last. "Failed publickey" is not counted: clients with
   # several keys produce it during normal logins.
-  'sshd\[\d+\]: Failed (?:password|keyboard-interactive/pam|none) for .* from %IP% port \d+(?: ssh2)?\s*$',
-  'sshd\[\d+\]: Invalid user .* from %IP% port \d+\s*$',
-  'sshd\[\d+\]: User \S+ from %IP% not allowed because .*$',
+  'sshd(?:-session|-auth)?\[\d+\]: Failed (?:password|keyboard-interactive/pam|none) for .* from %IP% port \d+(?: ssh2)?\s*$',
+  'sshd(?:-session|-auth)?\[\d+\]: Invalid user .* from %IP% port \d+\s*$',
+  'sshd(?:-session|-auth)?\[\d+\]: User \S+ from %IP% not allowed because .*$',
 ]
 threshold   = 5
 window      = "10m"
@@ -51,10 +51,10 @@ requires    = ["/usr/sbin/sshd"]
 files       = ["/var/log/secure", "/var/log/auth.log"]
 journal     = ["sshd.service"]
 patterns    = [
-  'sshd\[\d+\]: Did not receive identification string from %IP%(?: port \d+)?\s*$',
-  'sshd\[\d+\]: banner exchange: Connection from %IP% port \d+: invalid format\s*$',
-  'sshd\[\d+\]: Unable to negotiate with %IP% port \d+: no matching ',
-  'sshd\[\d+\]: Bad protocol version identification .* from %IP%(?: port \d+)?\s*$',
+  'sshd(?:-session|-auth)?\[\d+\]: Did not receive identification string from %IP%(?: port \d+)?\s*$',
+  'sshd(?:-session|-auth)?\[\d+\]: banner exchange: Connection from %IP% port \d+: invalid format\s*$',
+  'sshd(?:-session|-auth)?\[\d+\]: Unable to negotiate with %IP% port \d+: no matching ',
+  'sshd(?:-session|-auth)?\[\d+\]: Bad protocol version identification .* from %IP%(?: port \d+)?\s*$',
 ]
 threshold   = 10
 window      = "10m"

@@ -13,7 +13,7 @@ requires    = ["/usr/sbin/sshd"]
 files       = ["/var/log/secure", "/var/log/auth.log"]
 journal     = ["sshd.service"]
 patterns    = [
-  'sshd\[\d+\]: Accepted (?:password|publickey|keyboard-interactive/pam|gssapi-with-mic) for (?P<user>\S+) from %IP% port \d+',
+  'sshd(?:-session|-auth)?\[\d+\]: Accepted (?:password|publickey|keyboard-interactive/pam|gssapi-with-mic) for (?P<user>\S+) from %IP% port \d+',
 ]
 
 [[rule]]
