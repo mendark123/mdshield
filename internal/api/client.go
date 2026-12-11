@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/mendark123/mdshield/internal/engine"
 	"github.com/mendark123/mdshield/internal/history"
 	"github.com/mendark123/mdshield/internal/update"
 	"io"
@@ -102,6 +103,12 @@ func (c *Client) do(method, path string, in, out any) error {
 func IsDaemonError(err error) bool {
 	var d *ErrDaemon
 	return errors.As(err, &d)
+}
+
+// Connections lists who is connected to the server right now.
+func (c *Client) Connections() (engine.Connections, error) {
+	var r engine.Connections
+	return r, c.do("GET", "/v1/connections", nil, &r)
 }
 
 func (c *Client) Status() (StatusResponse, error) {

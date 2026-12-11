@@ -144,6 +144,9 @@ func (s *Server) Handler() http.Handler { return s.routes() }
 func (s *Server) routes() http.Handler {
 	m := http.NewServeMux()
 	m.HandleFunc("GET /v1/status", s.status)
+	m.HandleFunc("GET /v1/connections", func(w http.ResponseWriter, r *http.Request) {
+		reply(w, s.host.Engine().Connections())
+	})
 	m.HandleFunc("GET /v1/lists/{name}", s.list)
 	m.HandleFunc("POST /v1/lists/{name}", s.add)
 	m.HandleFunc("POST /v1/lists/{name}/remove", s.remove)

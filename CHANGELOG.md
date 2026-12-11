@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+### Web UI
+- Connections page (local web UI and the panel): who is connected to the
+  server right now, by address, with the services they use and whether the
+  address is allowed, banned, denied or near the connection limit, and a
+  Block 1h button; the listening services with their program and whether
+  they are reachable from anywhere, from allowed addresses only or from this
+  server only; and the outgoing connections by program. Updates every 10
+  seconds; `GET /v1/connections` on the local API gives the same data
+
 ## 0.5.6 (2026-12-11)
 
 ### Alerts

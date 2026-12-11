@@ -1,0 +1,97 @@
+{{define "content"}}
+{{$v := .Data}}
+<header class="head">
+  <h1>Connections</h1>
+  <p>Who is connected to this server right now, and to whom it connects. Updated every 10 seconds; closed connections are left out.</p>
+</header>
+
+<div id="conn-live" data-live data-live-every="10000">
+<p class="conn-sum">
+  <strong>{{$v.In}}</strong> incoming from <strong>{{$v.Peers}}</strong> {{if eq $v.Peers 1}}address{{else}}addresses{{end}},
+  <strong>{{$v.Out}}</strong> outgoing{{if $v.Flagged}}, <strong class="bad-text">{{$v.Flagged}}</strong> to look at{{end}}.
+  {{if $v.Limit}}An address holding more than {{$v.Limit}} connections is banned.{{else}}Connection limit is off.{{end}}
+  <span class="muted">({{$v.Time.Local.Format "15:04:05"}})</span>
+</p>
+
+<section class="panel" aria-labelledby="h-in">
+  <div class="blm-top">
+    <h2 id="h-in">Visitors</h2>
+    <label class="conn-find"><span class="sr">Find an address or service</span><input type="search" placeholder="Find an address or service" data-filter="#conn-in" autocomplete="off"></label>
+  </div>
+  {{if $v.Incoming}}
+  <div class="table-wrap">
+  <table id="conn-in" class="conn">
+    <thead><tr><th>Address</th><th class="num">Connections</th><th>To</th><th>Status</th>{{if not $.Viewer}}<th><span class="sr">Actions</span></th>{{end}}</tr></thead>
+    <tbody>
+    {{range $v.Incoming}}
+      <tr class="st-row-{{.Status}}">
+        <td><a class="mono" href="{{$.Base}}/search?ip={{.IP}}">{{.IP}}</a></td>
+        <td class="num"><span class="conn-bar w{{pct .Conns $v.Limit}}" aria-hidden="true"></span>{{.Conns}}</td>
+        <td>{{range .Services}}<span class="chip-s mono">{{.}}</span> {{end}}</td>
+        <td>{{template "connstatus" .}}</td>
+        {{if not $.Viewer}}<td class="act">
+          {{if or (eq .Status "") (eq .Status "near-limit") (eq .Status "ignored")}}
+          <form method="post" action="{{$.Base}}/lists/temp/add" class="inline-act">
+            <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="back" value="{{$.Base}}/connections">
+            <input type="hidden" name="ip" value="{{.IP}}"><input type="hidden" name="duration" value="1h"><input type="hidden" name="comment" value="from Connections">
+            <button class="link danger" data-confirm="Block {{.IP}} for an hour? Its connections are cut.">Block 1h</button>
+          </form>{{end}}
+        </td>{{end}}
+      </tr>
+    {{end}}
+    </tbody>
+  </table>
+  </div>
+  {{else}}<p class="empty">Nobody is connected from outside right now.</p>{{end}}
+</section>
+
+<section class="panel" aria-labelledby="h-svc">
+  <h2 id="h-svc">Listening services</h2>
+  {{if $v.Services}}
+  <div class="table-wrap">
+  <table class="conn">
+    <thead><tr><th>Port</th><th>Program</th><th>Reachable</th><th class="num">Connections</th><th class="num">Addresses</th></tr></thead>
+    <tbody>
+    {{range $v.Services}}
+      <tr>
+        <td class="mono">{{.Port}}/{{.Proto}}</td>
+        <td>{{if .Program}}{{.Program}}{{else}}<span class="muted">unknown</span>{{end}}{{if .User}} <span class="muted small">({{.User}})</span>{{end}}</td>
+        <td>{{if eq .Reach "open"}}<span class="tag good">from anywhere</span>{{else if eq .Reach "filtered"}}<span class="tag">allowed addresses only</span>{{else}}<span class="tag">this server only</span>{{end}}</td>
+        <td class="num">{{if .Conns}}{{.Conns}}{{else}}<span class="muted">0</span>{{end}}</td>
+        <td class="num">{{if .Remotes}}{{.Remotes}}{{else}}<span class="muted">0</span>{{end}}</td>
+      </tr>
+    {{end}}
+    </tbody>
+  </table>
+  </div>
+  <p class="field-help">"Allowed addresses only": the port is not in tcp_in/udp_in, so only allow-listed addresses reach it.</p>
+  {{else}}<p class="empty">No listening services found.</p>{{end}}
+</section>
+
+<section class="panel" aria-labelledby="h-out">
+  <div class="blm-top">
+    <h2 id="h-out">Outgoing</h2>
+    <label class="conn-find"><span class="sr">Find a program or address</span><input type="search" placeholder="Find a program or address" data-filter="#conn-out" autocomplete="off"></label>
+  </div>
+  {{if $v.Outgoing}}
+  <div class="table-wrap">
+  <table id="conn-out" class="conn">
+    <thead><tr><th>Program</th><th>To</th><th class="num">Connections</th><th>Status</th></tr></thead>
+    <tbody>
+    {{range $v.Outgoing}}
+      <tr class="st-row-{{.Status}}">
+        <td>{{if .Program}}{{.Program}}{{else}}<span class="muted">unknown</span>{{end}}{{if .User}} <span class="muted small">({{.User}})</span>{{end}}</td>
+        <td><a class="mono" href="{{$.Base}}/search?ip={{.IP}}">{{.IP}}</a><span class="mono muted">:{{.Port}}{{if ne .Proto "tcp"}}/{{.Proto}}{{end}}</span></td>
+        <td class="num">{{.Conns}}</td>
+        <td>{{template "connstatus" .}}</td>
+      </tr>
+    {{end}}
+    </tbody>
+  </table>
+  </div>
+  {{else}}<p class="empty">No outgoing connections right now.</p>{{end}}
+</section>
+</div>
+{{end}}
+
+{{define "connstatus"}}{{if eq .Status "allowed"}}<span class="tag good" title="{{.Detail}}">allowed</span>{{else if eq .Status "banned"}}<span class="tag bad" title="{{.Detail}}">banned</span>{{else if eq .Status "denied"}}<span class="tag bad" title="{{.Detail}}">denied</span>{{else if eq .Status "near-limit"}}<span class="tag warn" title="{{.Detail}}">near the limit</span>{{else if eq .Status "ignored"}}<span class="tag" title="{{.Detail}}">ignored</span>{{else if eq .Status "local"}}<span class="tag">this server</span>{{else}}<span class="muted">-</span>{{end}}{{end}}

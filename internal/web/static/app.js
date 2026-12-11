@@ -135,6 +135,27 @@
     sel.addEventListener("change", function () { sel.form.submit(); });
   });
 
+
+  // a search box that hides table rows not containing its text
+  // (<input data-filter="#table-id">); kept across live refreshes
+  var filterText = {};
+  var bindFilters = function (root) {
+    root.querySelectorAll("input[data-filter]").forEach(function (inp) {
+      var sel = inp.getAttribute("data-filter");
+      var apply = function () {
+        var t = inp.value.trim().toLowerCase();
+        filterText[sel] = inp.value;
+        document.querySelectorAll(sel + " tbody tr").forEach(function (tr) {
+          tr.hidden = t !== "" && tr.textContent.toLowerCase().indexOf(t) < 0;
+        });
+      };
+      if (filterText[sel]) inp.value = filterText[sel];
+      inp.addEventListener("input", apply);
+      apply();
+    });
+  };
+  bindFilters(document);
+
   // a section that updates by itself: every 3 seconds while something is
   // on its way to a server, every 30 seconds otherwise (only while the
   // page is visible and nobody is typing in it)
@@ -144,7 +165,8 @@
     var timer = null;
     var plan = function () {
       clearTimeout(timer);
-      timer = setTimeout(refresh, busy() ? 3000 : 30000);
+      var every = parseInt(live.getAttribute("data-live-every"), 10) || 30000;
+      timer = setTimeout(refresh, busy() ? 3000 : every);
     };
     var refresh = function () {
       if (document.hidden || live.contains(document.activeElement) && document.activeElement.tagName === "SELECT") { plan(); return; }
@@ -161,6 +183,7 @@
             live.querySelectorAll("select[data-autosubmit]").forEach(function (sel) {
               sel.addEventListener("change", function () { sel.form.submit(); });
             });
+            bindFilters(live);
           }
           plan();
         })

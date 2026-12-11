@@ -254,7 +254,9 @@ Reload rules without touching the firewall: `systemctl reload mdshield-daemon`.
 ## Web interface
 
 A CSF-style web interface: overview with the firewall state, block/allow/
-ignore lists, temporary bans, address lookup, detection rules with a regex
+ignore lists, temporary bans, address lookup, live connections (who is
+connected right now, to which service, and which program connects out),
+detection rules with a regex
 tester and rule editor, blocklists and countries, the configuration editor
 (validated, with testing mode and a confirm button), the history of every
 edited file, MDShield updates and an activity log. With the central panel,

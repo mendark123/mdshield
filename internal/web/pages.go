@@ -14,6 +14,7 @@ import (
 
 	"github.com/mendark123/mdshield/internal/api"
 	"github.com/mendark123/mdshield/internal/cfgform"
+	"github.com/mendark123/mdshield/internal/engine"
 )
 
 // page is the data every template receives.
@@ -54,6 +55,14 @@ var funcs = template.FuncMap{
 	"clock": func(t time.Time) string { return t.Local().Format("Jan 2, 15:04:05") },
 	"unix":  func(t time.Time) int64 { return t.Unix() },
 	"join":  strings.Join,
+	// pct is n as a share of max in tenths (0-10), for the connection bars
+	// (max 0: of 100); classes, as the CSP allows no inline styles
+	"pct": func(n, max int) int {
+		if max <= 0 {
+			max = 100
+		}
+		return min(10, (n*10+max-1)/max)
+	},
 	"rows": func(v string) int {
 		return min(max(strings.Count(v, "\n")+2, 3), 14)
 	},
@@ -109,7 +118,7 @@ func (s *Server) loadTemplates() error {
 	for k, v := range s.extraFuncs {
 		fm[k] = v
 	}
-	names := []string{"login", "dashboard", "lists", "search", "rules", "rulefile", "config", "configform", "activity", "feeds", "blocklists", "history"}
+	names := []string{"login", "dashboard", "lists", "search", "rules", "rulefile", "config", "configform", "activity", "connections", "feeds", "blocklists", "history"}
 	for _, n := range names {
 		t := template.New("").Funcs(fm)
 		var err error
@@ -173,6 +182,29 @@ func (s *Server) back(w http.ResponseWriter, r *http.Request, fallback string) {
 		to = baseOf(r) + fallback
 	}
 	http.Redirect(w, r, to, http.StatusSeeOther)
+}
+
+// ---- connections ----
+
+type connData struct {
+	engine.Connections
+	Flagged int // addresses with a status worth a look
+	Peers   int
+}
+
+func (s *Server) connectionsPage(w http.ResponseWriter, r *http.Request, sess *session) {
+	c, err := s.cl(r).Connections()
+	if err != nil {
+		s.view(w, r, sess, "connections", "connections", "Connections", connData{}, err.Error())
+		return
+	}
+	d := connData{Connections: c, Peers: len(c.Incoming)}
+	for _, p := range c.Incoming {
+		if p.Status == "banned" || p.Status == "denied" || p.Status == "near-limit" {
+			d.Flagged++
+		}
+	}
+	s.view(w, r, sess, "connections", "connections", "Connections", d, "")
 }
 
 // ---- dashboard ----

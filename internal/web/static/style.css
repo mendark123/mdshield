@@ -337,3 +337,18 @@ tr.muted td { color: var(--muted); }
 }
 .blm .blm-panel { box-shadow: inset -1px 0 0 #dfe4ea; background: #f7f9fb; }
 .bl-pick + .field-help, table + .field-help { margin-top: .8rem; }
+
+/* connections */
+.conn-sum { margin: 0 0 1rem; color: var(--ink); }
+.conn-sum .bad-text { color: var(--bad); }
+.conn-find input { width: min(100%, 18rem); }
+table.conn td.num, table.conn th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.conn-bar { display: inline-block; vertical-align: middle; height: .45rem; width: 2px; background: #c7d3e3; border-radius: 99px; margin-right: .5rem; }
+.conn-bar.w1 { width: 6px; } .conn-bar.w2 { width: 12px; } .conn-bar.w3 { width: 18px; } .conn-bar.w4 { width: 24px; } .conn-bar.w5 { width: 30px; }
+.conn-bar.w6 { width: 36px; } .conn-bar.w7 { width: 42px; } .conn-bar.w8 { width: 48px; } .conn-bar.w9 { width: 54px; } .conn-bar.w10 { width: 60px; }
+tr.st-row-near-limit .conn-bar, tr.st-row-banned .conn-bar { background: var(--bad); }
+.chip-s { display: inline-block; font-size: .8rem; background: var(--bg); border-radius: var(--radius-s); padding: .05rem .4rem; margin: .1rem 0; }
+.tag.warn { background: #fdf1dc; color: var(--warn); }
+.inline-act { display: inline; margin: 0; }
+.table-wrap { overflow-x: auto; }
+table.conn + .field-help, .table-wrap + .field-help { margin-top: .75rem; }
