@@ -1,11 +1,12 @@
 # Changelog
 
-## Unreleased
+## 0.5.5 (2026-12-11)
 
 ### Fixes
-- SSH on EL10: OpenSSH 9.8 and newer log sessions as `sshd-session[pid]`
-  (and `sshd-auth`), not `sshd[pid]`. The SSH rules missed those lines, so
-  on EL10 SSH logins gave no alert and failed SSH logins were not banned.
+- SSH: OpenSSH 9.8 and newer (EL10, and EL9 from 9.6 on) log sessions as
+  `sshd-session[pid]` (and `sshd-auth`), not `sshd[pid]`. The SSH rules
+  missed those lines, so SSH logins gave no alert and failed SSH logins
+  were not banned on these systems.
   The `sshd`, `sshd-preauth` and `ssh-login` rules match both now
 
 ## 0.5.4 (2026-12-11)

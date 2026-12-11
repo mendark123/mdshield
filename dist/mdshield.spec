@@ -178,6 +178,10 @@ fi
 %config(noreplace) %attr(0640,root,mdshield-central) %{_sysconfdir}/mdshield-central/central.toml
 
 %changelog
+* Fri Dec 11 2026 mdshield maintainers - 0.5.5-1
+- Fix: SSH bans and SSH login alerts on systems where OpenSSH logs as
+  sshd-session (EL10, recent EL9)
+
 * Fri Dec 11 2026 mdshield maintainers - 0.5.4-1
 - New login alerts: sudo to root and console logins
 
