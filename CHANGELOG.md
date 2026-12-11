@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.7 (2026-12-11)
 
 ### Web UI
 - Connections page (local web UI and the panel): who is connected to the

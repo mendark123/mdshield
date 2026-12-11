@@ -178,6 +178,10 @@ fi
 %config(noreplace) %attr(0640,root,mdshield-central) %{_sysconfdir}/mdshield-central/central.toml
 
 %changelog
+* Fri Dec 11 2026 mdshield maintainers - 0.5.7-1
+- Connections page: visitors by address with status and Block 1h,
+  listening services and how they are reachable, outgoing connections
+
 * Fri Dec 11 2026 mdshield maintainers - 0.5.6-1
 - One e-mail for repeated logins of the same user and address within two
   minutes; sender names (with diacritics) in alert e-mails
