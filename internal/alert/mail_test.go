@@ -205,3 +205,16 @@ func TestCheckSMTP(t *testing.T) {
 		}
 	}
 }
+
+func TestFromDisplayName(t *testing.T) {
+	m := Mailer{To: "a@example.com", From: "MDShield srv3 <mdshield@example.com>"}
+	msg := string(m.message("s", "b"))
+	if !strings.Contains(msg, "From: \"MDShield srv3\" <mdshield@example.com>\r\n") {
+		t.Fatalf("%s", msg)
+	}
+	m.From = "Firewall Știință <fw@example.com>"
+	msg = string(m.message("s", "b"))
+	if !strings.Contains(msg, "From: =?utf-8?q?") || strings.Contains(msg, "Ș") && strings.Contains(msg, "From: Firewall Ș") {
+		t.Fatalf("not encoded: %s", msg)
+	}
+}

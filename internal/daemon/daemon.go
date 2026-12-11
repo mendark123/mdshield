@@ -41,6 +41,7 @@ type Daemon struct {
 	feedCh    chan bool // true = force download of every list
 	events    *EventLog
 	limiter   rateLimiter
+	recent    recentLogins
 	seenMu    sync.Mutex
 	started   time.Time
 	version   string
@@ -515,7 +516,16 @@ func (d *Daemon) loginAlert(r *rules.Rule, m rules.AlertMatch, line string) {
 	}
 	slog.Info(r.Description, "rule", r.Name, "user", m.User, "ip", ip)
 	cfg := d.Engine().Cfg
-	if !cfg.Alerts.OnLogin || !d.limiter.allow("login", cfg.Alerts.MaxPerHour) {
+	if !cfg.Alerts.OnLogin {
+		return
+	}
+	// One e-mail for logins of the same user from the same address within
+	// two minutes: SSH clients often open a second connection (file
+	// browser, tunnel) right after the first.
+	if !d.recent.first(r.Name+"|"+m.User+"|"+ip, 2*time.Minute) {
+		return
+	}
+	if !d.limiter.allow("login", cfg.Alerts.MaxPerHour) {
 		return
 	}
 	go func() {
@@ -544,6 +554,32 @@ func (d *Daemon) loginAlert(r *rules.Rule, m rules.AlertMatch, line string) {
 			slog.Warn("alert not sent", "err", err)
 		}
 	}()
+}
+
+// recentLogins remembers login alerts already e-mailed.
+type recentLogins struct {
+	mu   sync.Mutex
+	seen map[string]time.Time
+}
+
+// first reports whether key was not seen within d, and records it.
+func (r *recentLogins) first(key string, d time.Duration) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	now := time.Now()
+	if r.seen == nil {
+		r.seen = map[string]time.Time{}
+	}
+	for k, t := range r.seen {
+		if now.Sub(t) > d {
+			delete(r.seen, k)
+		}
+	}
+	if t, ok := r.seen[key]; ok && now.Sub(t) <= d {
+		return false
+	}
+	r.seen[key] = now
+	return true
 }
 
 // rateLimiter caps alert e-mails per kind per hour.

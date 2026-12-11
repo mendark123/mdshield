@@ -105,6 +105,8 @@ ignore_server_ips = true
 # Where alerts go (empty = no e-mail); several addresses: "a@x.ro, b@y.ro".
 # Test with: mdshield test-alert
 email       = ""
+# The sender; a name may come with it: "MDShield srv3 <mdshield@x.ro>".
+# Empty: the SMTP user, or root@ this machine.
 from        = ""
 # Sent through the local MTA, unless smtp is set.
 sendmail    = "/usr/sbin/sendmail"

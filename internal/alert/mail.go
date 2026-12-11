@@ -75,6 +75,7 @@ func (m Mailer) message(subject, body string) []byte {
 		if _, d, ok := strings.Cut(a.Address, "@"); ok {
 			domain = d
 		}
+		from = a.String() // a display name with diacritics is encoded (RFC 2047)
 	}
 	var msg bytes.Buffer
 	fmt.Fprintf(&msg, "To: %s\r\nFrom: %s\r\nSubject: [mdshield %s] %s\r\nDate: %s\r\nMessage-ID: <%s@%s>\r\n",

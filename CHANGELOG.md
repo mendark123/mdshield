@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Alerts
+- one e-mail for logins of the same user from the same address within two
+  minutes: SSH clients often open a second connection right after the
+  first (file browser, tunnel), which gave two identical e-mails. Activity
+  still lists every login
+- the sender may carry a name, with diacritics too:
+  `from = "MDShield srv3 <mdshield@example.com>"`
+
 ### Command line
 - `mdshield test-rule` shows alert rules (SSH and console logins, su and
   sudo to root) as events that would be reported, by user and address,
