@@ -424,7 +424,7 @@ func cmdStatus(eng *engine.Engine) error {
 	if _, deadline, ok := eng.Pending(); ok {
 		fmt.Printf("Testing:   waiting for 'mdshield confirm', rollback in %s\n", time.Until(deadline).Round(time.Second))
 	} else if c.General.Testing {
-		fmt.Println("Testing:   enabled (each start must be confirmed)")
+		fmt.Println("Testing:   enabled (mdshield restart/-r must be confirmed; not at boot)")
 	}
 	for _, l := range []struct{ name, path string }{{"Allow", c.Paths.AllowList}, {"Deny", c.Paths.DenyList}, {"Ignore", c.Paths.IgnoreList}} {
 		es, err := lists.Load(l.path)

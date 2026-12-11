@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Fixes
+- web interface and panel: a Webuzo server showed "No control panel" under
+  This server, although detection (and its rules) worked
+- `mdshield status` in testing mode now says that only `mdshield restart`
+  (`-r`) must be confirmed, not the start at boot
+
 ## 0.5.10 (2026-12-11)
 
 ### Lists

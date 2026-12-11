@@ -68,9 +68,12 @@ var funcs = template.FuncMap{
 	},
 	"panelName": func(p string) string {
 		names := map[string]string{"cpanel": "cPanel", "directadmin": "DirectAdmin", "plesk": "Plesk",
-			"cyberpanel": "CyberPanel", "cwp": "CWP", "interworx": "InterWorx", "hestia": "Hestia"}
+			"cyberpanel": "CyberPanel", "cwp": "CWP", "interworx": "InterWorx", "hestia": "Hestia", "webuzo": "Webuzo"}
 		if n, ok := names[p]; ok {
 			return n
+		}
+		if p != "" {
+			return p // a panel added to detection but not named here yet
 		}
 		return "No control panel"
 	},

@@ -320,3 +320,12 @@ func TestServeForLook(t *testing.T) {
 	fmt.Println("LOOK", ts.URL, secret)
 	time.Sleep(10 * time.Minute)
 }
+
+func TestPanelName(t *testing.T) {
+	f := Funcs()["panelName"].(func(string) string)
+	for in, want := range map[string]string{"webuzo": "Webuzo", "cpanel": "cPanel", "": "No control panel", "newpanel": "newpanel"} {
+		if got := f(in); got != want {
+			t.Errorf("%q: %q, want %q", in, got, want)
+		}
+	}
+}
