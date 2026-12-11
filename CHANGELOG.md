@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.10 (2026-12-11)
 
 ### Lists
 - `mdshield ignore <ip> [comment]` and `mdshield unignore <ip>`: the ignore

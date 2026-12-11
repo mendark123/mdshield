@@ -178,6 +178,13 @@ fi
 %config(noreplace) %attr(0640,root,mdshield-central) %{_sysconfdir}/mdshield-central/central.toml
 
 %changelog
+* Fri Dec 11 2026 mdshield maintainers - 0.5.10-1
+- mdshield ignore/unignore; allow, allow filters and ignore documented
+  (ports reached, protection from bans, reverse proxies)
+- Rules can name needed settings; portscan without log_dropped is reported
+  by check, the daemon and the web interface
+- Connections: Ignore button for addresses near the connection limit
+
 * Fri Dec 11 2026 mdshield maintainers - 0.5.9-1
 - New logo
 - Panel pages for many servers: Blocklists by server and group with sums,
