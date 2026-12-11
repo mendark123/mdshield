@@ -1,5 +1,30 @@
 # Changelog
 
+## Unreleased
+
+### Lists
+- `mdshield ignore <ip> [comment]` and `mdshield unignore <ip>`: the ignore
+  list from the command line
+- documented what each kind of trust does, in the README ("Allow, ignore or
+  a filter: which one?"), the list files, mdshield.toml and the Allowed and
+  Ignored pages: a plain address in allow.list reaches every port,
+  published container ports included, and is never banned; a filter opens
+  one port, is checked before bans (the port stays open while the address
+  is banned) and does not protect the address from bans; ignore.list opens
+  nothing and only prevents bans. Behind a reverse proxy, the proxy belongs
+  in ignore.list, or the connection limit can ban it
+
+### Detection rules
+- rules can name settings they need (`needs = ["general.log_dropped"]`);
+  an enabled rule whose needs are off is reported by `mdshield check`, by
+  the daemon at start and on the Detection rules page ("not working").
+  Rules that read MDShield's drop log (portscan) need log_dropped even in
+  rules files from before this version
+
+### Web UI
+- Connections: an Ignore button for an address near the connection limit
+  (a reverse proxy, say)
+
 ## 0.5.9 (2026-12-11)
 
 ### Web UI

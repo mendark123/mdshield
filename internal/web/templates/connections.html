@@ -9,7 +9,7 @@
 <p class="conn-sum">
   <strong>{{$v.In}}</strong> incoming from <strong>{{$v.Peers}}</strong> {{if eq $v.Peers 1}}address{{else}}addresses{{end}},
   <strong>{{$v.Out}}</strong> outgoing{{if $v.Flagged}}, <strong class="bad-text">{{$v.Flagged}}</strong> to look at{{end}}.
-  {{if $v.Limit}}An address holding more than {{$v.Limit}} connections is banned.{{else}}Connection limit is off.{{end}}
+  {{if $v.Limit}}An address holding more than {{$v.Limit}} connections is banned, unless it is in the allow or ignore list.{{else}}Connection limit is off.{{end}}
   <span class="muted">({{$v.Time.Local.Format "15:04:05"}})</span>
 </p>
 
@@ -30,6 +30,12 @@
         <td>{{range .Services}}<span class="chip-s mono">{{.}}</span> {{end}}</td>
         <td>{{template "connstatus" .}}</td>
         {{if not $.Viewer}}<td class="act">
+          {{if eq .Status "near-limit"}}
+          <form method="post" action="{{$.Base}}/lists/ignore/add" class="inline-act">
+            <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="back" value="{{$.Base}}/connections">
+            <input type="hidden" name="ip" value="{{.IP}}"><input type="hidden" name="comment" value="many connections (proxy?), from Connections">
+            <button class="link" data-confirm="Never ban {{.IP}}? Use this for a reverse proxy or load balancer that carries many visitors. It opens no port.">Ignore</button>
+          </form>{{end}}
           {{if or (eq .Status "") (eq .Status "near-limit") (eq .Status "ignored")}}
           <form method="post" action="{{$.Base}}/lists/temp/add" class="inline-act">
             <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="back" value="{{$.Base}}/connections">

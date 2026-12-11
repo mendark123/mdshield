@@ -271,8 +271,8 @@ type tempRow struct {
 
 var listInfo = map[string][2]string{
 	"deny":   {"Blocked", "Blocked in both directions, permanently. Repeat offenders are added here automatically."},
-	"allow":  {"Allowed", "Never blocked and not filtered at all. Use only for addresses you fully trust."},
-	"ignore": {"Ignored", "Never banned by the detection daemon, but filtered by the firewall like everyone else."},
+	"allow":  {"Allowed", "A plain address here reaches every port, published container ports included, and is never banned: use it only for addresses you fully trust. For one port only, use a filter such as tcp|in|d=22|s=198.51.100.7 (that address can still be banned elsewhere)."},
+	"ignore": {"Ignored", "Never banned (detection rules and the connection limit), but filtered by the firewall like everyone else: no port is opened. For reverse proxies, load balancers and monitoring."},
 	"temp":   {"Temporary", "Blocks and allows that expire on their own."},
 }
 

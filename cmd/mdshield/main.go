@@ -52,11 +52,14 @@ Firewall:
   render                print the generated nftables ruleset
 
 Addresses (IP or CIDR, or a CSF-style filter such as tcp|in|d=22|s=1.2.3.4):
-  allow <ip|filter> [comment]    permanently allow
+  allow <ip|filter> [comment]    permanently allow (an address: every port, never banned;
+                                 a filter like 'tcp|in|d=22|s=IP': that port only)
   deny  <ip|filter> [comment]    permanently block (--force: even your SSH address)
   tempdeny  <ip> <duration> [comment]   e.g. tempdeny 192.0.2.7 1h
   tempallow <ip> <duration> [comment]
   remove <ip>                    remove from allow, deny and temporary lists
+  ignore <ip> [comment]          never ban this address; opens no port (reverse proxies)
+  unignore <ip>                  remove from the ignore list
   grep <ip>                      show every place an address appears
   bans                           list temporary bans
 
@@ -252,6 +255,26 @@ func run(cfgPath, cmd string, args []string) error {
 		return nil
 	case "allow":
 		return cmdAllow(eng, args)
+	case "ignore":
+		return cmdIgnore(eng, args)
+	case "unignore":
+		if err := need(args, 1, "unignore <ip>"); err != nil {
+			return err
+		}
+		p, err := lists.ParseIP(args[0])
+		if err != nil {
+			return err
+		}
+		n, err := eng.RemoveFrom("ignore", p)
+		if err != nil {
+			return err
+		}
+		if n == 0 {
+			fmt.Printf("%s was not in the ignore list.\n", lists.FormatPrefix(p))
+		} else {
+			fmt.Printf("Removed %s from the ignore list.\n", lists.FormatPrefix(p))
+		}
+		return nil
 	case "deny":
 		return cmdDeny(eng, args)
 	case "tempdeny", "tempallow":
@@ -474,6 +497,13 @@ func cmdCheck(eng *engine.Engine) error {
 		return err
 	}
 	fmt.Printf("rules      %s: %d rules\n", eng.Cfg.Paths.RulesDir, len(rs))
+	for _, r := range rs {
+		if r.IsEnabled() {
+			if why := r.UnmetText(eng.Cfg); why != "" {
+				fmt.Printf("WARNING    rule %s %s\n", r.Name, why)
+			}
+		}
+	}
 	ruleset, err := eng.Render()
 	if err != nil {
 		return err
@@ -548,6 +578,26 @@ func cmdAllow(eng *engine.Engine, args []string) error {
 		fmt.Printf("Allowed %s.\n", lists.FormatPrefix(p))
 	} else {
 		fmt.Printf("%s is already in the allow list.\n", lists.FormatPrefix(p))
+	}
+	return nil
+}
+
+func cmdIgnore(eng *engine.Engine, args []string) error {
+	if err := need(args, 1, "ignore <ip> [comment]"); err != nil {
+		return err
+	}
+	p, err := lists.ParseIP(args[0])
+	if err != nil {
+		return err
+	}
+	added, err := eng.Ignore(p, comment(args[1:]))
+	if err != nil {
+		return err
+	}
+	if added {
+		fmt.Printf("Ignored %s: it is never banned (no port is opened for it).\n", lists.FormatPrefix(p))
+	} else {
+		fmt.Printf("%s is already in the ignore list.\n", lists.FormatPrefix(p))
 	}
 	return nil
 }

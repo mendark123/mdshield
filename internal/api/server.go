@@ -595,6 +595,7 @@ func (s *Server) rules(w http.ResponseWriter, r *http.Request) {
 			Patterns: x.Patterns, Panels: x.Panels}
 		if src, ok := active[x.Name]; ok {
 			ri.Active, ri.Sources = true, src
+			ri.Warning = x.UnmetText(e.Cfg)
 		} else {
 			ri.Reason = skipped[x.Name]
 		}

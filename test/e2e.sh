@@ -85,6 +85,11 @@ check "deny CIDR in set" "nft get element inet mdshield deny4 { 198.51.100.77 } 
 check "tempdeny has timeout" "nft list set inet mdshield tempdeny4 | grep -q 'timeout'"
 check "tempallow v6"    "nft get element inet mdshield tempallow6 { 2001:db8::1 } >/dev/null 2>&1"
 c grep 198.51.100.77
+c ignore 192.0.2.77 proxy
+check "ignore adds to ignore.list" "grep -q '^192.0.2.77' $T/ignore.list"
+check "ignore opens no port" "! nft get element inet mdshield allow4 { 192.0.2.77 } >/dev/null 2>&1"
+c unignore 192.0.2.77
+check "unignore removes it" "! grep -q '^192.0.2.77' $T/ignore.list"
 echo "=== SSH self-protection"
 SSH_CLIENT="203.0.113.200 5555 22" $S -c $T/mdshield.toml deny 203.0.113.0/24; echo "  [exit $?]"
 check "own ssh ip not denied" "! grep -q 203.0.113.0 $T/deny.list"

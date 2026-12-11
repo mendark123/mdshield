@@ -14,7 +14,8 @@ testing_timeout = "5m"
 ipv6 = true
 
 # Log packets dropped by policy (rate-limited) with the prefix "mdshield-in-drop:".
-# Needed by the "portscan" rule.
+# Needed by the "portscan" rule (mdshield check warns when a rule that needs
+# it is enabled while this is off).
 log_dropped = false
 
 # debug | info | warn | error
@@ -219,6 +220,8 @@ ignore = []
 # this server than `limit` are banned for `ban`. Allow/ignore-listed
 # addresses and the server's own addresses are never banned. Offices behind
 # one NAT address may need a higher limit or an ignore.list entry.
+# Behind a reverse proxy or load balancer, put its address in ignore.list:
+# all visitors arrive from it, and a traffic peak would otherwise ban it.
 [connection_tracking]
 enabled        = true
 limit          = 300

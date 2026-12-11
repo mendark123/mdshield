@@ -50,6 +50,10 @@ type Rule struct {
 	Enabled     *bool    `toml:"enabled"`
 	Panels      []string `toml:"panels"`
 	Requires    []string `toml:"requires"`
+	// Needs are settings of mdshield.toml the rule cannot work without,
+	// e.g. "general.log_dropped"; an enabled rule whose needs are off is
+	// reported by mdshield check, the daemon and the web interface.
+	Needs []string `toml:"needs"`
 	// Action is "ban" (default) or "alert": report every match (logins)
 	// instead of counting failures and banning.
 	Action    string          `toml:"action"`
@@ -111,6 +115,11 @@ func (r *Rule) Compile() error {
 	for _, f := range r.Requires {
 		if !filepath.IsAbs(f) {
 			add("requires %q must be an absolute path", f)
+		}
+	}
+	for _, n := range r.Needs {
+		if _, ok := settings[n]; !ok {
+			add("needs %q: unknown setting (known: %s)", n, strings.Join(knownSettings(), ", "))
 		}
 	}
 	for _, u := range r.Journal {
@@ -363,4 +372,53 @@ func (t *Tracker) GC(now time.Time, maxWindow time.Duration) {
 			delete(t.hits, k)
 		}
 	}
+}
+
+// settings a rule can need, by their name in mdshield.toml.
+var settings = map[string]func(*config.Config) bool{
+	"general.log_dropped": func(c *config.Config) bool { return c.General.LogDropped },
+}
+
+func knownSettings() []string {
+	var out []string
+	for k := range settings {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// Unmet lists the settings the rule needs that are off in c. Rules that
+// read MDShield's own drop log need general.log_dropped even without
+// saying so (rules files from before "needs" existed).
+func (r *Rule) Unmet(c *config.Config) []string {
+	needs := append([]string(nil), r.Needs...)
+	for _, p := range r.Patterns {
+		if strings.Contains(p, "mdshield-in-drop:") || strings.Contains(p, "mdshield-out-drop:") {
+			needs = append(needs, "general.log_dropped")
+			break
+		}
+	}
+	var out []string
+	seen := map[string]bool{}
+	for _, n := range needs {
+		if f, ok := settings[n]; ok && !f(c) && !seen[n] {
+			seen[n] = true
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
+// UnmetText says in words what an enabled rule is missing, or "".
+func (r *Rule) UnmetText(c *config.Config) string {
+	u := r.Unmet(c)
+	if len(u) == 0 {
+		return ""
+	}
+	parts := make([]string, len(u))
+	for i, n := range u {
+		parts[i] = n + " = true"
+	}
+	return "matches nothing until " + strings.Join(parts, " and ") + " is set in mdshield.toml"
 }

@@ -90,6 +90,7 @@ ban         = "1h"
 name        = "portscan"
 description = "Port scans (needs general.log_dropped = true)"
 enabled     = false
+needs       = ["general.log_dropped"]
 files       = ["/var/log/messages", "/var/log/kern.log"]
 journal     = ["kernel"]
 patterns    = [

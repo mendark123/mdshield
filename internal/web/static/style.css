@@ -409,3 +409,4 @@ details.notfound summary { cursor: pointer; }
 details.notfound p { margin: .4rem 0 0; line-height: 1.7; }
 .shared-sum { margin: 0 0 .6rem; }
 .panel-head .conn-find { margin-left: auto; }
+.warn-text { color: var(--warn); font-size: .9rem; }

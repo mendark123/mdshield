@@ -150,3 +150,22 @@ func TestRequires(t *testing.T) {
 		t.Fatalf("skip reason: %q", skipped["missing"])
 	}
 }
+
+func TestUnmet(t *testing.T) {
+	c := config.Default()
+	r := &Rule{Name: "portscan", Patterns: []string{`mdshield-in-drop: .*? SRC=%IP% DST=`}}
+	if got := r.Unmet(c); len(got) != 1 || got[0] != "general.log_dropped" {
+		t.Fatalf("implicit need: %v", got)
+	}
+	if !strings.Contains(r.UnmetText(c), "general.log_dropped = true") {
+		t.Fatal(r.UnmetText(c))
+	}
+	c.General.LogDropped = true
+	if got := r.Unmet(c); len(got) != 0 {
+		t.Fatalf("met: %v", got)
+	}
+	bad := &Rule{Name: "x", Files: []string{"/var/log/x"}, Patterns: []string{"%IP%"}, Threshold: 1, Needs: []string{"general.nope"}}
+	if err := bad.Compile(); err == nil || !strings.Contains(err.Error(), "unknown setting") {
+		t.Fatalf("unknown need: %v", err)
+	}
+}

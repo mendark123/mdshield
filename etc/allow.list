@@ -1,4 +1,9 @@
-# mdshield allow list - addresses here are never blocked and bypass all filtering.
+# mdshield allow list - addresses here are never blocked and bypass all filtering:
+# they reach EVERY port, the ports containers publish included, and are never
+# banned. For one port only, use a filter instead, e.g.
+#   tcp|in|d=22|s=198.51.100.7   # SSH only (can still be banned elsewhere)
+# For a reverse proxy or monitoring that must never be banned but needs no
+# extra port, use ignore.list.
 # One IPv4/IPv6 address or CIDR per line, optional "# comment".
 # Example:
 #   192.0.2.10        # office

@@ -11,7 +11,7 @@
     <tbody>{{range $v.Rules}}
       <tr class="{{if not .Active}}idle{{end}}">
         <td><strong>{{.Name}}</strong><br><span class="muted">{{.Description}}</span></td>
-        <td>{{if .Active}}<span class="tag good">active</span> <span class="mono small">{{join .Sources ", "}}</span>{{else}}<span class="tag">inactive</span> <span class="muted">{{.Reason}}</span>{{end}}</td>
+        <td>{{if .Warning}}<span class="tag warn">not working</span> <span class="warn-text">{{.Warning}}</span>{{else if .Active}}<span class="tag good">active</span> <span class="mono small">{{join .Sources ", "}}</span>{{else}}<span class="tag">inactive</span> <span class="muted">{{.Reason}}</span>{{end}}</td>
         <td>{{.Threshold}} in {{.Window}}</td>
         <td>{{.Ban}}</td>
         <td><a href="{{$.Base}}/rules/edit?name={{.File}}" class="mono small">{{.File}}</a></td>

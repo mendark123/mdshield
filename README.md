@@ -217,7 +217,46 @@ mdshield test-rule ssh-login /var/log/secure   alert rules: what would be report
 mdshield test-alert                   send a test e-mail
 mdshield config-update --dry-run      settings a new version would add
 mdshield render                       show the generated nftables ruleset
+mdshield ignore 192.0.2.40 proxy      never ban this address (opens no port)
+mdshield unignore 192.0.2.40          remove it from the ignore list
 ```
+
+### Allow, ignore or a filter: which one?
+
+Three ways to trust an address, which do different things:
+
+| Where | Ports it reaches | Can it be banned? |
+|---|---|---|
+| `allow.list`, plain address | **every port**: the server's and the ports containers publish | no, never |
+| `allow.list`, filter such as `tcp\|in\|d=22\|s=IP` | **that port only** | yes, like any visitor |
+| `ignore.list` | no extra port: the same as any visitor | no, never |
+
+- A plain address in `allow.list` is accepted before any other rule. It is
+  the CSF meaning of `csf.allow`: full trust. Use it only for addresses you
+  trust with everything, containers included. It is already never banned,
+  so it needs no entry in `ignore.list` as well.
+- A filter opens one port for one address and is checked **before** bans,
+  blocklists and country blocking. The address keeps that port even while it
+  is banned; a ban closes only the other ports. It can be banned by any
+  rule, the connection limit included.
+- `ignore.list` opens nothing; it only stops the daemon from banning the
+  address (detection rules and the connection limit).
+
+For SSH from your own computer without giving it your containers too, use
+a filter plus the ignore list:
+
+```sh
+mdshield allow 'tcp|in|d=22|s=198.51.100.7' laptop
+mdshield ignore 198.51.100.7 laptop
+```
+
+**Behind a reverse proxy or load balancer** (Cloudflare, HAProxy, a proxy on
+another server), every visitor arrives from a few addresses. Put those in
+`ignore.list`, not `allow.list`: with the default connection limit (300
+connections per address on every port), a traffic peak would otherwise
+ban the proxy and with it every visitor. Or count only the ports the
+proxy does not use (`connection_tracking.ports`). The Connections page
+marks an address near the limit and has an Ignore button for it.
 
 ## Detection rules
 
@@ -538,8 +577,10 @@ quarantine are opt-in. Exceptions go in `ignore_users`, `ignore_exe`,
 
 **Connection limit** (`[connection_tracking]`, on by default, limit 300):
 addresses holding too many TCP connections to the server are banned
-temporarily. You can count only some ports. Protected addresses are never
-banned.
+temporarily. You can count only some ports. Addresses in `allow.list`
+(plain addresses, not filters) and `ignore.list`, the server's own
+addresses and loopback are never banned. Behind a reverse proxy, put the
+proxy in `ignore.list` (see "Allow, ignore or a filter" above).
 
 **System integrity** (`[integrity]`, on by default): reports changed, new and
 removed files in the system binary directories and in sensitive files
@@ -627,9 +668,12 @@ why CSF needed special handling. MDShield:
 - **can restrict published ports** (`docker.restrict_published = true`).
   Only the host ports listed in `docker.published_tcp`/`udp` are reachable
   from outside. Everything else a container publishes by accident (a
-  database on `-p 3306:3306`, say) stays closed. Allow-listed IPs can reach
-  all ports, and a filter such as `tcp|in|d=8080|s=192.0.2.31` in
-  `allow.list` opens one published port for one address.
+  database on `-p 3306:3306`, say) stays closed. A filter such as
+  `tcp|in|d=8080|s=192.0.2.31` in `allow.list` opens one published port for
+  one address.
+- **a plain address in `allow.list` reaches every port, published container
+  ports included**, whatever `restrict_published` says. To give an address
+  SSH only, use a filter (see "Allow, ignore or a filter").
 
 To detect attacks on containerized apps, point a rule at the container logs,
 for example `files = ["/var/lib/docker/containers/*/*-json.log"]` or

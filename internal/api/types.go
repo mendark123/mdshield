@@ -95,6 +95,7 @@ type RuleInfo struct {
 	Active      bool     `json:"active"`
 	Sources     []string `json:"sources"`
 	Reason      string   `json:"reason,omitempty"`
+	Warning     string   `json:"warning,omitempty"` // enabled but a needed setting is off
 	Threshold   int      `json:"threshold"`
 	Window      string   `json:"window"`
 	Ban         string   `json:"ban"`

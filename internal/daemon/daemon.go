@@ -241,8 +241,17 @@ func (d *Daemon) start(ctx context.Context, lines chan tail.Line) (int, error) {
 		slog.Warn("another firewall is active", "detail", w)
 	}
 	srcs, skipped := rules.Plan(rs, pn)
+	warned := map[string]bool{}
 	for name, why := range skipped {
 		slog.Debug("rule inactive", "rule", name, "reason", why)
+	}
+	for _, src := range srcs {
+		for _, r := range src.Rules {
+			if why := r.UnmetText(cfg); why != "" && !warned[r.Name] {
+				warned[r.Name] = true
+				slog.Warn("rule cannot work", "rule", r.Name, "reason", why)
+			}
+		}
 	}
 	if err := d.refreshProtected(); err != nil {
 		return 0, err
