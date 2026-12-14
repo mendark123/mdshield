@@ -494,7 +494,9 @@ func (d *Daemon) connectionLimit(cfg *config.Config) {
 
 func (d *Daemon) systemAlert(f systrack.Finding) {
 	attrs := []any{"kind", f.Kind, "user", f.User}
-	if f.Kind == "file" || f.Kind == "integrity" {
+	if f.Kind == "updates" {
+		attrs = attrs[:2]
+	} else if f.Kind == "file" || f.Kind == "integrity" {
 		attrs = append(attrs, "path", f.Path)
 	} else if f.Kind == "account" {
 		attrs = attrs[:2]
@@ -510,6 +512,10 @@ func (d *Daemon) systemAlert(f systrack.Finding) {
 	slog.Warn(f.Reason, attrs...)
 	cfg := d.Engine().Cfg
 	if !cfg.Alerts.OnSystem || !d.limiter.allow("system", cfg.Alerts.MaxPerHour) {
+		return
+	}
+	if f.Kind == "updates" {
+		d.alert(f.Summary(), f.Detail+fmt.Sprintf("\nTime: %s\n\nThis report is informational: report_updates in [integrity].\n", time.Now().Format(time.RFC1123)))
 		return
 	}
 	body := fmt.Sprintf("Finding: %s\nUser:    %s (uid %d)\n", f.Reason, f.User, f.UID)

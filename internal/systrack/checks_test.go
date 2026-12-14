@@ -173,3 +173,72 @@ func TestAccounts(t *testing.T) {
 		t.Fatalf("changes reported twice: %+v", f)
 	}
 }
+
+func TestReportUpdates(t *testing.T) {
+	root := t.TempDir()
+	Root = root
+	defer func() { Root = "" }()
+	rpmdb := filepath.Join(root, "var/lib/rpm/rpmdb.sqlite")
+	os.MkdirAll(filepath.Dir(rpmdb), 0o755)
+	os.WriteFile(rpmdb, []byte("1"), 0o644)
+	old := time.Unix(1_765_000_000, 0)
+	os.Chtimes(rpmdb, old, old)
+	bin := filepath.Join(root, "usr/bin")
+	os.MkdirAll(bin, 0o755)
+	os.WriteFile(filepath.Join(bin, "cpupower"), []byte("v1"), 0o755)
+
+	saveQ, saveN, saveK := rpmQuery, needsRestarting, runningKernel
+	defer func() { rpmQuery, needsRestarting, runningKernel = saveQ, saveN, saveK }()
+	rpmQuery = func(qf string, names ...string) ([]byte, error) {
+		if len(names) > 0 { // newestKernel
+			return []byte("1764000000 5.14.0-611.el9.x86_64\n1765100000 5.14.0-741.el9.x86_64\n"), nil
+		}
+		return []byte("1764000000 bash-5.1-1.el9.x86_64\n1765100000 kernel-core-5.14.0-741.el9.x86_64\n1765100000 kernel-tools-5.14.0-741.el9.x86_64\n"), nil
+	}
+	needsRestarting = func() (string, bool) { return "", false }
+	runningKernel = func() string { return "5.14.0-611.el9.x86_64" }
+
+	cfg := config.Default().Integrity
+	cfg.Paths = []string{"/usr/bin"}
+	cfg.VerifyRPM = false
+	cfg.ReportUpdates = true
+	db := filepath.Join(root, "state", "integrity.json")
+	ScanIntegrity(cfg, db) // baseline
+	now := time.Unix(1_765_100_100, 0)
+	os.Chtimes(rpmdb, now, now) // a dnf transaction
+	var upd *Finding
+	for _, f := range ScanIntegrity2(cfg, db) {
+		if f.Kind == "updates" {
+			upd = &f
+		}
+	}
+	if upd == nil {
+		t.Fatal("no update report")
+	}
+	if upd.Reason != "2 packages updated, restart needed" {
+		t.Errorf("reason %q", upd.Reason)
+	}
+	for _, want := range []string{"kernel-core-5.14.0-741.el9.x86_64", "kernel-tools-5.14.0-741", "running 5.14.0-611"} {
+		if !strings.Contains(upd.Detail, want) {
+			t.Errorf("detail lacks %q:\n%s", want, upd.Detail)
+		}
+	}
+	if strings.Contains(upd.Detail, "bash") {
+		t.Error("old package reported")
+	}
+	// no transaction since: no report
+	for _, f := range ScanIntegrity2(cfg, db) {
+		if f.Kind == "updates" {
+			t.Fatal("reported twice")
+		}
+	}
+	// off: no report
+	cfg.ReportUpdates = false
+	later := time.Unix(1_765_200_000, 0)
+	os.Chtimes(rpmdb, later, later)
+	for _, f := range ScanIntegrity2(cfg, db) {
+		if f.Kind == "updates" {
+			t.Fatal("reported while off")
+		}
+	}
+}

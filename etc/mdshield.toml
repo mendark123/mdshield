@@ -247,6 +247,11 @@ skip_time_wait = true
 enabled    = true
 interval   = "1h"
 verify_rpm = true
+# After a package update (dnf, also automatic updates), send one e-mail
+# saying which packages were installed or updated and whether the server
+# needs a restart (a newer kernel, or needs-restarting -r from dnf-utils).
+# Informational, separate from the alerts above; needs on_system alerts.
+report_updates = false
 paths = ["/usr/bin", "/usr/sbin", "/usr/local/bin", "/usr/local/sbin",
          "/etc/ld.so.preload", "/etc/ld.so.conf", "/etc/ld.so.conf.d",
          "/etc/cron.d", "/etc/crontab", "/etc/ssh/sshd_config",

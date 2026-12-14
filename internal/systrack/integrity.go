@@ -1,17 +1,21 @@
 package systrack
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/mendark123/mdshield/internal/config"
 	"github.com/mendark123/mdshield/internal/lists"
@@ -173,6 +177,11 @@ func ScanIntegrity(cfg config.Integrity, dbPath string) (findings []Finding, cre
 		})
 	}
 	rpmChanged := rpmDBMtime() != db.RPMDBMtime
+	if !first && rpmChanged && cfg.ReportUpdates && db.RPMDBMtime > 0 {
+		if f, ok := updateReport(db.RPMDBMtime); ok {
+			defer func() { findings = append(findings, f) }()
+		}
+	}
 	if first {
 		db.Files, db.RPMDBMtime, db.Paths = cur, rpmDBMtime(), cfg.Paths
 		saveJSON(dbPath, db)
@@ -409,4 +418,124 @@ func ScanAccounts(dbPath string) (findings []Finding, baseline bool) {
 	sort.Slice(findings, func(i, j int) bool { return findings[i].Reason < findings[j].Reason })
 	saveJSON(dbPath, cur)
 	return findings, false
+}
+
+// ---- package updates ----
+
+// rpmQuery runs rpm -qa with a query format (a variable for tests).
+var rpmQuery = func(qf string, names ...string) ([]byte, error) {
+	rpm, err := exec.LookPath("rpm")
+	if err != nil {
+		return nil, err
+	}
+	args := []string{"-q", "--queryformat", qf}
+	if len(names) == 0 {
+		args = append(args, "-a")
+	}
+	return exec.Command(rpm, append(args, names...)...).Output()
+}
+
+// needsRestarting runs needs-restarting -r (dnf-utils), when installed:
+// its report and true when it says a reboot is needed.
+var needsRestarting = func() (string, bool) {
+	p, err := exec.LookPath("needs-restarting")
+	if err != nil {
+		return "", false
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, p, "-r").CombinedOutput()
+	var ee *exec.ExitError
+	if errors.As(err, &ee) && ee.ExitCode() == 1 {
+		return strings.TrimSpace(string(out)), true
+	}
+	return "", false
+}
+
+// runningKernel is the release of the running kernel (uname -r).
+var runningKernel = func() string {
+	b, _ := os.ReadFile("/proc/sys/kernel/osrelease")
+	return strings.TrimSpace(string(b))
+}
+
+// updateReport describes the packages installed since the RPM database
+// last changed (since: its mtime in nanoseconds) and whether a restart is
+// needed. ok is false when nothing could be found.
+func updateReport(since int64) (Finding, bool) {
+	out, err := rpmQuery("%{INSTALLTIME} %{NAME}-%{VERSION}-%{RELEASE}.%{ARCH}\n")
+	if err != nil {
+		return Finding{}, false
+	}
+	sinceSec := since / 1e9
+	var pkgs []string
+	for _, line := range strings.Split(string(out), "\n") {
+		t, name, ok := strings.Cut(strings.TrimSpace(line), " ")
+		if !ok {
+			continue
+		}
+		if n, err := strconv.ParseInt(t, 10, 64); err == nil && n > sinceSec {
+			pkgs = append(pkgs, name)
+		}
+	}
+	if len(pkgs) == 0 {
+		return Finding{}, false
+	}
+	sort.Strings(pkgs)
+	var b strings.Builder
+	fmt.Fprintf(&b, "Packages installed or updated (%d):\n", len(pkgs))
+	for _, p := range pkgs {
+		fmt.Fprintf(&b, "  %s\n", p)
+	}
+	restart := false
+	if newest, running := newestKernel(), runningKernel(); newest != "" && running != "" && newest != running {
+		restart = true
+		fmt.Fprintf(&b, "\nA newer kernel is installed: %s (running %s).\n", newest, running)
+	}
+	if why, need := needsRestarting(); need {
+		restart = true
+		fmt.Fprintf(&b, "\nneeds-restarting -r:\n%s\n", why)
+	}
+	if restart {
+		b.WriteString("\nRestart the server to use the updates.\n")
+	} else {
+		b.WriteString("\nNo restart needed for the kernel.\n")
+	}
+	reason := fmt.Sprintf("%d %s updated", len(pkgs), plural(len(pkgs), "package", "packages"))
+	if restart {
+		reason += ", restart needed"
+	}
+	return Finding{Kind: "updates", Reason: reason, UID: 0, User: "root", Detail: b.String(),
+		Key: "updates|" + strconv.FormatInt(since, 10)}, true
+}
+
+// newestKernel is the release of the most recently installed kernel.
+func newestKernel() string {
+	for _, name := range []string{"kernel-core", "kernel"} {
+		out, err := rpmQuery("%{INSTALLTIME} %{VERSION}-%{RELEASE}.%{ARCH}\n", name)
+		if err != nil {
+			continue
+		}
+		var best int64
+		var rel string
+		for _, line := range strings.Split(string(out), "\n") {
+			t, r, ok := strings.Cut(strings.TrimSpace(line), " ")
+			if !ok {
+				continue
+			}
+			if n, err := strconv.ParseInt(t, 10, 64); err == nil && n >= best {
+				best, rel = n, r
+			}
+		}
+		if rel != "" {
+			return rel
+		}
+	}
+	return ""
+}
+
+func plural(n int, one, many string) string {
+	if n == 1 {
+		return one
+	}
+	return many
 }

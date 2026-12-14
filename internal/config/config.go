@@ -213,6 +213,10 @@ type Integrity struct {
 	// VerifyRPM: changes that match the RPM database (package updates) are
 	// accepted silently.
 	VerifyRPM bool `toml:"verify_rpm"`
+	// ReportUpdates: after a package transaction, one informational
+	// report: the packages installed or updated, and whether a restart
+	// is needed (new kernel, or needs-restarting -r).
+	ReportUpdates bool `toml:"report_updates"`
 }
 
 // Accounts reports user account changes (CSF AT_ALERT).

@@ -37,6 +37,7 @@ type Finding struct {
 	Port   string
 	Action string // "", "killed", "quarantined", or an error
 	Key    string
+	Detail string // the full report, for kind "updates"
 }
 
 // Summary is a one-line description for logs and e-mail subjects.
@@ -46,7 +47,7 @@ func (f Finding) Summary() string {
 		return fmt.Sprintf("%s: %s (owner %s)", f.Reason, f.Path, f.User)
 	case "integrity":
 		return fmt.Sprintf("%s: %s", f.Reason, f.Path)
-	case "account":
+	case "account", "updates":
 		return f.Reason
 	}
 	s := fmt.Sprintf("%s: pid %d user %s exe %s", f.Reason, f.PID, f.User, f.Exe)

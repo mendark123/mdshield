@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### System integrity
+- `[integrity] report_updates` (off by default): after a package update,
+  automatic updates included, one informational e-mail lists the packages
+  installed or updated and says whether a restart is needed (a newer kernel
+  than the running one, or `needs-restarting -r`). Integrity alerts stay
+  as they were: files identical to their package are still not reported
+
 ### Fixes
 - panel, Shared lists: "All N servers have the latest shared lists" read as
   if every server had every entry. It now says the servers are up to date,

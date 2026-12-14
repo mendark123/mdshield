@@ -602,6 +602,13 @@ silently, so you only hear about files that differ from their package or
 that no package owns. After an intentional change, run
 `mdshield integrity --accept`.
 
+To still hear about updates, set `report_updates = true` (off by default):
+after each package transaction, automatic updates included, you get one
+informational e-mail with the packages installed or updated and whether the
+server needs a restart (a newer kernel than the running one, or what
+`needs-restarting -r` from dnf-utils reports). It arrives within the
+integrity `interval` and needs `on_system` alerts.
+
 **Account tracking** (`[accounts]`, on by default): reports new and removed
 users, a user getting uid 0, a service account getting a login shell,
 password changes, new members of `wheel`/`sudo`/`adm`/`docker`, `sudoers`

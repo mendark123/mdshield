@@ -23,7 +23,7 @@ func TestMergeFromV010(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Join(added, " ") != "protection.lists_new_only ban.perm_expire" {
+	if strings.Join(added, " ") != "protection.lists_new_only ban.perm_expire integrity.report_updates" {
 		t.Fatalf("added %v", added)
 	}
 	for _, want := range []string{
@@ -39,7 +39,7 @@ func TestMergeFromV010(t *testing.T) {
 		}
 	}
 	// only lines were added
-	if strings.Count(out, "\n")-strings.Count(user, "\n") != 14 { // lists_new_only and perm_expire, with their comments
+	if strings.Count(out, "\n")-strings.Count(user, "\n") != 19 { // lists_new_only, perm_expire, report_updates, with their comments
 		t.Errorf("added %d lines", strings.Count(out, "\n")-strings.Count(user, "\n"))
 	}
 	c := config.Default()
