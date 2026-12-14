@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.13 (2026-12-14)
 
 ### System integrity
 - `[integrity] report_updates` (off by default): after a package update,

@@ -178,6 +178,11 @@ fi
 %config(noreplace) %attr(0640,root,mdshield-central) %{_sysconfdir}/mdshield-central/central.toml
 
 %changelog
+* Mon Dec 14 2026 mdshield maintainers - 0.5.13-1
+- integrity.report_updates: one e-mail per package update, with the
+  packages and whether a restart is needed
+- Panel Shared lists: clearer summary of which groups get no entry
+
 * Fri Dec 11 2026 mdshield maintainers - 0.5.12-1
 - ban.perm_expire: automatic permanent bans can expire after a set time
 
