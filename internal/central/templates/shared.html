@@ -33,19 +33,25 @@
   {{if .Data.Nodes}}
   {{$ok := 0}}{{range .Data.Nodes}}{{if eq .State "ok"}}{{$ok = add $ok 1}}{{end}}{{end}}
   {{$n := len .Data.Nodes}}
-  <p class="shared-sum"><span class="dot {{if eq $ok $n}}st-ok{{else}}st-testing{{end}}"></span>{{if eq $ok $n}}{{if eq $n 1}}The server has{{else}}All {{$n}} servers have{{end}} the latest shared lists.{{else}}<strong>{{$ok}} of {{$n}} servers</strong> have the latest shared lists.{{end}}</p>
+  <p class="shared-sum"><span class="dot {{if eq $ok $n}}st-ok{{else}}st-testing{{end}}"></span>{{if eq $ok $n}}{{if eq $n 1}}The server is{{else}}All {{$n}} servers are{{end}} up to date with the shared lists.{{else}}<strong>{{$ok}} of {{$n}} servers</strong> are up to date with the shared lists.{{end}}</p>
+  {{with .Data.Bare}}<p class="field-help">No shared entry applies to {{range $i, $g := .}}{{if $i}}, {{end}}group <strong>{{$g.Name}}</strong> ({{plural $g.Servers "server" "servers"}}){{end}}: nothing here is for all servers or for {{if eq (len .) 1}}that group{{else}}those groups{{end}}.</p>{{end}}
   {{if lt $ok $n}}
   <table>
-    <thead><tr><th>Server</th><th class="hide-sm">Group</th><th>Shared lists</th></tr></thead>
+    <thead><tr><th>Server</th><th class="hide-sm">Group</th><th class="num">Entries</th><th>Shared lists</th></tr></thead>
     <tbody>{{range .Data.Nodes}}{{if ne .State "ok"}}
-      <tr><td><a href="{{serverURL .Node.Node}}">{{.Node.Name}}</a></td><td class="hide-sm">{{.Node.Group}}</td>
+      <tr><td><a href="{{serverURL .Node.Node}}">{{.Node.Name}}</a></td><td class="hide-sm">{{.Node.Group}}</td><td class="num">{{.Entries}}</td>
       <td>{{template "sharedstate" .}}</td></tr>
     {{end}}{{end}}</tbody>
   </table>
   {{end}}
   {{if $ok}}
   <details class="notfound"><summary>{{if lt $ok $n}}Up to date: {{plural $ok "server" "servers"}}{{else}}Show the servers{{end}}</summary>
-    <p>{{$i := 0}}{{range .Data.Nodes}}{{if eq .State "ok"}}{{if $i}}, {{end}}{{$i = 1}}<a href="{{serverURL .Node.Node}}">{{.Node.Name}}</a>{{end}}{{end}}</p>
+    <table>
+      <thead><tr><th>Server</th><th class="hide-sm">Group</th><th class="num">Shared entries</th></tr></thead>
+      <tbody>{{range .Data.Nodes}}{{if eq .State "ok"}}
+        <tr><td><a href="{{serverURL .Node.Node}}">{{.Node.Name}}</a></td><td class="hide-sm">{{.Node.Group}}</td><td class="num">{{if .Entries}}{{.Entries}}{{else}}<span class="muted">none</span>{{end}}</td></tr>
+      {{end}}{{end}}</tbody>
+    </table>
   </details>
   {{end}}
   {{else}}<p class="empty">No servers yet.</p>{{end}}

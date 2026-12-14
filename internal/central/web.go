@@ -956,14 +956,23 @@ type sharedList struct {
 }
 
 type sharedNode struct {
-	Node  nodeRow
-	State string // ok, updating, offline, readonly
+	Node    nodeRow
+	State   string // ok, updating, offline, readonly
+	Entries int    // shared entries that apply to the server (all servers + its group)
 }
 
 type sharedData struct {
 	Lists  []sharedList
 	Groups []Group
 	Nodes  []sharedNode
+	// groups whose servers get no shared entry: none is for all servers
+	// or for the group
+	Bare []rowGroupCount
+}
+
+type rowGroupCount struct {
+	Name    string
+	Servers int
 }
 
 func (s *Server) sharedPage(w http.ResponseWriter, r *http.Request, sess *webauth.Session) {
@@ -978,8 +987,15 @@ func (s *Server) sharedPage(w http.ResponseWriter, r *http.Request, sess *webaut
 		}
 	}
 	d.Lists = []sharedList{allow, deny}
+	shared := s.hub.Store.Shared()
 	rows, _ := s.rows()
 	for _, n := range rows {
+		count := 0
+		for _, x := range shared {
+			if x.Scope == "" || x.Scope == n.Group {
+				count++
+			}
+		}
 		st := "updating"
 		switch {
 		case n.Shared == s.hub.Store.SharedFor(n.Group).Version:
@@ -989,9 +1005,18 @@ func (s *Server) sharedPage(w http.ResponseWriter, r *http.Request, sess *webaut
 		case n.Policy.ReadOnly:
 			st = "readonly"
 		}
-		d.Nodes = append(d.Nodes, sharedNode{Node: n, State: st})
+		d.Nodes = append(d.Nodes, sharedNode{Node: n, State: st, Entries: count})
 	}
 	sort.SliceStable(d.Nodes, func(a, b int) bool { return natLess(d.Nodes[a].Node.Name, d.Nodes[b].Node.Name) })
+	for _, g := range byGroup(rows) {
+		if len(g.Rows) > 0 {
+			for _, n := range d.Nodes {
+				if n.Node.ID == g.Rows[0].ID && n.Entries == 0 {
+					d.Bare = append(d.Bare, rowGroupCount{Name: g.Name, Servers: len(g.Rows)})
+				}
+			}
+		}
+	}
 	s.view(w, sess, "shared", "shared", "Shared lists", d, "")
 }
 

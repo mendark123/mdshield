@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Fixes
+- panel, Shared lists: "All N servers have the latest shared lists" read as
+  if every server had every entry. It now says the servers are up to date,
+  names the groups that get no shared entry (nothing is for all servers or
+  for them), and lists how many entries each server gets
+
 ## 0.5.12 (2026-12-11)
 
 ### Bans

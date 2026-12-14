@@ -59,6 +59,7 @@ func TestServeForLook(t *testing.T) {
 	for _, g := range []string{"HostAR", "Mendark", "Clients-Webuzo"} {
 		st.PutGroup(Group{Name: g})
 	}
+	st.AddShared(SharedEntry{List: "allow", IP: "192.168.90.0/24", Scope: "HostAR", Comment: "Wireguard-VPN", By: "admin"})
 	var lists []SharedBlocklist
 	for _, l := range []string{"abuseipdb", "blocklist-de", "spamhaus-drop", "ucpl1"} {
 		b, err := st.SaveBlocklist(SharedBlocklist{Name: l, URL: "https://example.com/" + l, Interval: "6h", Enabled: true, Source: "direct", Assign: Assign{Targets: []Target{{}}}})
@@ -91,9 +92,11 @@ func TestServeForLook(t *testing.T) {
 	st.mu.Unlock()
 	for _, n := range st.Nodes() {
 		b := st.BundleFor(n)
+		shv := st.SharedFor(n.Group).Version
 		st.mu.Lock()
 		p := st.nodes[n.ID]
 		p.Bundle, p.BundleOK = b.Version, true
+		p.Shared = shv
 		for j, l := range lists {
 			fs := feeds.Status{Name: l.Name, Kind: "blocklist", Enabled: true, LastSuccess: now, Entries: []int{10234, 26011, 1757, 108400}[j]}
 			if n.ID == "n02" && j == 1 {
