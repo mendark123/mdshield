@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.14 (2026-12-15)
 
 ### Fixes
 - update report: `needs-restarting -r` failed inside the daemon's sandbox

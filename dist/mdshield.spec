@@ -178,6 +178,10 @@ fi
 %config(noreplace) %attr(0640,root,mdshield-central) %{_sysconfdir}/mdshield-central/central.toml
 
 %changelog
+* Tue Dec 15 2026 mdshield maintainers - 0.5.14-1
+- Update report: restart check made by MDShield itself (core packages
+  installed since boot), as needs-restarting cannot run in the sandbox
+
 * Mon Dec 14 2026 mdshield maintainers - 0.5.13-1
 - integrity.report_updates: one e-mail per package update, with the
   packages and whether a restart is needed
