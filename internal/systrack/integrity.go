@@ -1,7 +1,6 @@
 package systrack
 
 import (
-	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -14,7 +13,6 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
-	"time"
 
 	"github.com/mendark123/mdshield/internal/config"
 	"github.com/mendark123/mdshield/internal/lists"
@@ -434,44 +432,45 @@ var rpmQuery = func(qf string, names ...string) ([]byte, error) {
 	return exec.Command(rpm, append(args, names...)...).Output()
 }
 
-// needsRestarting runs needs-restarting -r (dnf-utils), when installed:
-// the services or libraries it names and true when it says a reboot is
-// required. It runs inside the daemon's sandbox, where /var/log is read
-// only, so dnf logs to a temporary directory and uses its cache only; any
-// output that is not its verdict (an error) is ignored.
-var needsRestarting = func() (string, bool) {
-	p, err := exec.LookPath("needs-restarting")
-	if err != nil {
-		return "", false
+// rebootPackages are the packages whose update needs a reboot to take
+// effect: the list dnf's needs-restarting -r uses.
+var rebootPackages = []string{"kernel", "kernel-core", "kernel-rt", "glibc", "linux-firmware",
+	"systemd", "dbus", "dbus-broker", "dbus-daemon", "microcode_ctl", "openssl-libs", "gnutls", "zlib"}
+
+// bootUnix is when the system started, in seconds (0 if unknown).
+var bootUnix = func() int64 {
+	if t := bootTime(); !t.IsZero() {
+		return t.Unix()
 	}
-	logdir, err := os.MkdirTemp("", "mdshield-dnf")
-	if err != nil {
-		return "", false
-	}
-	defer os.RemoveAll(logdir)
-	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, p, "-r", "-C", "-q", "--setopt=logdir="+logdir)
-	out, _ := cmd.CombinedOutput()
-	return parseNeedsRestarting(string(out))
+	return 0
 }
 
-// parseNeedsRestarting reads the output of needs-restarting -r: the list
-// of what was updated and true when it ends "Reboot is required ...".
-func parseNeedsRestarting(out string) (string, bool) {
-	if !strings.Contains(out, "Reboot is required") {
-		return "", false // "Reboot should not be necessary", or an error
+// needsRestarting does what needs-restarting -r does, without dnf (which
+// cannot run in the daemon's sandbox): the core packages installed since
+// boot, and true when there is one.
+var needsRestarting = func() (string, bool) {
+	boot := bootUnix()
+	if boot == 0 {
+		return "", false
 	}
-	var items []string
-	for _, line := range strings.Split(out, "\n") {
-		if l := strings.TrimSpace(line); strings.HasPrefix(l, "* ") {
-			items = append(items, l)
+	out, _ := rpmQuery("%{INSTALLTIME} %{NAME}\n", rebootPackages...)
+	seen := map[string]bool{}
+	var names []string
+	for _, line := range strings.Split(string(out), "\n") {
+		t, name, ok := strings.Cut(strings.TrimSpace(line), " ")
+		if !ok || seen[name] {
+			continue
+		}
+		if n, err := strconv.ParseInt(t, 10, 64); err == nil && n > boot {
+			seen[name] = true
+			names = append(names, name)
 		}
 	}
-	if len(items) == 0 {
-		return "Reboot is required.", true
+	if len(names) == 0 {
+		return "", false
 	}
-	return "Updated since boot: " + strings.Join(items, " "), true
+	sort.Strings(names)
+	return "core packages updated since the last boot: " + strings.Join(names, ", "), true
 }
 
 // runningKernel is the release of the running kernel (uname -r).
@@ -515,7 +514,7 @@ func updateReport(since int64) (Finding, bool) {
 	}
 	if why, need := needsRestarting(); need {
 		restart = true
-		fmt.Fprintf(&b, "\nneeds-restarting -r: %s\n", why)
+		fmt.Fprintf(&b, "\nThe %s.\n", why)
 	}
 	if restart {
 		b.WriteString("\nRestart the server to use the updates.\n")

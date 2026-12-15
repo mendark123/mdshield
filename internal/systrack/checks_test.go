@@ -243,16 +243,20 @@ func TestReportUpdates(t *testing.T) {
 	}
 }
 
-func TestParseNeedsRestarting(t *testing.T) {
-	if s, ok := parseNeedsRestarting("Config error: [Errno 30] Read-only file system: '/var/log/dnf.log'"); ok || s != "" {
-		t.Fatalf("error taken as a verdict: %q", s)
+func TestNeedsRestarting(t *testing.T) {
+	saveQ, saveB := rpmQuery, bootUnix
+	defer func() { rpmQuery, bootUnix = saveQ, saveB }()
+	bootUnix = func() int64 { return 1_765_050_000 }
+	rpmQuery = func(qf string, names ...string) ([]byte, error) {
+		// "package X is not installed" lines have no install time
+		return []byte("1765100000 dbus\n1764000000 glibc\npackage kernel-rt is not installed\n1765100000 kernel-core\n1765000000 kernel-core\n"), nil
 	}
-	if _, ok := parseNeedsRestarting("No core libraries or services have been updated since boot-up.\nReboot should not be necessary.\n"); ok {
-		t.Fatal("no reboot taken as reboot")
-	}
-	out := "Core libraries or services have been updated since boot-up:\n  * dbus\n  * kernel\n\nReboot is required to fully utilize these updates.\nMore information: https://access.redhat.com/solutions/27943\n"
-	s, ok := parseNeedsRestarting(out)
-	if !ok || s != "Updated since boot: * dbus * kernel" {
+	s, ok := needsRestarting()
+	if !ok || s != "core packages updated since the last boot: dbus, kernel-core" {
 		t.Fatalf("%q %v", s, ok)
+	}
+	bootUnix = func() int64 { return 1_765_200_000 }
+	if _, ok := needsRestarting(); ok {
+		t.Fatal("updates before boot need no restart")
 	}
 }
