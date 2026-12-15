@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### Fixes
+- update report: `needs-restarting -r` failed inside the daemon's sandbox
+  (it could not write /var/log/dnf.log) and its error was shown as the
+  reason for a restart. It now logs to a temporary directory and uses the
+  dnf cache only; only its verdict ("Reboot is required" and what was
+  updated) is used, anything else is ignored. The kernel check is unchanged
+
 ## 0.5.13 (2026-12-14)
 
 ### System integrity

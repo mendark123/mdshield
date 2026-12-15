@@ -242,3 +242,17 @@ func TestReportUpdates(t *testing.T) {
 		}
 	}
 }
+
+func TestParseNeedsRestarting(t *testing.T) {
+	if s, ok := parseNeedsRestarting("Config error: [Errno 30] Read-only file system: '/var/log/dnf.log'"); ok || s != "" {
+		t.Fatalf("error taken as a verdict: %q", s)
+	}
+	if _, ok := parseNeedsRestarting("No core libraries or services have been updated since boot-up.\nReboot should not be necessary.\n"); ok {
+		t.Fatal("no reboot taken as reboot")
+	}
+	out := "Core libraries or services have been updated since boot-up:\n  * dbus\n  * kernel\n\nReboot is required to fully utilize these updates.\nMore information: https://access.redhat.com/solutions/27943\n"
+	s, ok := parseNeedsRestarting(out)
+	if !ok || s != "Updated since boot: * dbus * kernel" {
+		t.Fatalf("%q %v", s, ok)
+	}
+}

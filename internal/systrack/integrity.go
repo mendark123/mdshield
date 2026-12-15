@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -436,20 +435,43 @@ var rpmQuery = func(qf string, names ...string) ([]byte, error) {
 }
 
 // needsRestarting runs needs-restarting -r (dnf-utils), when installed:
-// its report and true when it says a reboot is needed.
+// the services or libraries it names and true when it says a reboot is
+// required. It runs inside the daemon's sandbox, where /var/log is read
+// only, so dnf logs to a temporary directory and uses its cache only; any
+// output that is not its verdict (an error) is ignored.
 var needsRestarting = func() (string, bool) {
 	p, err := exec.LookPath("needs-restarting")
 	if err != nil {
 		return "", false
 	}
+	logdir, err := os.MkdirTemp("", "mdshield-dnf")
+	if err != nil {
+		return "", false
+	}
+	defer os.RemoveAll(logdir)
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, p, "-r").CombinedOutput()
-	var ee *exec.ExitError
-	if errors.As(err, &ee) && ee.ExitCode() == 1 {
-		return strings.TrimSpace(string(out)), true
+	cmd := exec.CommandContext(ctx, p, "-r", "-C", "-q", "--setopt=logdir="+logdir)
+	out, _ := cmd.CombinedOutput()
+	return parseNeedsRestarting(string(out))
+}
+
+// parseNeedsRestarting reads the output of needs-restarting -r: the list
+// of what was updated and true when it ends "Reboot is required ...".
+func parseNeedsRestarting(out string) (string, bool) {
+	if !strings.Contains(out, "Reboot is required") {
+		return "", false // "Reboot should not be necessary", or an error
 	}
-	return "", false
+	var items []string
+	for _, line := range strings.Split(out, "\n") {
+		if l := strings.TrimSpace(line); strings.HasPrefix(l, "* ") {
+			items = append(items, l)
+		}
+	}
+	if len(items) == 0 {
+		return "Reboot is required.", true
+	}
+	return "Updated since boot: " + strings.Join(items, " "), true
 }
 
 // runningKernel is the release of the running kernel (uname -r).
@@ -493,7 +515,7 @@ func updateReport(since int64) (Finding, bool) {
 	}
 	if why, need := needsRestarting(); need {
 		restart = true
-		fmt.Fprintf(&b, "\nneeds-restarting -r:\n%s\n", why)
+		fmt.Fprintf(&b, "\nneeds-restarting -r: %s\n", why)
 	}
 	if restart {
 		b.WriteString("\nRestart the server to use the updates.\n")
