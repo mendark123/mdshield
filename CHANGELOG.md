@@ -3,6 +3,11 @@
 ## Unreleased
 
 ### Fixes
+- "Check for updates" failed with "Failed to start transient service unit:
+  Connection reset by peer" on a server with SELinux enforcing: the check
+  passed the daemon's pipes to systemd (`systemd-run --pipe`), which SELinux
+  can refuse, and systemd dropped the connection. The check now writes its
+  output to a file (/var/lib/mdshield/update-check.out) and reads it back
 - mdshield-web.service restarted every few seconds forever when it was
   enabled while `[web] enabled = false` (for instance after turning the
   web interface off from the panel). It now exits cleanly and says how to

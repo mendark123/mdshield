@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -190,15 +191,27 @@ func (m *Manager) Check(ctx context.Context) {
 	c, cancel := context.WithTimeout(ctx, 3*time.Minute)
 	defer cancel()
 	// dnf writes its cache and log, which the daemon's sandbox does not
-	// allow (ProtectSystem=strict): run it in a short-lived unit of its own
-	// and read the answer. Exit 100 means "updates available".
-	args := []string{"--unit=" + Unit + "-check", "--wait", "--pipe", "--collect", "--quiet",
-		"--property=TimeoutStartSec=170", "--property=SuccessExitStatus=100", "dnf", "-q", "--refresh"}
-	args = append(append(args, m.repoArgs()...), "check-update", "mdshield")
+	// allow (ProtectSystem=strict): run it in a short-lived unit of its own.
+	// Its output goes to a file rather than through systemd-run --pipe:
+	// --pipe hands the daemon's pipes to systemd, which SELinux (enforcing)
+	// can refuse, and systemd then drops the connection ("Connection reset
+	// by peer"). Exit 100 means "updates available".
+	outFile := filepath.Join(m.StateDir, "update-check.out")
+	os.Remove(outFile)
+	repo := ""
+	for _, a := range m.repoArgs() {
+		repo += " " + a
+	}
+	script := fmt.Sprintf("dnf -q --refresh%s check-update mdshield > %q 2>&1; echo \"exit=$?\" >> %q", repo, outFile, outFile)
+	args := []string{"--unit=" + Unit + "-check", "--wait", "--collect", "--quiet",
+		"--property=TimeoutStartSec=170", "/bin/sh", "-c", script}
 	out, code, err := Run(c, "systemd-run", args...)
-	// With SuccessExitStatus=100 systemd reports success (0) for "updates
-	// available", and versions differ in passing the code through: decide
-	// by dnf's output, which lists the package when there is an update.
+	if b, rerr := os.ReadFile(outFile); rerr == nil {
+		out, code = splitExit(b)
+	}
+	// Decide "update available" by dnf's output, which lists the package,
+	// rather than by the exit code alone (systemd versions differ in passing
+	// it through when the output came over the unit).
 	if err == nil && (code == 0 || code == 100) {
 		if hasPackageLine(string(out)) {
 			code = 100
@@ -223,6 +236,21 @@ func (m *Manager) Check(ctx context.Context) {
 	if m.info.Available != "" {
 		slog.Info("MDShield update available", "version", m.info.Available)
 	}
+}
+
+// splitExit separates the "exit=N" line the check script appends from
+// dnf's output.
+func splitExit(b []byte) ([]byte, int) {
+	text := strings.TrimRight(string(b), "\n")
+	i := strings.LastIndex(text, "exit=")
+	if i < 0 || (i > 0 && text[i-1] != '\n') {
+		return b, -1
+	}
+	code, err := strconv.Atoi(strings.TrimSpace(text[i+len("exit="):]))
+	if err != nil {
+		return b, -1
+	}
+	return []byte(text[:i]), code
 }
 
 // CheckAsync starts a check in the background.

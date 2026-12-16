@@ -151,3 +151,50 @@ func TestChannel(t *testing.T) {
 		t.Fatal("channel file left")
 	}
 }
+
+// The check's output comes back in a file written by the unit (no --pipe:
+// SELinux may refuse to hand the daemon's pipes to systemd).
+func TestCheckThroughFile(t *testing.T) {
+	dir := t.TempDir()
+	m := &Manager{StateDir: dir}
+	var script string
+	fake(t, func(name string, args []string) (string, int) {
+		switch name {
+		case "rpm":
+			return "0.5.14-1.el10", 0
+		case "systemd-run":
+			script = args[len(args)-1]
+			os.WriteFile(filepath.Join(dir, "update-check.out"), []byte("\nmdshield.x86_64   0.5.15-1.el10   mdshield\nexit=100\n"), 0o600)
+			return "", 0
+		}
+		return "", 0
+	})
+	m.Check(context.Background())
+	if i := m.Info(); i.Available != "0.5.15-1.el10" || i.CheckError != "" {
+		t.Fatalf("info: %+v", i)
+	}
+	if strings.Contains(script, "--pipe") || !strings.Contains(script, "update-check.out") {
+		t.Errorf("script: %s", script)
+	}
+	// dnf failed: its message is the error
+	fake(t, func(name string, args []string) (string, int) {
+		if name == "systemd-run" {
+			os.WriteFile(filepath.Join(dir, "update-check.out"), []byte("Error: Failed to download metadata for repo 'mdshield'\nexit=1\n"), 0o600)
+		}
+		return "0.5.14-1.el10", 0
+	})
+	m.Check(context.Background())
+	if i := m.Info(); !strings.Contains(i.CheckError, "exit 1: Error: Failed to download metadata") {
+		t.Fatalf("error: %+v", i)
+	}
+}
+
+func TestSplitExit(t *testing.T) {
+	out, code := splitExit([]byte("a\nb\nexit=100\n"))
+	if string(out) != "a\nb\n" || code != 100 {
+		t.Fatalf("%q %d", out, code)
+	}
+	if _, code := splitExit([]byte("no code")); code != -1 {
+		t.Fatal(code)
+	}
+}
