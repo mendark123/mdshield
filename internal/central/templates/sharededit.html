@@ -1,0 +1,31 @@
+{{define "content"}}
+{{$d := .Data}}
+<header class="head">
+  <h1 class="mono">{{$d.Entry.IP}}</h1>
+  <p>{{if eq $d.Entry.List "allow"}}Allowed{{else}}Blocked{{end}} by the shared lists. Added {{clock $d.Entry.Added}} by {{$d.Entry.By}}. To change the address or the list, remove this entry and add a new one.</p>
+</header>
+<section class="panel">
+  <form method="post" action="/shared/edit/{{$d.Entry.ID}}" class="stack">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <label>Servers
+      <select name="scope" id="sh-scope">
+        <option value=""{{if not $d.Entry.Scope}} selected{{end}}>All servers</option>
+        {{range $d.Groups}}<option value="{{.Name}}"{{if eq .Name $d.Entry.Scope}} selected{{end}}>Group {{.Name}}</option>{{end}}
+      </select>
+    </label>
+    <fieldset class="sh-excl">
+      <legend>Except these servers</legend>
+      <p class="field-help">Ticked servers do not get this entry. Only the servers of the chosen scope are listed.</p>
+      {{$gs := bygroup $d.Nodes}}
+      {{range $gs}}
+      <div class="sh-grp" data-group="{{.Name}}">
+        {{if gt (len $gs) 1}}<p class="sh-gname">{{.Name}}</p>{{end}}
+        {{range .Rows}}<label class="chk"><input type="checkbox" name="exclude" value="{{.ID}}"{{if index $d.Excl .ID}} checked{{end}}> {{.Name}}</label>{{end}}
+      </div>
+      {{end}}
+    </fieldset>
+    <label>Note<input name="comment" value="{{$d.Entry.Comment}}" placeholder="Optional, e.g. office VPN"></label>
+    <div class="actions"><button class="btn">Save</button> <a href="/shared" class="btn quiet">Cancel</a></div>
+  </form>
+</section>
+{{end}}

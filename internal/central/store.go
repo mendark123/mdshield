@@ -51,12 +51,27 @@ func (n Node) Online() bool { return time.Since(n.LastSeen) < OfflineTime }
 // all servers, or of one group.
 type SharedEntry struct {
 	ID      string    `json:"id"`
-	List    string    `json:"list"`  // "allow" or "deny"
-	IP      string    `json:"ip"`    // address, network or filter
-	Scope   string    `json:"scope"` // "" = all servers, else a group name
+	List    string    `json:"list"`              // "allow" or "deny"
+	IP      string    `json:"ip"`                // address, network or filter
+	Scope   string    `json:"scope"`             // "" = all servers, else a group name
+	Exclude []string  `json:"exclude,omitempty"` // server ids it does not go to
 	Comment string    `json:"comment,omitempty"`
 	By      string    `json:"by"`
 	Added   time.Time `json:"added"`
+}
+
+// AppliesTo says whether the entry goes to the server n: its scope covers
+// n's group and n is not excluded.
+func (x SharedEntry) AppliesTo(n Node) bool {
+	if x.Scope != "" && x.Scope != n.Group {
+		return false
+	}
+	for _, id := range x.Exclude {
+		if id == n.ID {
+			return false
+		}
+	}
+	return true
 }
 
 // Group is a set of servers that can share bans and receive actions together.
@@ -366,6 +381,56 @@ func (s *Store) AddShared(e SharedEntry) error {
 	return s.Save()
 }
 
+// UpdateShared changes where an entry applies and its note; the address
+// and the list stay. Unknown server ids in exclude are dropped.
+func (s *Store) UpdateShared(id, scope, comment string, exclude []string) (SharedEntry, error) {
+	if scope != "" {
+		if _, ok := s.Group(scope); !ok {
+			return SharedEntry{}, fmt.Errorf("no group %q", scope)
+		}
+	}
+	comment = strings.Join(strings.Fields(strings.ReplaceAll(comment, "#", "")), " ")
+	if len(comment) > 200 {
+		comment = comment[:200]
+	}
+	known := map[string]bool{}
+	for _, n := range s.Nodes() {
+		known[n.ID] = true
+	}
+	var ex []string
+	seen := map[string]bool{}
+	for _, x := range exclude {
+		if known[x] && !seen[x] {
+			seen[x] = true
+			ex = append(ex, x)
+		}
+	}
+	sort.Strings(ex)
+	s.mu.Lock()
+	idx := -1
+	for i, x := range s.shared {
+		if x.ID == id {
+			idx = i
+		}
+	}
+	if idx < 0 {
+		s.mu.Unlock()
+		return SharedEntry{}, errors.New("no such entry")
+	}
+	cur := s.shared[idx]
+	for _, x := range s.shared {
+		if x.ID != id && x.List == cur.List && x.Scope == scope && strings.EqualFold(x.IP, cur.IP) {
+			s.mu.Unlock()
+			return SharedEntry{}, fmt.Errorf("%s is already on that list for those servers", cur.IP)
+		}
+	}
+	cur.Scope, cur.Comment, cur.Exclude = scope, comment, ex
+	s.shared[idx] = cur
+	s.touch()
+	s.mu.Unlock()
+	return cur, s.Save()
+}
+
 // RemoveShared deletes an entry by id.
 func (s *Store) RemoveShared(id string) (SharedEntry, error) {
 	s.mu.Lock()
@@ -381,14 +446,14 @@ func (s *Store) RemoveShared(id string) (SharedEntry, error) {
 	return SharedEntry{}, errors.New("no such entry")
 }
 
-// SharedFor renders the shared lists that apply to a server in group.
-func (s *Store) SharedFor(group string) SharedLists {
+// SharedFor renders the shared lists that apply to the server n.
+func (s *Store) SharedFor(n Node) SharedLists {
 	var allow, deny strings.Builder
 	head := "# Shared list from the MDShield central panel. Do not edit: the panel\n# replaces this file. Change it in the panel, under Shared lists.\n"
 	allow.WriteString(head)
 	deny.WriteString(head)
 	for _, x := range s.Shared() {
-		if x.Scope != "" && x.Scope != group {
+		if !x.AppliesTo(n) {
 			continue
 		}
 		b := &allow

@@ -524,7 +524,7 @@ func TestSharedLists(t *testing.T) {
 	web.mu.Unlock()
 	// The panel knows each server's version.
 	for _, n := range st.Nodes() {
-		want := st.SharedFor(n.Group).Version
+		want := st.SharedFor(n).Version
 		if (n.Name != "ro1") != (n.Shared == want) {
 			t.Errorf("%s: version %q, want %q", n.Name, n.Shared, want)
 		}

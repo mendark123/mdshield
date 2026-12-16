@@ -1,7 +1,7 @@
 {{define "content"}}
 <header class="head">
   <h1>Shared lists</h1>
-  <p>Addresses allowed or blocked on all servers, or on the servers of one group. Each server keeps them apart from its own lists and shows them marked "central panel". Servers that are offline get the current lists as soon as they reconnect, and new servers get them when they join.</p>
+  <p>Addresses allowed or blocked on all servers, or on the servers of one group, with exceptions for single servers (Edit). Each server keeps them apart from its own lists and shows them marked "central panel". Servers that are offline get the current lists as soon as they reconnect, and new servers get them when they join.</p>
 </header>
 <section class="panel needs-admin">
   <h2>Add an address</h2>
@@ -21,8 +21,8 @@
   <table>
     <thead><tr><th>Address</th><th>Servers</th><th class="hide-sm">Note</th><th class="hide-sm">Added</th><th><span class="sr">Actions</span></th></tr></thead>
     <tbody>{{range $list.Entries}}
-      <tr><td class="mono wrap">{{.IP}}</td><td>{{if .Scope}}group {{.Scope}}{{else}}all{{end}}</td><td class="hide-sm">{{.Comment}}</td><td class="hide-sm nowrap">{{clock .Added}} by {{.By}}</td>
-      <td class="act"><form method="post" action="/shared" class="needs-admin"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="op" value="remove"><input type="hidden" name="id" value="{{.ID}}"><button class="link" data-confirm="Remove {{.IP}} from the shared list on {{if .Scope}}group {{.Scope}}{{else}}all servers{{end}}?">Remove</button></form></td></tr>
+      <tr><td class="mono wrap">{{.IP}}</td><td>{{if .Scope}}group {{.Scope}}{{else}}all servers{{end}}{{with .Exclude}}<div class="small muted">except {{range $i, $id := .}}{{if $i}}, {{end}}{{or (index $.Data.Names $id) $id}}{{end}}</div>{{end}}</td><td class="hide-sm">{{.Comment}}</td><td class="hide-sm nowrap">{{clock .Added}} by {{.By}}</td>
+      <td class="act"><a class="link needs-admin" href="/shared/edit/{{.ID}}">Edit</a> <form method="post" action="/shared" class="needs-admin inline-act"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="op" value="remove"><input type="hidden" name="id" value="{{.ID}}"><button class="link" data-confirm="Remove {{.IP}} from the shared list on {{if .Scope}}group {{.Scope}}{{else}}all servers{{end}}?">Remove</button></form></td></tr>
     {{end}}</tbody>
   </table>
   {{else}}<p class="empty">{{$list.Empty}}</p>{{end}}

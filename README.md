@@ -403,7 +403,8 @@ the port only when it holds a host name), so it never loses the panel;
 allowed by hand first.
 
 **Shared lists.** Addresses allowed or blocked on all servers, or on one
-group, are managed once in the panel (Shared lists). Each server keeps them
+group, with exceptions for single servers, are managed once in the panel
+(Shared lists; Edit changes where an entry goes and its note). Each server keeps them
 in `/etc/mdshield/central/shared-*.list`, apart from its own lists, and shows
 them marked "central panel". Offline servers catch up when they reconnect;
 servers with `read_only = true` refuse them.

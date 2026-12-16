@@ -92,7 +92,7 @@ func TestServeForLook(t *testing.T) {
 	st.mu.Unlock()
 	for _, n := range st.Nodes() {
 		b := st.BundleFor(n)
-		shv := st.SharedFor(n.Group).Version
+		shv := st.SharedFor(n).Version
 		st.mu.Lock()
 		p := st.nodes[n.ID]
 		p.Bundle, p.BundleOK = b.Version, true

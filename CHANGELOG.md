@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Central panel
+- Shared lists: each entry has an Edit page. Change the servers it goes to
+  (all servers or a group), except single servers (ticked servers do not
+  get it), and its note, without removing and adding it again. The list
+  shows "all servers, except srv3, srv7"
+
 ## 0.5.14 (2026-12-15)
 
 ### Fixes

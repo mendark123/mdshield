@@ -370,7 +370,7 @@ func (h *Hub) sync(w http.ResponseWriter, r *http.Request) {
 			return nil
 		}
 		cur, _ := h.Store.Node(n.ID)
-		want := h.Store.SharedFor(cur.Group)
+		want := h.Store.SharedFor(cur)
 		if want.Version == req.Shared {
 			return nil
 		}

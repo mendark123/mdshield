@@ -277,6 +277,19 @@
     });
   }
 
+
+  // shared list entry: list only the servers of the chosen scope
+  var shScope = document.getElementById("sh-scope");
+  if (shScope) {
+    var shShow = function () {
+      document.querySelectorAll(".sh-grp").forEach(function (g) {
+        g.hidden = shScope.value !== "" && g.getAttribute("data-group") !== shScope.value;
+      });
+    };
+    shScope.addEventListener("change", shShow);
+    shShow();
+  }
+
   // a section that updates by itself: every 3 seconds while something is
   // on its way to a server, every 30 seconds otherwise (only while the
   // page is visible and nobody is typing in it)

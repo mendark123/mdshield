@@ -13,6 +13,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"net/url"
 	"os"
 	"path/filepath"
 	"sort"
@@ -176,6 +177,8 @@ func (s *Server) Handler() http.Handler {
 	m.HandleFunc("POST /backup/download", a(s.backupDownload))
 	m.HandleFunc("GET /shared", a(s.sharedPage))
 	m.HandleFunc("POST /shared", a(s.sharedPost))
+	m.HandleFunc("GET /shared/edit/{id}", a(s.sharedEdit))
+	m.HandleFunc("POST /shared/edit/{id}", a(s.sharedEditPost))
 	m.HandleFunc("GET /blocklists", a(s.blocklistsPage))
 	m.HandleFunc("POST /blocklists/toggle", a(s.blocklistToggle))
 	m.HandleFunc("GET /blocklists/new", a(s.blocklistNew))
@@ -214,7 +217,7 @@ type page struct {
 func (s *Server) loadTemplates() error {
 	funcs := s.funcs()
 	s.pages = map[string]*template.Template{}
-	for _, n := range []string{"login", "overview", "node", "bans", "search", "activity", "add", "groups", "shared", "backup", "settings", "blocklists", "blocklist", "blimport"} {
+	for _, n := range []string{"login", "overview", "node", "bans", "search", "activity", "add", "groups", "shared", "sharededit", "backup", "settings", "blocklists", "blocklist", "blimport"} {
 		files := []string{"templates/layout.html", "templates/rail.html", "templates/" + n + ".html"}
 		if n == "login" {
 			files = []string{"templates/bare.html", "templates/login.html"}
@@ -962,6 +965,7 @@ type sharedNode struct {
 }
 
 type sharedData struct {
+	Names  map[string]string // server id: name, for the exceptions
 	Lists  []sharedList
 	Groups []Group
 	Nodes  []sharedNode
@@ -988,17 +992,18 @@ func (s *Server) sharedPage(w http.ResponseWriter, r *http.Request, sess *webaut
 	}
 	d.Lists = []sharedList{allow, deny}
 	shared := s.hub.Store.Shared()
-	rows, _ := s.rows()
+	rows, names := s.rows()
+	d.Names = names
 	for _, n := range rows {
 		count := 0
 		for _, x := range shared {
-			if x.Scope == "" || x.Scope == n.Group {
+			if x.AppliesTo(n.Node) {
 				count++
 			}
 		}
 		st := "updating"
 		switch {
-		case n.Shared == s.hub.Store.SharedFor(n.Group).Version:
+		case n.Shared == s.hub.Store.SharedFor(n.Node).Version:
 			st = "ok"
 		case !n.Online():
 			st = "offline"
@@ -1018,6 +1023,73 @@ func (s *Server) sharedPage(w http.ResponseWriter, r *http.Request, sess *webaut
 		}
 	}
 	s.view(w, sess, "shared", "shared", "Shared lists", d, "")
+}
+
+type sharedEditData struct {
+	Entry  SharedEntry
+	Groups []Group
+	Nodes  []nodeRow // servers the scope covers, to exclude
+	Others []nodeRow // the rest, shown only to explain
+	Excl   map[string]bool
+}
+
+func (s *Server) sharedEdit(w http.ResponseWriter, r *http.Request, sess *webauth.Session) {
+	var e SharedEntry
+	ok := false
+	for _, x := range s.hub.Store.Shared() {
+		if x.ID == r.PathValue("id") {
+			e, ok = x, true
+		}
+	}
+	if !ok {
+		s.flash(sess, false, "That entry no longer exists.")
+		http.Redirect(w, r, "/shared", http.StatusSeeOther)
+		return
+	}
+	d := sharedEditData{Entry: e, Groups: s.hub.Store.Groups(), Excl: map[string]bool{}}
+	for _, id := range e.Exclude {
+		d.Excl[id] = true
+	}
+	rows, _ := s.rows()
+	d.Nodes = rows
+	s.view(w, sess, "sharededit", "shared", e.IP, d, "")
+}
+
+func (s *Server) sharedEditPost(w http.ResponseWriter, r *http.Request, sess *webauth.Session) {
+	id := r.PathValue("id")
+	r.ParseForm()
+	scope := r.PostFormValue("scope")
+	// only servers the new scope covers can be excluded
+	var ex []string
+	rows, _ := s.rows()
+	in := map[string]bool{}
+	for _, n := range rows {
+		if scope == "" || n.Group == scope {
+			in[n.ID] = true
+		}
+	}
+	for _, x := range r.PostForm["exclude"] {
+		if in[x] {
+			ex = append(ex, x)
+		}
+	}
+	e, err := s.hub.Store.UpdateShared(id, scope, r.PostFormValue("comment"), ex)
+	if err != nil {
+		s.flash(sess, false, "%s", err.Error())
+		http.Redirect(w, r, "/shared/edit/"+url.PathEscape(id), http.StatusSeeOther)
+		return
+	}
+	where := "all servers"
+	if e.Scope != "" {
+		where = "group " + e.Scope
+	}
+	if len(e.Exclude) > 0 {
+		where += fmt.Sprintf(", except %d", len(e.Exclude))
+	}
+	s.hub.Log("INFO", "shared list changed", map[string]string{"user": sess.User, "changed": e.IP, "list": e.List, "servers": where})
+	s.flash(sess, true, "Saved %s (%s). Online servers apply it within seconds.", e.IP, where)
+	s.hub.WakeAll()
+	http.Redirect(w, r, "/shared", http.StatusSeeOther)
 }
 
 func (s *Server) sharedPost(w http.ResponseWriter, r *http.Request, sess *webauth.Session) {
