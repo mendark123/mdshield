@@ -1,13 +1,5 @@
 # Changelog
 
-## Unreleased
-
-### Fixes
-- `mdshield status` counted only the plain addresses of each list; it now
-  shows addresses and filters ("2 addresses, 5 filters") and the entries
-  that come from the central panel. The web interface's "Allowed" line
-  counted filters already but called them addresses; it now says entries
-
 ## 0.5.15 (2026-12-16)
 
 ### Central panel
@@ -15,6 +7,12 @@
   (all servers or a group), except single servers (ticked servers do not
   get it), and its note, without removing and adding it again. The list
   shows "all servers, except srv3, srv7"
+
+### Fixes
+- `mdshield status` counted only the plain addresses of each list; it now
+  shows addresses and filters ("2 addresses, 5 filters") and the entries
+  that come from the central panel. The web interface's "Allowed" line
+  counted filters already but called them addresses; it now says entries
 
 ## 0.5.14 (2026-12-15)
 
