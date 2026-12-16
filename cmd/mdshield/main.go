@@ -426,12 +426,18 @@ func cmdStatus(eng *engine.Engine) error {
 	} else if c.General.Testing {
 		fmt.Println("Testing:   enabled (mdshield restart/-r must be confirmed; not at boot)")
 	}
-	for _, l := range []struct{ name, path string }{{"Allow", c.Paths.AllowList}, {"Deny", c.Paths.DenyList}, {"Ignore", c.Paths.IgnoreList}} {
-		es, err := lists.Load(l.path)
+	for _, l := range []struct{ name, list, path string }{{"Allow", "allow", c.Paths.AllowList}, {"Deny", "deny", c.Paths.DenyList}, {"Ignore", "", c.Paths.IgnoreList}} {
+		es, fs, err := lists.LoadAll(l.path)
 		if err != nil {
 			return err
 		}
-		fmt.Printf("%-10s %d entries (%s)\n", l.name+":", len(es), l.path)
+		line := fmt.Sprintf("%-10s %s", l.name+":", countText(len(es), len(fs)))
+		if sp := eng.SharedPath(l.list); l.list != "" && sp != "" {
+			if ses, sfs, err := lists.LoadAll(sp); err == nil && len(ses)+len(sfs) > 0 {
+				line += ", plus " + countText(len(ses), len(sfs)) + " from the central panel"
+			}
+		}
+		fmt.Printf("%s (%s)\n", line, l.path)
 	}
 	fmt.Printf("Panel:     %s\n", orNone(panel.Detect(c.General.Panel)))
 	dockerOn, why := hostenv.Docker(c)
@@ -580,6 +586,15 @@ func cmdAllow(eng *engine.Engine, args []string) error {
 		fmt.Printf("%s is already in the allow list.\n", lists.FormatPrefix(p))
 	}
 	return nil
+}
+
+// countText says "3 addresses, 2 filters" for a list.
+func countText(addrs, filters int) string {
+	s := fmt.Sprintf("%d %s", addrs, plural(addrs, "address", "addresses"))
+	if filters > 0 {
+		s += fmt.Sprintf(", %d %s", filters, plural(filters, "filter", "filters"))
+	}
+	return s
 }
 
 func cmdIgnore(eng *engine.Engine, args []string) error {

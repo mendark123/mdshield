@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Fixes
+- `mdshield status` counted only the plain addresses of each list; it now
+  shows addresses and filters ("2 addresses, 5 filters") and the entries
+  that come from the central panel. The web interface's "Allowed" line
+  counted filters already but called them addresses; it now says entries
+
 ## 0.5.15 (2026-12-16)
 
 ### Central panel
