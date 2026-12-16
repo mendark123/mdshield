@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.15 (2026-12-16)
 
 ### Central panel
 - Shared lists: each entry has an Edit page. Change the servers it goes to

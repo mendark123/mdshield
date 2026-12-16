@@ -178,6 +178,10 @@ fi
 %config(noreplace) %attr(0640,root,mdshield-central) %{_sysconfdir}/mdshield-central/central.toml
 
 %changelog
+* Wed Dec 16 2026 mdshield maintainers - 0.5.15-1
+- Panel Shared lists: edit an entry (servers, note) with exceptions for
+  single servers
+
 * Tue Dec 15 2026 mdshield maintainers - 0.5.14-1
 - Update report: restart check made by MDShield itself (core packages
   installed since boot), as needs-restarting cannot run in the sandbox
