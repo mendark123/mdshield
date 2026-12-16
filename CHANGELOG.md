@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### SELinux module
+- rules for what the confined daemon (`mdshield_t`) was seen doing on
+  AlmaLinux 10: journalctl and systemctl, network sysctls and /sys,
+  connections to the central panel, SMTP and HTTPS, name resolution, and
+  reading users' files in /tmp (directory watching). The domain stays
+  permissive
+
 ## 0.5.16 (2026-12-16)
 
 ### Fixes

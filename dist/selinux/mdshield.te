@@ -10,7 +10,7 @@
 # EL9/EL10 hosts. After a few days without new AVCs
 # (ausearch -m avc -c mdshield), remove the "permissive" line and rebuild.
 
-policy_module(mdshield, 0.1.1)
+policy_module(mdshield, 0.1.2)
 
 ########################################
 # Declarations
@@ -114,4 +114,36 @@ optional_policy(`
 optional_policy(`
 	rpm_exec(mdshield_t)
 	rpm_read_db(mdshield_t)
+')
+
+########################################
+# Seen on AlmaLinux 10 with the domain permissive (audit2allow, 0.5.16)
+
+# process tracking reads other processes' details in user namespaces too
+allow mdshield_t self:cap_userns sys_ptrace;
+
+# connection tracking and network state: /proc/sys/net, /sys
+kernel_read_net_sysctls(mdshield_t)
+dev_read_sysfs(mdshield_t)
+
+# outgoing connections: the central panel (port 8445, unreserved), mail
+# alerts over SMTP, blocklist downloads over HTTPS, and name resolution
+corenet_tcp_connect_all_unreserved_ports(mdshield_t)
+corenet_tcp_connect_smtp_port(mdshield_t)
+corenet_tcp_connect_http_port(mdshield_t)
+sysnet_dns_name_resolve(mdshield_t)
+
+# directory watching opens files users leave in /tmp to read their header
+userdom_read_user_tmp_files(mdshield_t)
+
+# journal sources (journalctl) and service state / transient units
+# (systemctl, systemd-run) for updates and the testing rollback
+optional_policy(`
+	gen_require(`
+		type journalctl_exec_t;
+	')
+	can_exec(mdshield_t, journalctl_exec_t)
+')
+optional_policy(`
+	systemd_exec_systemctl(mdshield_t)
 ')
