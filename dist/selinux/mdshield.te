@@ -10,7 +10,7 @@
 # EL9/EL10 hosts. After a few days without new AVCs
 # (ausearch -m avc -c mdshield), remove the "permissive" line and rebuild.
 
-policy_module(mdshield, 0.1.0)
+policy_module(mdshield, 0.1.1)
 
 ########################################
 # Declarations

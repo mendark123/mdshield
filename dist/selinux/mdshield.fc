@@ -1,4 +1,7 @@
 /usr/sbin/mdshield			--	gen_context(system_u:object_r:mdshield_exec_t,s0)
+# EL10 treats /usr/sbin as /usr/bin (file_contexts.subs_dist): without this
+# line the program kept bin_t there and the daemon stayed unconfined.
+/usr/bin/mdshield			--	gen_context(system_u:object_r:mdshield_exec_t,s0)
 /etc/mdshield(/.*)?				gen_context(system_u:object_r:mdshield_conf_t,s0)
 /var/lib/mdshield(/.*)?				gen_context(system_u:object_r:mdshield_var_lib_t,s0)
 /usr/lib/systemd/system/mdshield.*	--	gen_context(system_u:object_r:mdshield_unit_file_t,s0)

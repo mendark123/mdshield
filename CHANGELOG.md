@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+### Fixes
+- mdshield-web.service restarted every few seconds forever when it was
+  enabled while `[web] enabled = false` (for instance after turning the
+  web interface off from the panel). It now exits cleanly and says how to
+  turn the service off
+- SELinux module: on EL10, where the policy treats /usr/sbin as /usr/bin,
+  the program kept the bin_t label and the daemon was never confined
+  (`mdshield_t`); /usr/bin/mdshield is now labelled too
+
 ## 0.5.15 (2026-12-16)
 
 ### Central panel

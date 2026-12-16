@@ -29,7 +29,11 @@ func cmdWeb(cfgPath string) error {
 	}
 	slog.SetDefault(slog.New(slog.NewTextHandler(os.Stderr, nil)))
 	if !cfg.Web.Enabled {
-		return errors.New("the web interface is disabled; set enabled = true in [web]")
+		// Exit cleanly: mdshield-web.service restarts on failure, and a
+		// service left enabled after [web] was turned off (from the panel,
+		// say) would otherwise restart every few seconds forever.
+		fmt.Fprintln(os.Stderr, "mdshield: the web interface is disabled ([web] enabled = false); not starting. Turn the service off with: systemctl disable --now mdshield-web")
+		return nil
 	}
 	if os.Geteuid() == 0 {
 		slog.Warn("running the web interface as root; mdshield-web.service runs it as the unprivileged mdshield-web user")
