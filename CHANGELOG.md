@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.16 (2026-12-16)
 
 ### Fixes
 - "Check for updates" failed with "Failed to start transient service unit:

@@ -178,6 +178,11 @@ fi
 %config(noreplace) %attr(0640,root,mdshield-central) %{_sysconfdir}/mdshield-central/central.toml
 
 %changelog
+* Wed Dec 16 2026 mdshield maintainers - 0.5.16-1
+- Check for updates works with SELinux enforcing (no systemd-run --pipe)
+- mdshield-web no longer restarts forever when [web] is disabled
+- SELinux module labels /usr/bin/mdshield (EL10)
+
 * Wed Dec 16 2026 mdshield maintainers - 0.5.15-1
 - Panel Shared lists: edit an entry (servers, note) with exceptions for
   single servers
