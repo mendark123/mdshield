@@ -592,6 +592,16 @@ func ValidRate(s string) bool { return rateRe.MatchString(s) }
 // PortSpec is a validated port or port range.
 type PortSpec struct{ From, To int }
 
+// PortsContain says whether port is in one of the specs.
+func PortsContain(specs []PortSpec, port int) bool {
+	for _, s := range specs {
+		if port >= s.From && port <= s.To {
+			return true
+		}
+	}
+	return false
+}
+
 func (p PortSpec) String() string {
 	if p.From == p.To {
 		return strconv.Itoa(p.From)

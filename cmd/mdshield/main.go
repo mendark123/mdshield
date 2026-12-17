@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/mendark123/mdshield/internal/api"
+	"github.com/mendark123/mdshield/internal/audit"
 	"github.com/mendark123/mdshield/internal/central"
 	"github.com/mendark123/mdshield/internal/config"
 	"github.com/mendark123/mdshield/internal/daemon"
@@ -67,6 +68,7 @@ Addresses (IP or CIDR, or a CSF-style filter such as tcp|in|d=22|s=1.2.3.4):
 Blocklists and countries:
   update-lists                   download blocklists and country data now
   rbl                            check this server's public addresses on DNS blacklists now
+  audit [--email]                check the server's security settings (SSH, kernel, services...)
   lists                          show blocklists and country blocking
 
 System checks:
@@ -194,6 +196,8 @@ func run(cfgPath, cmd string, args []string) error {
 		return cmdUpdateLists(eng)
 	case "rbl":
 		return cmdRBL(eng)
+	case "audit":
+		return cmdAudit(eng, args)
 	case "integrity":
 		return cmdIntegrity(eng, args)
 	case "lists":
@@ -599,6 +603,22 @@ func countText(addrs, filters int) string {
 		s += fmt.Sprintf(", %d %s", filters, plural(filters, "filter", "filters"))
 	}
 	return s
+}
+
+func cmdAudit(eng *engine.Engine, args []string) error {
+	text := audit.Text(audit.Run(eng.Cfg))
+	fmt.Print(text)
+	if len(args) > 0 && (args[0] == "--email" || args[0] == "-m") {
+		if eng.Cfg.Alerts.Email == "" {
+			return errors.New("no e-mail address in [alerts]")
+		}
+		host, _ := os.Hostname()
+		if err := daemon.NewMailer(eng.Cfg).Send("Security check of "+host, text); err != nil {
+			return err
+		}
+		fmt.Println("\nSent to", eng.Cfg.Alerts.Email)
+	}
+	return nil
 }
 
 func cmdRBL(eng *engine.Engine) error {

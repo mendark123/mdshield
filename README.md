@@ -623,6 +623,40 @@ It runs entirely in nftables, with no extra process. On the client:
 file explains the setup step by step; allow-listed addresses always get
 in.
 
+## Load alert, blacklist check, security check
+
+**High load** (`[load]`, on by default; CSF `PT_LOAD`): when the load
+average over `average` minutes (1, 5 or 15) reaches `level`, an e-mail
+lists the load, free memory and the busiest processes (CPU sampled over two
+seconds); then no new alert for `skip` (1h). `level = 0` means twice the
+number of CPUs. The load shows on the server page; a server over its level
+needs a look in the panel.
+
+**Blacklists** (`[rbl]`, on by default; CSF RBLCheck): every 12 hours the
+server's public IPv4 addresses are looked up on DNS blacklists (Spamhaus
+ZEN, Barracuda, SpamCop, PSBL, Mailspike, UCEPROTECT level 1, NiX Spam,
+DroneBL, s5h). An e-mail comes when an address gets listed or delisted; a
+listing shows on the server page, on the Security check page and in the
+panel (the server needs a look). `mdshield rbl` checks now. A server behind
+NAT has no public address of its own: put it in `addresses`. Spamhaus does
+not answer queries sent through public resolvers (8.8.8.8, 1.1.1.1): the
+check says so rather than reporting a listing; use a local resolver
+(unbound) or your provider's.
+
+**Security check** (CSF "Check Server Security"): `mdshield audit`, or the
+Security check page of the web interface and of each server in the panel,
+checks the server's own settings and says how to fix each finding; nothing
+is changed. It looks at SSH (root login, passwords, empty passwords, tries,
+who can reach the port), SELinux, automatic updates, a pending restart,
+time synchronisation, kernel settings (SYN cookies, redirects, source
+routing, address randomisation, protected links), other uid 0 accounts and
+empty passwords, old services (telnet, rsh, tftp, xinetd...), databases
+open to everyone (MySQL, PostgreSQL, Redis, MongoDB, Firebird...), an open
+DNS resolver or open zone transfers (named), PHP (allow_url_include,
+expose_php, display_errors) and MDShield itself (alert address, testing
+mode, outgoing filtering, blocklists, other firewalls, web sign-in).
+`mdshield audit --email` sends the report to the alert address.
+
 ## Blocklists and country blocking
 
 **Blocklists** (the CSF `csf.blocklists` equivalent) are external lists of

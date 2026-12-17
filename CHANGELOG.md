@@ -1,5 +1,22 @@
 # Changelog
 
+## Unreleased
+
+### New
+- High load alert (`[load]`, CSF `PT_LOAD`): an e-mail with the load, free
+  memory and the busiest processes when the load average reaches a level
+  (default twice the CPUs), then none for an hour. The load shows on the
+  server page; a server over its level needs a look in the panel
+- Blacklist check (`[rbl]`, CSF RBLCheck): the server's public IPv4
+  addresses are looked up on nine DNS blacklists every 12 hours, with an
+  e-mail when an address is listed or delisted; `mdshield rbl` checks now.
+  Listings show on the server page and in the panel
+- Security check (`mdshield audit`, Security check page, CSF "Check Server
+  Security"): SSH, SELinux, automatic updates, pending restart, clock,
+  kernel settings, accounts, old services, databases open to everyone,
+  named recursion and zone transfers, PHP and MDShield's own settings, each
+  with how to fix it; `--email` sends the report
+
 ## 0.5.17 (2026-12-17)
 
 ### System integrity

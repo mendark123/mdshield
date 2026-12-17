@@ -575,3 +575,10 @@ func plural(n int, one, many string) string {
 	}
 	return many
 }
+
+// KernelPending says whether a newer kernel than the running one is
+// installed (a restart is due), with both releases.
+func KernelPending() (newest, running string, pending bool) {
+	newest, running = newestKernel(), runningKernel()
+	return newest, running, newest != "" && running != "" && newest != running
+}

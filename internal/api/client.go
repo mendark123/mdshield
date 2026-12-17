@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	sec "github.com/mendark123/mdshield/internal/audit"
 	"github.com/mendark123/mdshield/internal/engine"
 	"github.com/mendark123/mdshield/internal/history"
 	"github.com/mendark123/mdshield/internal/update"
@@ -109,6 +110,11 @@ func IsDaemonError(err error) bool {
 func (c *Client) Connections() (engine.Connections, error) {
 	var r engine.Connections
 	return r, c.do("GET", "/v1/connections", nil, &r)
+}
+
+func (c *Client) Audit() ([]sec.Check, error) {
+	var r []sec.Check
+	return r, c.do("GET", "/v1/audit", nil, &r)
 }
 
 func (c *Client) Status() (StatusResponse, error) {

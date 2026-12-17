@@ -90,6 +90,8 @@ check "ignore adds to ignore.list" "grep -q '^192.0.2.77' $T/ignore.list"
 check "ignore opens no port" "! nft get element inet mdshield allow4 { 192.0.2.77 } >/dev/null 2>&1"
 c unignore 192.0.2.77
 check "unignore removes it" "! grep -q '^192.0.2.77' $T/ignore.list"
+check "security check runs" "$S -c $T/mdshield.toml audit | grep -q 'to fix,'"
+check "blacklist check without a public address" "$S -c $T/mdshield.toml rbl | grep -q 'No public IPv4 address'"
 echo "=== SSH self-protection"
 SSH_CLIENT="203.0.113.200 5555 22" $S -c $T/mdshield.toml deny 203.0.113.0/24; echo "  [exit $?]"
 check "own ssh ip not denied" "! grep -q 203.0.113.0 $T/deny.list"

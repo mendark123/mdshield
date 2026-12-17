@@ -1,0 +1,63 @@
+{{define "content"}}
+{{$d := .Data}}
+<header class="head">
+  <h1>Security check</h1>
+  <p>The server's own security settings, checked now: SSH, the system, kernel settings, accounts, services, what databases are reachable, DNS, PHP and MDShield itself. Nothing is changed: each item says how to fix it. From the command line: <code>mdshield audit</code> (<code>--email</code> sends it).</p>
+</header>
+
+{{if $d.Checks}}
+<p class="audit-sum">
+  {{if $d.Warn}}<span class="tag bad">{{$d.Warn}} to fix</span>{{else}}<span class="tag good">nothing to fix</span>{{end}}
+  <span class="tag">{{$d.Info}} to know</span>
+  <span class="tag good">{{$d.OK}} fine</span>
+</p>
+
+{{with $d.Status}}{{with .RBL}}
+<section class="panel" aria-labelledby="h-rbl">
+  <h2 id="h-rbl">Blacklists</h2>
+  {{if .Listed}}
+  <ul class="audit-list">
+    {{range .Listed}}<li class="audit-item st-warn"><span class="tag bad">listed</span> <strong>{{.Addr}}</strong> on <strong>{{.List}}</strong> <span class="muted">({{.Answer}})</span>{{if .Reason}}<div class="audit-detail">{{.Reason}}</div>{{end}}</li>{{end}}
+  </ul>
+  <p class="field-help">A listing usually means mail from this server was reported as spam. Find what sent it (a compromised account, a script), stop it, then ask the list for removal.</p>
+  {{else if .Addrs}}
+  <p><span class="tag good">not listed</span> {{join .Addrs ", "}} on {{.Lists}} blacklists, checked {{ago .Checked}}.</p>
+  {{else}}
+  <p class="muted">No public IPv4 address on this server. Behind NAT, put the public address in <code>[rbl] addresses</code>.</p>
+  {{end}}
+  {{if .Refused}}<p class="field-help">{{join .Refused ", "}} refused the query: Spamhaus does not answer through public DNS resolvers (8.8.8.8, 1.1.1.1). Use a local resolver (unbound) or your provider's.</p>{{end}}
+</section>
+{{end}}{{end}}
+
+{{range $st := list "warn" "info"}}
+{{$any := false}}{{range $d.Checks}}{{if eq .Status $st}}{{$any = true}}{{end}}{{end}}
+{{if $any}}
+<section class="panel">
+  <h2>{{if eq $st "warn"}}To fix{{else}}To know{{end}}</h2>
+  <ul class="audit-list">
+  {{range $d.Checks}}{{if eq .Status $st}}
+    <li class="audit-item st-{{$st}}">
+      <span class="tag{{if eq $st "warn"}} bad{{end}}">{{.Area}}</span> <strong>{{.Name}}</strong>
+      <div class="audit-detail">{{.Detail}}</div>
+      {{if .Fix}}<div class="audit-fix"><span class="muted">Fix:</span> {{.Fix}}</div>{{end}}
+    </li>
+  {{end}}{{end}}
+  </ul>
+</section>
+{{end}}
+{{end}}
+
+<section class="panel">
+  <details class="notfound">
+    <summary>Fine ({{$d.OK}})</summary>
+    <ul class="audit-list">
+    {{range $d.Checks}}{{if eq .Status "ok"}}
+      <li class="audit-item"><span class="tag good">{{.Area}}</span> <strong>{{.Name}}</strong> <span class="muted">{{.Detail}}</span></li>
+    {{end}}{{end}}
+    </ul>
+  </details>
+</section>
+{{else}}
+<p class="empty">The check could not run.</p>
+{{end}}
+{{end}}

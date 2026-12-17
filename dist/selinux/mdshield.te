@@ -124,6 +124,8 @@ allow mdshield_t self:cap_userns sys_ptrace;
 
 # connection tracking and network state: /proc/sys/net, /sys
 kernel_read_net_sysctls(mdshield_t)
+# security check: fs.protected_* settings
+kernel_read_fs_sysctls(mdshield_t)
 dev_read_sysfs(mdshield_t)
 
 # outgoing connections: the central panel (port 8445, unreserved), mail

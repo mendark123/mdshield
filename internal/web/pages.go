@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/mendark123/mdshield/internal/api"
+	"github.com/mendark123/mdshield/internal/audit"
 	"github.com/mendark123/mdshield/internal/cfgform"
 	"github.com/mendark123/mdshield/internal/engine"
 )
@@ -55,6 +56,7 @@ var funcs = template.FuncMap{
 	"clock": func(t time.Time) string { return t.Local().Format("Jan 2, 15:04:05") },
 	"unix":  func(t time.Time) int64 { return t.Unix() },
 	"join":  strings.Join,
+	"list":  func(v ...string) []string { return v },
 	// pct is n as a share of max in tenths (0-10), for the connection bars
 	// (max 0: of 100); classes, as the CSP allows no inline styles
 	"pct": func(n, max int) int {
@@ -121,7 +123,7 @@ func (s *Server) loadTemplates() error {
 	for k, v := range s.extraFuncs {
 		fm[k] = v
 	}
-	names := []string{"login", "dashboard", "lists", "search", "rules", "rulefile", "config", "configform", "activity", "connections", "feeds", "blocklists", "history"}
+	names := []string{"login", "dashboard", "lists", "search", "rules", "rulefile", "config", "configform", "activity", "connections", "audit", "feeds", "blocklists", "history"}
 	for _, n := range names {
 		t := template.New("").Funcs(fm)
 		var err error
@@ -193,6 +195,26 @@ type connData struct {
 	engine.Connections
 	Flagged int // addresses with a status worth a look
 	Peers   int
+}
+
+type auditData struct {
+	Checks         []audit.Check
+	OK, Warn, Info int
+	Status         *api.StatusResponse
+}
+
+func (s *Server) auditPage(w http.ResponseWriter, r *http.Request, sess *session) {
+	cs, err := s.cl(r).Audit()
+	if err != nil {
+		s.view(w, r, sess, "audit", "audit", "Security check", auditData{}, err.Error())
+		return
+	}
+	d := auditData{Checks: cs}
+	d.OK, d.Warn, d.Info = audit.Counts(cs)
+	if st, err := s.cl(r).Status(); err == nil {
+		d.Status = &st
+	}
+	s.view(w, r, sess, "audit", "audit", "Security check", d, "")
 }
 
 func (s *Server) connectionsPage(w http.ResponseWriter, r *http.Request, sess *session) {

@@ -19,6 +19,7 @@ import (
 	"syscall"
 	"time"
 
+	sec "github.com/mendark123/mdshield/internal/audit"
 	"github.com/mendark123/mdshield/internal/config"
 	"github.com/mendark123/mdshield/internal/engine"
 	"github.com/mendark123/mdshield/internal/feeds"
@@ -148,6 +149,9 @@ func (s *Server) routes() http.Handler {
 	m.HandleFunc("GET /v1/status", s.status)
 	m.HandleFunc("GET /v1/connections", func(w http.ResponseWriter, r *http.Request) {
 		reply(w, s.host.Engine().Connections())
+	})
+	m.HandleFunc("GET /v1/audit", func(w http.ResponseWriter, r *http.Request) {
+		reply(w, sec.Run(s.host.Engine().Cfg))
 	})
 	m.HandleFunc("GET /v1/lists/{name}", s.list)
 	m.HandleFunc("POST /v1/lists/{name}", s.add)
