@@ -119,3 +119,72 @@ func TestShippedRuleSamples(t *testing.T) {
 		}
 	}
 }
+
+// Accounts of failures and successful logins: rule, line, account, address
+// ("" address = an accounts case; "" account = must not be a login).
+var accountCases = []struct{ rule, line, user, ip string }{
+	{"sshd", "sshd[1234]: Failed password for invalid user Admin from 2001:db8::5 port 51234 ssh2", "admin", ""},
+	{"sshd", "sshd[1234]: Failed password for root from 203.0.113.9 port 51234 ssh2", "root", ""},
+	{"sshd", "sshd[1]: Invalid user oracle from 198.51.100.20 port 40000", "oracle", ""},
+	{"sshd", "sshd[1]: Accepted password for bob from 203.0.113.9 port 51234 ssh2", "bob", "203.0.113.9"},
+	{"sshd", "sshd[1]: Accepted publickey for deploy from 203.0.113.9 port 51234 ssh2: RSA SHA256:x", "", ""},
+	{"dovecot", "dovecot[1]: imap-login: Disconnected (auth failed, 1 attempts in 2 secs): user=<Office@Example.ro>, method=PLAIN, rip=203.0.113.11, lip=192.0.2.1", "office@example.ro", ""},
+	{"dovecot", "dovecot: imap-login: Login: user=<office@example.ro>, method=PLAIN, rip=203.0.113.11, lip=192.0.2.1, mpid=5, TLS, session=<x>", "office@example.ro", "203.0.113.11"},
+	{"dovecot", "Dec 02 20:09:41 imap-login: Info: Login: user=<a@b.ro>, method=PLAIN, rip=2001:db8::11, lip=198.51.100.1, TLS", "a@b.ro", "2001:db8::11"},
+	{"postfix-sasl", "postfix/submission/smtpd[9]: 4F1A2: client=unknown[203.0.113.10]:5123, sasl_method=LOGIN, sasl_username=info@example.com", "info@example.com", "203.0.113.10"},
+	{"exim-auth", "2026-12-01 10:00:00 dovecot_login authenticator failed for (User) [203.0.113.14]:51000: 535 Incorrect authentication data (set_id=info@example.com)", "info@example.com", ""},
+	{"exim-auth", "2026-12-01 10:00:00 1vQx-000 <= info@example.com H=(laptop) [203.0.113.14]:51000 P=esmtpsa X=TLS1.3:TLS_AES_256_GCM_SHA384:256 CV=no A=dovecot_login:info@example.com S=1234 T=\"A=x:victim\"", "info@example.com", "203.0.113.14"},
+	{"axigen", "2026-12-11 08:10:02 +0200 08 mail SECURITY:IMAP;00A1B2C3;203.0.113.31;50122;OP_FAIL;info@example.com;;Authentication error", "info@example.com", ""},
+	{"axigen", "2026-12-11 08:10:02 +0200 08 mail SECURITY:IMAP;00A1B2C3;203.0.113.32;50122;OP_SUCCESS;info@example.com;;OK", "info@example.com", "203.0.113.32"},
+	{"pure-ftpd", "pure-ftpd: (?@203.0.113.17) [WARNING] Authentication failed for user [admin]", "admin", ""},
+	{"pure-ftpd", "pure-ftpd[7]: (?@203.0.113.17) [INFO] bob is now logged in", "bob", "203.0.113.17"},
+	{"vsftpd", `Tue Dec  1 10:00:00 2026 [pid 3] [bob] FAIL LOGIN: Client "::ffff:203.0.113.18"`, "bob", ""},
+	{"vsftpd", `Tue Dec  1 10:00:00 2026 [pid 3] [bob] OK LOGIN: Client "203.0.113.18"`, "bob", "203.0.113.18"},
+	{"proftpd", "proftpd[123]: web1 (scan.example[203.0.113.19]) - USER admin (Login failed): Incorrect password", "admin", ""},
+	{"proftpd", "proftpd[123]: web1 (home.example[203.0.113.19]) - USER bob: Login successful.", "bob", "203.0.113.19"},
+	{"cpanel-login", `203.0.113.20 - root [12/01/2026:10:00:00 -0000] "POST /login/?login_only=1 HTTP/1.1" FAILED LOGIN whostmgrd: user password hash is miss`, "root", ""},
+	{"directadmin-login", "2026:12:01-10:00:00: '203.0.113.21' 3 failed login attempts. Account 'admin'", "admin", ""},
+	{"webmin", "webmin[2211]: Invalid login as root from 203.0.113.40", "root", ""},
+	{"webmin", "webmin[2211]: Successful login as root from 203.0.113.40", "root", "203.0.113.40"},
+	{"http-auth", "[client 203.0.113.24:4000] AH01617: user bob: authentication failure for \"/admin\": Password Mismatch", "bob", ""},
+	{"vaultwarden", "[ERROR] Username or password is incorrect. Try again. IP: 203.0.113.42. Username: a@b.ro.", "a@b.ro", ""},
+}
+
+func TestShippedAccounts(t *testing.T) {
+	rs, err := LoadDir(filepath.Join("..", "..", "etc", "rules.d"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	by := map[string]*Rule{}
+	for _, r := range rs {
+		by[r.Name] = r
+	}
+	for _, c := range accountCases {
+		r := by[c.rule]
+		if r == nil {
+			t.Fatalf("no rule %q", c.rule)
+		}
+		a, user, ok := r.Login(c.line)
+		if c.ip != "" {
+			if !ok || user != c.user || a.String() != c.ip {
+				t.Errorf("%s login %q: got %v %q %v", c.rule, c.line, a, user, ok)
+			}
+			continue
+		}
+		if c.user == "" {
+			if ok {
+				t.Errorf("%s: %q must not be a login (got %s %s)", c.rule, c.line, user, a)
+			}
+			continue
+		}
+		if ok {
+			t.Errorf("%s: failure %q taken for a login", c.rule, c.line)
+		}
+		if _, matched := r.Match(c.line); !matched {
+			t.Errorf("%s: failure %q not matched by the patterns", c.rule, c.line)
+		}
+		if got := r.Account(c.line); got != c.user {
+			t.Errorf("%s account of %q = %q, want %q", c.rule, c.line, got, c.user)
+		}
+	}
+}

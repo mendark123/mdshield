@@ -96,26 +96,27 @@ func ParseDuration(s string) (time.Duration, error) {
 }
 
 type Config struct {
-	General    General     `toml:"general"`
-	Ports      Ports       `toml:"ports"`
-	Protection Protection  `toml:"protection"`
-	Ban        Ban         `toml:"ban"`
-	Alerts     Alerts      `toml:"alerts"`
-	Docker     Docker      `toml:"docker"`
-	Blocklist  []Blocklist `toml:"blocklist"`
-	Countries  Countries   `toml:"countries"`
-	Process    Process     `toml:"process_tracking"`
-	DirWatch   DirWatch    `toml:"dir_watch"`
-	ConnTrack  ConnTrack   `toml:"connection_tracking"`
-	Integrity  Integrity   `toml:"integrity"`
-	Accounts   Accounts    `toml:"accounts"`
-	Load       LoadAlert   `toml:"load"`
-	RBL        RBL         `toml:"rbl"`
-	DynDNS     DynDNS      `toml:"dyndns"`
-	Knock      []Knock     `toml:"port_knocking"`
-	Paths      Paths       `toml:"paths"`
-	Web        Web         `toml:"web"`
-	Central    Central     `toml:"central"`
+	General     General     `toml:"general"`
+	Ports       Ports       `toml:"ports"`
+	Protection  Protection  `toml:"protection"`
+	Ban         Ban         `toml:"ban"`
+	Alerts      Alerts      `toml:"alerts"`
+	Docker      Docker      `toml:"docker"`
+	Blocklist   []Blocklist `toml:"blocklist"`
+	Countries   Countries   `toml:"countries"`
+	Process     Process     `toml:"process_tracking"`
+	DirWatch    DirWatch    `toml:"dir_watch"`
+	ConnTrack   ConnTrack   `toml:"connection_tracking"`
+	Integrity   Integrity   `toml:"integrity"`
+	Accounts    Accounts    `toml:"accounts"`
+	Load        LoadAlert   `toml:"load"`
+	RBL         RBL         `toml:"rbl"`
+	DynDNS      DynDNS      `toml:"dyndns"`
+	Distributed Distributed `toml:"distributed"`
+	Knock       []Knock     `toml:"port_knocking"`
+	Paths       Paths       `toml:"paths"`
+	Web         Web         `toml:"web"`
+	Central     Central     `toml:"central"`
 
 	// PanelReplaced lists the local blocklists that a blocklist from the
 	// central panel replaces (same name or same URL): local name -> panel name.
@@ -235,6 +236,36 @@ type LoadAlert struct {
 	Level    int      `toml:"level"`    // 0 = twice the number of CPUs
 	Interval Duration `toml:"interval"` // how often to look
 	Skip     Duration `toml:"skip"`     // no new alert for this long
+}
+
+// Distributed watches accounts rather than addresses: one account tried
+// from many addresses (CSF LF_DISTATTACK) or logged into from many
+// addresses (CSF LF_DISTSMTP, LF_DISTFTP). The rules tell the accounts
+// with their accounts and logins patterns.
+type Distributed struct {
+	// Failures bans the addresses of a distributed attack on an account.
+	Failures bool `toml:"failures"`
+	// Logins bans the addresses that logged into one account from too
+	// many places: a stolen password.
+	Logins bool `toml:"logins"`
+	// Addresses is how many distinct addresses trigger it, within Window.
+	Addresses int      `toml:"addresses"`
+	Window    Duration `toml:"window"`
+	Ban       Duration `toml:"ban"`
+	// IgnoreUsers are accounts never counted (shared or automated ones).
+	IgnoreUsers []string `toml:"ignore_users"`
+	// Alert e-mails each attack or compromised account once.
+	Alert bool `toml:"alert"`
+}
+
+// IgnoresUser reports whether an account is in ignore_users.
+func (d Distributed) IgnoresUser(u string) bool {
+	for _, x := range d.IgnoreUsers {
+		if strings.EqualFold(strings.TrimSpace(x), u) {
+			return true
+		}
+	}
+	return false
 }
 
 // DynDNS allows addresses by host name (CSF DYNDNS): the names in
@@ -474,6 +505,8 @@ func Default() *Config {
 		RBL: RBL{Enabled: false, Interval: Duration{12 * time.Hour}, Addresses: []string{},
 			Lists: append([]string(nil), DefaultRBLs...)},
 		DynDNS: DynDNS{Interval: Duration{10 * time.Minute}},
+		Distributed: Distributed{Failures: true, Logins: true, Addresses: 10, Window: Duration{time.Hour},
+			Ban: Duration{time.Hour}, IgnoreUsers: []string{}, Alert: true},
 		Paths: Paths{
 			RulesDir:   "/etc/mdshield/rules.d",
 			AllowList:  "/etc/mdshield/allow.list",
@@ -895,6 +928,15 @@ func (c *Config) Validate() error {
 	}
 	if c.Load.Interval.Duration < 5*time.Second {
 		add("load.interval must be at least 5s")
+	}
+	if c.Distributed.Addresses < 2 || c.Distributed.Addresses > 1000 {
+		add("distributed.addresses must be between 2 and 1000")
+	}
+	if w := c.Distributed.Window.Duration; w < time.Minute || w > 7*24*time.Hour {
+		add("distributed.window must be between 1m and 7d")
+	}
+	if b := c.Distributed.Ban.Duration; b != Permanent && b < time.Minute {
+		add(`distributed.ban must be at least 1m, or "perm"`)
 	}
 	if d := c.DynDNS.Interval.Duration; d != 0 && (d < time.Minute || d > 24*time.Hour) {
 		add(`dyndns.interval must be between 1m and 24h, or "0" to turn it off`)

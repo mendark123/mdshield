@@ -23,6 +23,8 @@ mode = "off"
 [ban]
 perm_after = 2
 perm_window = "1h"
+[distributed]
+addresses = 3
 [alerts]
 email = "admin@example.com"
 sendmail = "$T/sendmail"
@@ -50,6 +52,8 @@ patterns = ['sshd\[\d+\]: Failed password for .* from %IP% port \d+(?: ssh2)?\s*
 threshold = 3
 window = "1m"
 ban = "3s"
+accounts = ['Failed \S+ for (?:invalid user )?(?P<user>\S*) from ']
+logins = ['sshd\[\d+\]: Accepted password for (?P<user>\S+) from %IP% port \d+']
 
 [[rule]]
 name = "ssh-login"
@@ -178,6 +182,20 @@ check "banned only on the rule's ports" "nft list set inet mdshield tempport4 | 
 check "not banned on every port"        "! nft get element inet mdshield tempdeny4 { 198.18.0.77 } >/dev/null 2>&1"
 check "bans lists the ports"            "$S -c $T/mdshield.toml bans | grep -q '198.18.0.77 *ports 22, 2222'"
 check "daemon log names the ports"      "grep -q 'blocked_on=\"ports 22, 2222\"' $T/daemon-p.log"
+echo "=== distributed attack and compromised account ([distributed])"
+for i in 1 2 3; do echo "Dec  1 10:03:0$i web1 sshd[77]: Failed password for carol from 198.18.1.$i port 4000 ssh2" >> $T/secure; done
+for i in $(seq 1 10); do grep -q 'msg="distributed attack"' $T/daemon-p.log && break; sleep 0.3; done
+check "one failure each from 3 addresses bans all 3" "for i in 1 2 3; do nft list set inet mdshield tempport4 | grep -q \"198.18.1.\$i . 22 \" || exit 1; done"
+check "distributed attack logged"       "grep -q 'msg=\"distributed attack\" rule=sshd user=carol addresses=3' $T/daemon-p.log"
+echo "Dec  1 10:03:09 web1 sshd[77]: Failed password for carol from 198.18.1.9 port 4000 ssh2" >> $T/secure
+for i in $(seq 1 10); do nft list set inet mdshield tempport4 | grep -q '198.18.1.9 . 22 ' && break; sleep 0.3; done
+check "a further address is banned at once" "nft list set inet mdshield tempport4 | grep -q '198.18.1.9 . 22 '"
+for i in 1 2 3; do echo "Dec  1 10:04:0$i web1 sshd[78]: Accepted password for dave from 198.18.2.$i port 5000 ssh2" >> $T/secure; done
+for i in $(seq 1 10); do grep -q 'msg="compromised account"' $T/daemon-p.log && break; sleep 0.3; done
+check "logins from 3 addresses: compromised" "grep -q 'msg=\"compromised account\" rule=sshd user=dave addresses=3' $T/daemon-p.log && nft list set inet mdshield tempport4 | grep -q '198.18.2.3 . 22 '"
+for i in 1 2 3 4 5; do grep -q 'password probably stolen' $T/mail.out && break; sleep 1; done
+check "compromised account e-mailed"    "grep -q 'Subject: \[mdshield .*\] Account dave (sshd) logged in from 3 addresses' $T/mail.out"
+check "test-rule counts accounts"       "$S -c $T/mdshield.toml test-rule sshd $T/secure | grep -q 'carol .*4 addresses  <- from enough'"
 kill $DP; wait $DP 2>/dev/null
 
 echo "=== docker / podman forwarding rules"

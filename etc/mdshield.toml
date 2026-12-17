@@ -307,6 +307,32 @@ lists     = ["zen.spamhaus.org", "b.barracudacentral.org", "bl.spamcop.net",
 # or on the Allowed page of the web interface. Every interval the names are
 # looked up again and the firewall follows the new address. If a lookup
 # fails, the previous address stays allowed. "0" turns this off.
+[distributed]
+# Attacks on accounts rather than from one address (CSF LF_DISTATTACK,
+# LF_DISTSMTP, LF_DISTFTP). The detection rules tell the account of each
+# line (SSH, Dovecot, Postfix, Exim, the FTP servers, Plesk, Webmin).
+#
+# failures: one account fails from many addresses, each staying under its
+# rule's threshold (a botnet guessing slowly): all of them are banned, and
+# every further address that tries the account while the attack lasts.
+failures  = true
+# logins: one account logs in successfully from many addresses: its
+# password is probably stolen (a mailbox sending spam). The addresses are
+# banned and the alert says to change the password.
+logins    = true
+# How many distinct addresses within window trigger it.
+addresses = 10
+window    = "1h"
+# Temporary ban for those addresses; repeat offenders still become
+# permanent through [ban] perm_after. With [ban] port_only, only the
+# service's ports are blocked.
+ban       = "1h"
+# Accounts never counted: shared or automated ones that really log in
+# from many places, e.g. ["backup", "monitor@example.com"].
+ignore_users = []
+# E-mail each attack or compromised account once (needs [alerts] email).
+alert     = true
+
 [dyndns]
 interval = "10m"
 # true: the addresses are only never banned (like the ignore list), with no

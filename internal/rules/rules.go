@@ -70,10 +70,21 @@ type Rule struct {
 	// blocks the address only there (CSF LF_SELECT). Numbers, ranges
 	// ("2082-2083") or "ssh" for the ports in sshd_config.
 	Ports []string `toml:"ports"`
+	// Accounts extract the account name, (?P<user>...), from a line the
+	// patterns matched: one account failing from many addresses is a
+	// distributed attack (CSF LF_DISTATTACK). The address still comes
+	// from the patterns.
+	Accounts []string `toml:"accounts"`
+	// Logins match successful logins with the account and the address:
+	// one account logging in from many addresses is likely compromised
+	// (CSF LF_DISTSMTP, LF_DISTFTP).
+	Logins []string `toml:"logins"`
 
 	Source   string `toml:"-"` // file the rule was loaded from
 	compiled []*regexp.Regexp
 	ignore   []*regexp.Regexp
+	accounts []*regexp.Regexp
+	logins   []*regexp.Regexp
 }
 
 type file struct {
@@ -174,6 +185,30 @@ func (r *Rule) Compile() error {
 		}
 		r.compiled = append(r.compiled, re)
 	}
+	r.accounts, r.logins = nil, nil
+	for _, p := range r.Accounts {
+		re, err := regexp.Compile(strings.ReplaceAll(p, "%IP%", IPMacro))
+		if err != nil {
+			add("accounts pattern %q: %v", p, err)
+		} else if re.SubexpIndex("user") < 0 {
+			add("accounts pattern %q must capture the account with (?P<user>...)", p)
+		} else {
+			r.accounts = append(r.accounts, re)
+		}
+	}
+	for _, p := range r.Logins {
+		re, err := regexp.Compile(strings.ReplaceAll(p, "%IP%", IPMacro))
+		if err != nil {
+			add("logins pattern %q: %v", p, err)
+		} else if re.SubexpIndex("user") < 0 || re.SubexpIndex("ip") < 0 {
+			add("logins pattern %q must capture the account with (?P<user>...) and the address with %%IP%%", p)
+		} else {
+			r.logins = append(r.logins, re)
+		}
+	}
+	if r.Action == "alert" && (len(r.Accounts) > 0 || len(r.Logins) > 0) {
+		add("accounts and logins are for ban rules")
+	}
 	r.ignore = nil
 	for _, p := range r.Ignore {
 		re, err := regexp.Compile(p)
@@ -264,6 +299,65 @@ func (r *Rule) BanPorts() []int {
 	sort.Ints(out)
 	return out
 }
+
+// MaxAccountLen caps account names kept from logs (attacker-chosen text).
+const MaxAccountLen = 128
+
+func account(s string) string {
+	s = strings.Map(func(r rune) rune {
+		if r < 32 || r == 127 {
+			return -1
+		}
+		return r
+	}, s)
+	s = strings.ToLower(strings.TrimSpace(s))
+	if len(s) > MaxAccountLen {
+		s = s[:MaxAccountLen]
+	}
+	return s
+}
+
+// Account returns the account of a failure line, or "" when the rule
+// cannot tell (or the line is not a failure of this rule).
+func (r *Rule) Account(line string) string {
+	for _, re := range r.accounts {
+		if m := re.FindStringSubmatch(line); m != nil {
+			return account(m[re.SubexpIndex("user")])
+		}
+	}
+	return ""
+}
+
+// Login matches a successful login of the rule's service.
+func (r *Rule) Login(line string) (netip.Addr, string, bool) {
+	if len(r.logins) == 0 {
+		return netip.Addr{}, "", false
+	}
+	for _, re := range r.ignore {
+		if re.MatchString(line) {
+			return netip.Addr{}, "", false
+		}
+	}
+	for _, re := range r.logins {
+		m := re.FindStringSubmatch(line)
+		if m == nil {
+			continue
+		}
+		p, err := lists.ParseIP(strings.Trim(m[re.SubexpIndex("ip")], "[]"))
+		user := account(m[re.SubexpIndex("user")])
+		if err != nil || !p.IsSingleIP() || user == "" {
+			continue
+		}
+		return p.Addr(), user, true
+	}
+	return netip.Addr{}, "", false
+}
+
+// HasAccounts reports whether the rule can tell accounts of failures.
+func (r *Rule) HasAccounts() bool { return len(r.accounts) > 0 }
+
+// HasLogins reports whether the rule recognises successful logins.
+func (r *Rule) HasLogins() bool { return len(r.logins) > 0 }
 
 // IsAlert reports whether the rule reports matches instead of banning.
 func (r *Rule) IsAlert() bool { return r.Action == "alert" }

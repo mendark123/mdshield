@@ -8,6 +8,7 @@ import (
 	"github.com/mendark123/mdshield/internal/update"
 	"log/slog"
 	"net"
+	"net/netip"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -35,6 +36,7 @@ type Daemon struct {
 	mu        sync.RWMutex
 	eng       *engine.Engine
 	tracker   *rules.Tracker
+	accounts  *rules.AccountTracker
 	mailer    alert.Mailer
 	protected *lists.Set
 	bySource  map[string][]*rules.Rule
@@ -60,7 +62,7 @@ func New(eng *engine.Engine, events *EventLog, version string) *Daemon {
 		events = NewEventLog(200, nil)
 	}
 	eng.Version = version
-	return &Daemon{eng: eng, tracker: rules.NewTracker(), reloadCh: make(chan struct{}, 1),
+	return &Daemon{eng: eng, tracker: rules.NewTracker(), accounts: rules.NewAccountTracker(), reloadCh: make(chan struct{}, 1),
 		feedCh: make(chan bool, 1), events: events, started: time.Now(), version: version}
 }
 
@@ -310,6 +312,7 @@ func (d *Daemon) process(ctx context.Context, lines <-chan tail.Line, done chan<
 			return
 		case <-tick.C:
 			d.tracker.GC(time.Now(), d.maxWindow)
+			d.accounts.GC(time.Now(), d.Engine().Cfg.Distributed.Window.Duration)
 			if err := d.refreshProtected(); err != nil {
 				slog.Warn("refreshing allow/ignore lists failed", "err", err)
 			}
@@ -345,6 +348,15 @@ func (d *Daemon) Handle(l tail.Line) {
 			}
 			continue
 		}
+		dist := d.Engine().Cfg.Distributed
+		if dist.Logins {
+			if addr, user, ok := r.Login(l.Text); ok {
+				if (prot == nil || !prot.Contains(addr)) && !dist.IgnoresUser(user) {
+					d.accountHit("login", r, user, addr, l.Text)
+				}
+				continue
+			}
+		}
 		addr, ok := r.Match(l.Text)
 		if !ok {
 			continue
@@ -352,6 +364,11 @@ func (d *Daemon) Handle(l tail.Line) {
 		if prot != nil && prot.Contains(addr) {
 			slog.Debug("match from protected address ignored", "rule", r.Name, "ip", addr)
 			continue
+		}
+		if dist.Failures {
+			if user := r.Account(l.Text); user != "" && !dist.IgnoresUser(user) {
+				d.accountHit("failure", r, user, addr, l.Text)
+			}
 		}
 		now := time.Now()
 		n := d.tracker.Hit(r.Name, addr, now, r.Window.Duration)
@@ -393,6 +410,87 @@ func (d *Daemon) Handle(l tail.Line) {
 			}
 		}
 	}
+}
+
+// accountHit counts an address for an account and bans the addresses of
+// a distributed attack ("failure") or of a compromised account ("login")
+// once the account reaches distributed.addresses distinct addresses.
+func (d *Daemon) accountHit(kind string, r *rules.Rule, user string, addr netip.Addr, line string) {
+	eng := d.Engine()
+	cfg := eng.Cfg
+	dist := cfg.Distributed
+	act, first := d.accounts.Hit(kind+"|"+r.Name+"|"+user, addr, time.Now(), dist.Window.Duration, dist.Addresses)
+	if len(act) == 0 {
+		return
+	}
+	name, what := "distributed-attack", fmt.Sprintf("account %s failed from %d+ addresses (%s)", user, dist.Addresses, r.Name)
+	if kind == "login" {
+		name, what = "compromised-account", fmt.Sprintf("account %s logged in from %d+ addresses (%s)", user, dist.Addresses, r.Name)
+	}
+	var ports []int
+	if cfg.Ban.PortOnly {
+		ports = r.BanPorts()
+	}
+	d.mu.RLock()
+	prot := d.protected
+	d.mu.RUnlock()
+	var banned, perm []string
+	for _, a := range act {
+		if prot != nil && prot.Contains(a) {
+			continue
+		}
+		res, err := eng.Ban(a, dist.Ban.Duration, name, what, ports...)
+		if err != nil {
+			slog.Error("ban failed", "ip", a, "rule", name, "err", err)
+			continue
+		}
+		if res.Already {
+			continue
+		}
+		d.tracker.Reset(r.Name, a)
+		if res.Permanent {
+			perm = append(perm, a.String())
+			slog.Warn("permanent ban", "ip", a, "rule", name, "bans", res.Count, "reason", what)
+		} else {
+			banned = append(banned, a.String())
+			slog.Warn("temporary ban", "ip", a, "rule", name, "duration", config.Duration{Duration: res.Duration}.String(),
+				"reason", what, "bans", res.Count, "blocked_on", state.Temp{Ports: res.Ports}.PortsText())
+		}
+	}
+	if !first {
+		return
+	}
+	all := make([]string, len(act))
+	for i, a := range act {
+		all[i] = a.String()
+	}
+	msg := "distributed attack"
+	if kind == "login" {
+		msg = "compromised account"
+	}
+	slog.Warn(msg, "rule", r.Name, "user", user, "addresses", len(act), "window", dist.Window.String())
+	if !dist.Alert {
+		return
+	}
+	var subject, body string
+	if kind == "login" {
+		subject = fmt.Sprintf("Account %s (%s) logged in from %d addresses: password probably stolen", user, r.Name, len(act))
+		body = fmt.Sprintf("The account %s logged in to %s (%s) from %d different addresses within %s.\n"+
+			"Its password is probably known to someone else: change it now, and check what the account sent or changed.\n\n"+
+			"Addresses: %s\nTemporarily banned: %s\nBanned permanently (repeat offenders): %s\n\n"+
+			"If the account really is used from many places, add it to ignore_users in [distributed].\n\nLast line:\n%s\n",
+			user, r.Name, r.Description, len(act), dist.Window, strings.Join(all, ", "), orNone(strings.Join(banned, ", ")),
+			orNone(strings.Join(perm, ", ")), line)
+	} else {
+		subject = fmt.Sprintf("Distributed attack on account %s (%s) from %d addresses", user, r.Name, len(act))
+		body = fmt.Sprintf("The account %s of %s (%s) failed to log in from %d different addresses within %s:\n"+
+			"a password guessing attack spread over many addresses, each under the rule's own threshold.\n\n"+
+			"Addresses: %s\nTemporarily banned: %s\nBanned permanently (repeat offenders): %s\n\n"+
+			"Further addresses that try this account are banned at once while the attack lasts.\n\nLast line:\n%s\n",
+			user, r.Name, r.Description, len(act), dist.Window, strings.Join(all, ", "), orNone(strings.Join(banned, ", ")),
+			orNone(strings.Join(perm, ", ")), line)
+	}
+	d.alert(subject, body)
 }
 
 // sysLoop starts one loop per system check, so a slow check (the first

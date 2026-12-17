@@ -21,6 +21,12 @@
 #               ports in sshd_config). With port_only = true in [ban] of
 #               mdshield.toml a temporary ban blocks the address only on
 #               these; without ports it blocks every port.
+#   accounts    patterns capturing the account, (?P<user>...), of a line the
+#               patterns matched: one account failing from many addresses
+#               is a distributed attack ([distributed] in mdshield.toml)
+#   logins      patterns for successful logins, capturing the account and
+#               %IP%: one account logging in from many addresses is likely
+#               compromised
 #
 # Try a rule against a real log before enabling it:
 #   mdshield test-rule sshd /var/log/secure
@@ -48,6 +54,15 @@ threshold   = 5
 window      = "10m"
 ban         = "1h"
 ports       = ["ssh"]
+accounts    = [
+  'Failed \S+ for (?:invalid user )?(?P<user>\S*) from ',
+  'Invalid user (?P<user>\S*) from ',
+  'User (?P<user>\S+) from \S+ not allowed because ',
+]
+# password logins only: keys are often shared by automation on many hosts
+logins      = [
+  'sshd(?:-session|-auth)?\[\d+\]: Accepted (?:password|keyboard-interactive/pam) for (?P<user>\S+) from %IP% port \d+',
+]
 
 [[rule]]
 name        = "sshd-preauth"

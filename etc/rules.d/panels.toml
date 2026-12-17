@@ -16,6 +16,7 @@ threshold   = 5
 window      = "10m"
 ban         = "1h"
 ports       = ["2082", "2083", "2086", "2087", "2095", "2096"]
+accounts    = ['^\S+ - (?P<user>\S+) \[']
 
 [[rule]]
 name        = "directadmin-login"
@@ -29,6 +30,7 @@ threshold   = 5
 window      = "10m"
 ban         = "1h"
 ports       = ["2222"]
+accounts    = ["Account '(?P<user>[^']*)'"]
 
 [[rule]]
 name        = "plesk-login"
@@ -56,3 +58,5 @@ threshold   = 5
 window      = "10m"
 ban         = "1h"
 ports       = ["10000", "20000"]
+accounts    = ['(?:Invalid|Non-existent) login as (?P<user>\S+) from ']
+logins      = ['(?:webmin|usermin)(?:\[\d+\])?: Successful login as (?P<user>\S+) from %IP%']

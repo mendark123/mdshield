@@ -13,6 +13,8 @@ threshold   = 5
 window      = "10m"
 ban         = "1h"
 ports       = ["21"]
+accounts    = ['Authentication failed for user \[(?P<user>.*)\]\s*$']
+logins      = ['pure-ftpd(?:\[\d+\])?: \((?:\?|[^@()\s]+)@%IP%\) \[INFO\] (?P<user>\S+) is now logged in\s*$']
 
 [[rule]]
 name        = "vsftpd"
@@ -27,6 +29,8 @@ threshold   = 5
 window      = "10m"
 ban         = "1h"
 ports       = ["21"]
+accounts    = ['\[pid \d+\] \[(?P<user>[^\]]*)\] FAIL LOGIN: ']
+logins      = ['\[pid \d+\] \[(?P<user>[^\]]+)\] OK LOGIN: Client "%IP%"']
 
 [[rule]]
 name        = "proftpd"
@@ -41,3 +45,5 @@ threshold   = 5
 window      = "10m"
 ban         = "1h"
 ports       = ["21"]
+accounts    = [' - USER (?P<user>\S+)(?: \(Login failed\)|: no such user found from )']
+logins      = ['proftpd\[\d+\]: \S+ \([^\[\s]*\[%IP%\]\) - USER (?P<user>\S+): Login successful']

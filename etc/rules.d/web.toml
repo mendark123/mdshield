@@ -64,6 +64,7 @@ threshold   = 5
 window      = "10m"
 ban         = "1h"
 ports       = ["80", "443"]
+accounts    = ['AH0161[78]: user (?P<user>[^:]*): ', 'user "(?P<user>[^"]*)":? (?:was not found in|password mismatch)']
 
 [[rule]]
 name        = "mdshield-web"
@@ -127,3 +128,4 @@ threshold   = 5
 window      = "10m"
 ban         = "1h"
 ports       = ["80", "443"]
+accounts    = ['Username: (?P<user>\S+?)\.?\s*$']

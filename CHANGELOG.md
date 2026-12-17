@@ -17,6 +17,16 @@
   the previous one. `mdshield dyndns add|remove|refresh`, and a "Host
   names" section on the Allowed page. `ignore = true` only protects the
   address from bans instead of allowing it
+- Distributed attacks and compromised accounts (`[distributed]`, CSF
+  `LF_DISTATTACK`, `LF_DISTSMTP`, `LF_DISTFTP`): one account failing from
+  10 addresses within an hour bans all of them, and every further address
+  that tries it while the attack lasts; one account logging in from 10
+  addresses (a stolen password) bans them and e-mails to change the
+  password. The number, the window, the ban and `ignore_users` are in the
+  configuration. Rules have new `accounts` and `logins` patterns; the
+  bundled rules have them for SSH, Dovecot, Postfix, Exim, Axigen, the FTP
+  servers, cPanel, DirectAdmin, Webmin, HTTP auth and Vaultwarden.
+  `mdshield test-rule` lists the accounts seen from the most addresses
 
 ## 0.5.18 (2026-12-17)
 

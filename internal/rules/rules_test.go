@@ -196,3 +196,32 @@ func TestBanPorts(t *testing.T) {
 		t.Fatal("no ports must mean every port")
 	}
 }
+
+func TestAccountTracker(t *testing.T) {
+	tr := NewAccountTracker()
+	now := time.Date(2026, 12, 17, 12, 0, 0, 0, time.UTC)
+	addr := func(i int) netip.Addr { return netip.AddrFrom4([4]byte{203, 0, 113, byte(i)}) }
+	for i := 1; i <= 2; i++ { // the same address again is not a new one
+		if act, _ := tr.Hit("failure|dovecot|bob", addr(1), now, time.Hour, 3); act != nil {
+			t.Fatal("triggered too early")
+		}
+	}
+	tr.Hit("failure|dovecot|bob", addr(2), now, time.Hour, 3)
+	tr.Hit("failure|dovecot|alice", addr(3), now, time.Hour, 3) // another account
+	act, first := tr.Hit("failure|dovecot|bob", addr(4), now.Add(time.Minute), time.Hour, 3)
+	if !first || fmt.Sprint(act) != "[203.0.113.1 203.0.113.2 203.0.113.4]" {
+		t.Fatalf("trigger: %v %v", act, first)
+	}
+	// while the attack lasts, each address that tries is acted on at once
+	if act, first := tr.Hit("failure|dovecot|bob", addr(9), now.Add(50*time.Minute), time.Hour, 3); first || fmt.Sprint(act) != "[203.0.113.9]" {
+		t.Fatalf("during the attack: %v %v", act, first)
+	}
+	// an hour without hits ends it; old addresses no longer count
+	if act, _ := tr.Hit("failure|dovecot|bob", addr(10), now.Add(3*time.Hour), time.Hour, 3); act != nil {
+		t.Fatalf("after the attack: %v", act)
+	}
+	tr.GC(now.Add(5*time.Hour), time.Hour)
+	if len(tr.accs) != 0 {
+		t.Fatalf("GC left %d", len(tr.accs))
+	}
+}

@@ -25,7 +25,8 @@ func TestMergeFromV010(t *testing.T) {
 	}
 	if strings.Join(added, " ") != "protection.lists_new_only ban.perm_expire ban.port_only integrity.report_updates "+
 		"load.enabled load.average load.level load.interval load.skip rbl.enabled rbl.interval rbl.addresses rbl.lists "+
-		"dyndns.interval dyndns.ignore paths.dyndns_list" {
+		"distributed.failures distributed.logins distributed.addresses distributed.window distributed.ban "+
+		"distributed.ignore_users distributed.alert dyndns.interval dyndns.ignore paths.dyndns_list" {
 		t.Fatalf("added %v", added)
 	}
 	for _, want := range []string{
@@ -46,7 +47,7 @@ func TestMergeFromV010(t *testing.T) {
 		}
 	}
 	// only lines were added
-	if strings.Count(out, "\n")-strings.Count(user, "\n") != 67 { // lists_new_only, perm_expire, port_only, report_updates, [load], [rbl], [dyndns], dyndns_list, with their comments
+	if strings.Count(out, "\n")-strings.Count(user, "\n") != 93 { // lists_new_only, perm_expire, port_only, report_updates, [load], [rbl], [distributed], [dyndns], dyndns_list, with their comments
 		t.Errorf("added %d lines", strings.Count(out, "\n")-strings.Count(user, "\n"))
 	}
 	c := config.Default()

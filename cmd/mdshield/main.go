@@ -947,10 +947,18 @@ func cmdTestRule(eng *engine.Engine, args []string) error {
 		hits    int
 		perIP   map[string]int
 		samples []string
+		// distinct addresses per account: failures and logins
+		fails, logins map[string]map[string]bool
 	}
 	res := make([]*result, len(rs))
 	for i := range res {
-		res[i] = &result{perIP: map[string]int{}}
+		res[i] = &result{perIP: map[string]int{}, fails: map[string]map[string]bool{}, logins: map[string]map[string]bool{}}
+	}
+	note := func(m map[string]map[string]bool, user, ip string) {
+		if m[user] == nil {
+			m[user] = map[string]bool{}
+		}
+		m[user][ip] = true
 	}
 	sc := bufio.NewScanner(f)
 	sc.Buffer(make([]byte, 64*1024), 1024*1024)
@@ -972,8 +980,14 @@ func cmdTestRule(eng *engine.Engine, args []string) error {
 				if m.IP.IsValid() {
 					key += " from " + m.IP.String()
 				}
+			} else if a, user, ok := r.Login(sc.Text()); ok {
+				note(res[i].logins, user, a.String())
+				continue
 			} else if a, ok := r.Match(sc.Text()); ok {
 				key = a.String()
+				if user := r.Account(sc.Text()); user != "" {
+					note(res[i].fails, user, a.String())
+				}
 			} else {
 				continue
 			}
@@ -1040,6 +1054,39 @@ func cmdTestRule(eng *engine.Engine, args []string) error {
 		fmt.Printf("  %d addresses reach the threshold (ignoring timing)\n", over)
 		for _, s := range x.samples {
 			fmt.Printf("  sample: %s\n", s)
+		}
+		need := eng.Cfg.Distributed.Addresses
+		for _, m := range []struct {
+			label string
+			accs  map[string]map[string]bool
+			has   bool
+		}{{"failed", x.fails, r.HasAccounts()}, {"logged in", x.logins, r.HasLogins()}} {
+			if !m.has {
+				continue
+			}
+			type acc struct {
+				user string
+				n    int
+			}
+			var accs []acc
+			for u, ips := range m.accs {
+				accs = append(accs, acc{u, len(ips)})
+			}
+			sort.Slice(accs, func(a, b int) bool {
+				return accs[a].n > accs[b].n || accs[a].n == accs[b].n && accs[a].user < accs[b].user
+			})
+			fmt.Printf("  accounts that %s: %d (distributed.addresses = %d)\n", m.label, len(accs), need)
+			for j, a := range accs {
+				if j == 5 {
+					fmt.Printf("    ... and %d more\n", len(accs)-5)
+					break
+				}
+				mark := ""
+				if a.n >= need {
+					mark = "  <- from enough addresses (ignoring timing)"
+				}
+				fmt.Printf("    %-38s %d %s%s\n", a.user, a.n, plural(a.n, "address", "addresses"), mark)
+			}
 		}
 	}
 	return nil

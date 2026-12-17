@@ -55,6 +55,7 @@ and an optional central panel manages several servers from one place.
 | `SMTP_BLOCK` | `protection.smtp_block` |
 | `LF_PERMBLOCK` | `[ban] perm_after`, `perm_window` |
 | `LF_SELECT`, `PORTS_*` | `[ban] port_only` + `ports` in each rule |
+| `LF_DISTATTACK`, `LF_DISTATTACK_UNIQ`, `LF_DISTFTP`, `LF_DISTSMTP` | `[distributed]` + `accounts` / `logins` in the rules |
 | `DYNDNS`, `DYNDNS_IGNORE`, `csf.dyndns` | `[dyndns] interval`, `ignore`, `dyndns.list` (`mdshield dyndns add`) |
 | `csf.blocklists` | `/etc/mdshield/blocklists.toml` |
 | advanced filters `tcp\|in\|d=22\|s=1.2.3.4` | the same syntax in `allow.list` / `deny.list` |
@@ -543,6 +544,37 @@ and check everything with `mdshield test-alert`. Only encrypted connections
 are used: a server that does not offer TLS gets no password. The address in
 `from` must be one the mail server lets you send as (often only the
 `smtp_user` address); the name before it may hold diacritics.
+
+## Distributed attacks and compromised accounts
+
+The rules count failures per address. Two attacks slip past that, and
+`[distributed]` (on by default) watches the **account** instead:
+
+- **distributed attack** (CSF `LF_DISTATTACK`): one account, say
+  `office@example.ro` or `root`, fails from many addresses, each staying
+  under its rule's threshold. When it fails from `addresses` (default 10)
+  distinct addresses within `window` (1h), all of them get a temporary ban
+  (`ban`, 1h), and so does every further address that tries the account
+  while the attack lasts.
+- **compromised account** (CSF `LF_DISTSMTP`, `LF_DISTFTP`): one account
+  logs in **successfully** from that many addresses: its password is most
+  likely stolen (a mailbox sending spam). The addresses are banned and the
+  alert says to change the password.
+
+Repeat offenders become permanent through `perm_after` in `[ban]`, as for
+any ban; with `port_only` the bans cover only the service's ports.
+Allow-listed and ignored addresses are never counted. Accounts that really
+are used from many places go in `ignore_users`. Each attack or compromised
+account is e-mailed once (`alert`).
+
+The bundled rules tell the accounts of SSH, Dovecot, Exim, Axigen,
+Pure-FTPd, vsftpd, ProFTPD, cPanel, DirectAdmin, Webmin, HTTP basic auth
+and Vaultwarden failures, and the successful logins of SSH (passwords only:
+keys are often shared by automation), Dovecot, Postfix SMTP AUTH, Exim,
+Axigen, the FTP servers and Webmin. In your own rules, `accounts` capture
+the account of a failure line with `(?P<user>...)`, and `logins` capture
+the account and `%IP%` of a successful login. `mdshield test-rule <rule>
+<log>` lists the accounts seen from the most addresses.
 
 ## Repeat offenders
 

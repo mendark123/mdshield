@@ -127,7 +127,10 @@ type RuleInfo struct {
 	Ban         string   `json:"ban"`
 	// On names the ports a ban blocks with ban.port_only ("ports 80, 443");
 	// empty when it blocks every port.
-	On       string   `json:"on,omitempty"`
+	On string `json:"on,omitempty"`
+	// Accounts says what the rule tells per account for [distributed]:
+	// "failures", "logins" or "failures and logins".
+	Accounts string   `json:"accounts,omitempty"`
 	Patterns []string `json:"patterns"`
 	Panels   []string `json:"panels"`
 }

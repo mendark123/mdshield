@@ -675,6 +675,14 @@ func (s *Server) rules(w http.ResponseWriter, r *http.Request) {
 		if ps := x.BanPorts(); e.Cfg.Ban.PortOnly && len(ps) > 0 && x.Ban.Duration != config.Permanent && !x.IsAlert() {
 			ri.On = state.Temp{Ports: ps}.PortsText()
 		}
+		switch {
+		case x.HasAccounts() && x.HasLogins():
+			ri.Accounts = "failures and logins"
+		case x.HasAccounts():
+			ri.Accounts = "failures"
+		case x.HasLogins():
+			ri.Accounts = "logins"
+		}
 		if src, ok := active[x.Name]; ok {
 			ri.Active, ri.Sources = true, src
 			ri.Warning = x.UnmetText(e.Cfg)

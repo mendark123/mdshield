@@ -14,6 +14,10 @@ threshold   = 5
 window      = "10m"
 ban         = "1h"
 ports       = ["25", "465", "587"]
+# Postfix does not log the account of a failure, only of a login.
+logins      = [
+  'postfix/(?:submission/|smtps/)?smtpd\[\d+\]: \w+: client=[^\[\s]+\[%IP%\](?::\d+)?, sasl_method=\S+, sasl_username=(?P<user>\S+)',
+]
 
 [[rule]]
 name        = "dovecot"
@@ -30,6 +34,8 @@ threshold   = 5
 window      = "10m"
 ban         = "1h"
 ports       = ["110", "143", "993", "995", "4190"]
+accounts    = ['\(auth failed, .*\buser=<(?P<user>[^>]*)>, method=']
+logins      = ['(?:imap|pop3|submission|managesieve)-login: (?:Info: )?Login: user=<(?P<user>[^>]+)>, method=\S+, rip=%IP%, lip=']
 
 [[rule]]
 name        = "exim-auth"
@@ -45,6 +51,9 @@ threshold   = 5
 window      = "10m"
 ban         = "1h"
 ports       = ["25", "465", "587"]
+accounts    = [': 535 Incorrect authentication data \(set_id=(?P<user>[^)\s]+)\)']
+# the account comes from Exim's own fields, before any the sender controls
+logins      = [' <= \S+ H=(?:[\w.-]+ )?(?:\([^()\s\[\]]*\) )?\[%IP%\](?::\d+)?(?: [A-Z]+=\S+)*? A=\w+:(?P<user>\S+)']
 
 [[rule]]
 name        = "axigen"
@@ -62,3 +71,5 @@ threshold   = 5
 window      = "1h"
 ban         = "1h"
 ports       = ["25", "110", "143", "465", "587", "993", "995", "80", "443", "8000", "8443", "9000", "9443"]
+accounts    = [';OP_FAIL;(?P<user>[^;]*);']
+logins      = ['^\d{4}-\d\d-\d\d [\d:]+ [+-]\d{4} \S+ \S+ SECURITY:[A-Z0-9_-]+;[0-9A-F]+;%IP%;\d+;OP_SUCCESS;(?P<user>[^;]+);']
