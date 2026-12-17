@@ -13,7 +13,8 @@
 - rules for what the confined daemon (`mdshield_t`) was seen doing on
   AlmaLinux 10: journalctl and systemctl, network sysctls and /sys,
   connections to the central panel, SMTP and HTTPS, name resolution, and
-  reading users' files in /tmp (directory watching). The domain stays
+  reading users' files in /tmp (directory watching), hashing programs of
+  every type (integrity) and Docker's files under /run. The domain stays
   permissive
 
 ## 0.5.16 (2026-12-16)

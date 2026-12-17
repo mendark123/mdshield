@@ -10,7 +10,7 @@
 # EL9/EL10 hosts. After a few days without new AVCs
 # (ausearch -m avc -c mdshield), remove the "permissive" line and rebuild.
 
-policy_module(mdshield, 0.1.2)
+policy_module(mdshield, 0.1.3)
 
 ########################################
 # Declarations
@@ -135,6 +135,13 @@ sysnet_dns_name_resolve(mdshield_t)
 
 # directory watching opens files users leave in /tmp to read their header
 userdom_read_user_tmp_files(mdshield_t)
+
+# integrity hashes every program in the watched paths, and many have a
+# type of their own (ldconfig_exec_t, rpmdb_exec_t, semanage_exec_t,
+# checkpolicy_exec_t...); Docker detection reads files under /run
+# (container_var_run_t). Read any file that is not security-sensitive;
+# /etc/shadow is covered by auth_read_shadow above.
+files_read_non_security_files(mdshield_t)
 
 # journal sources (journalctl) and service state / transient units
 # (systemctl, systemd-run) for updates and the testing rollback
