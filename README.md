@@ -11,7 +11,7 @@ It runs on plain servers and on hosting control panels (cPanel, DirectAdmin,
 Plesk, CyberPanel, CWP, InterWorx, Hestia, Webuzo), with Docker and Podman,
 and an optional central panel manages several servers from one place.
 
-> Status: stable (0.5.18). It replaces CSF, APF and BFD on
+> Status: stable (0.5.19). It replaces CSF, APF and BFD on
 > production servers; as with any firewall, use testing mode for the first
 > start and keep console access at hand.
 
@@ -22,7 +22,9 @@ and an optional central panel manages several servers from one place.
   Temporary bans expire in the kernel through set timeouts, with no cron jobs.
 - **CSF concepts admins already know:** allow/deny/ignore lists, temporary
   bans, `LF_PERMBLOCK`-style escalation, `CONNLIMIT`, `PORTFLOOD`,
-  `SYNFLOOD`, `SMTP_BLOCK`, testing mode and custom regex log rules.
+  `SYNFLOOD`, `SMTP_BLOCK`, `LF_SELECT` (bans on the attacked service's
+  ports only), `LF_DISTATTACK` / `LF_DISTSMTP` (distributed attacks and
+  compromised accounts), `DYNDNS`, testing mode and custom regex log rules.
 - **Hard to break:**
   - Written in Go with **no third-party dependencies**: memory-safe, with no
     supply chain to compromise.
@@ -823,12 +825,15 @@ internal/nft        ruleset rendering and atomic loading
 internal/engine     shared logic of the CLI, the daemon and the API
 internal/lists      allow/deny/ignore lists and advanced filters
 internal/state      temporary entries and ban history
-internal/rules      detection rules, RE2 matching, sliding-window counters
+internal/rules      detection rules, RE2 matching, per-address and per-account counters
 internal/daemon     log watching and banning (the lfd equivalent)
 internal/tail       file follower (rotation-safe) and journald follower
 internal/panel      control panel detection
 internal/hostenv    Docker/Podman and SELinux detection
 internal/feeds      blocklists and country data (download, parse, cache)
+internal/dyndns     host names allowed by their current address
+internal/rbl        DNS blacklist check of the server's addresses
+internal/audit      security check (mdshield audit)
 internal/qr         QR code generator for 2FA setup
 internal/systrack   process tracking, directory watch, connections, integrity, accounts
 internal/alert      e-mail through sendmail or SMTP

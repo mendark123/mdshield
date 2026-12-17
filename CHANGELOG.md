@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.19 (2026-12-17)
 
 ### New
 - Ban only the attacked service (`[ban] port_only`, CSF `LF_SELECT`, off by

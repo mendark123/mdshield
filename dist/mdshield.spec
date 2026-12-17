@@ -179,6 +179,12 @@ fi
 %config(noreplace) %attr(0640,root,mdshield-central) %{_sysconfdir}/mdshield-central/central.toml
 
 %changelog
+* Thu Dec 17 2026 mdshield maintainers - 0.5.19-1
+- Bans on the attacked service's ports only ([ban] port_only, ports in rules)
+- Allow by host name for dynamic IPs ([dyndns], dyndns.list, mdshield dyndns)
+- Distributed attacks and compromised accounts ([distributed], accounts
+  and logins patterns in rules)
+
 * Thu Dec 17 2026 mdshield maintainers - 0.5.18-1
 - High load alert ([load]), blacklist check ([rbl], off by default,
   mdshield rbl), security check (mdshield audit, Security check page)
