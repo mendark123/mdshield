@@ -231,7 +231,7 @@ type Accounts struct {
 type LoadAlert struct {
 	Enabled  bool     `toml:"enabled"`
 	Average  int      `toml:"average"`  // 1, 5 or 15 minutes
-	Level    float64  `toml:"level"`    // 0 = twice the number of CPUs
+	Level    int      `toml:"level"`    // 0 = twice the number of CPUs
 	Interval Duration `toml:"interval"` // how often to look
 	Skip     Duration `toml:"skip"`     // no new alert for this long
 }
@@ -455,7 +455,7 @@ func Default() *Config {
 				"/etc/crontab", "/etc/ssh/sshd_config", "/etc/pam.d", "/etc/profile.d"}},
 		Accounts: Accounts{Enabled: true, Interval: Duration{time.Minute}},
 		Load:     LoadAlert{Enabled: true, Average: 5, Interval: Duration{30 * time.Second}, Skip: Duration{time.Hour}},
-		RBL: RBL{Enabled: true, Interval: Duration{12 * time.Hour}, Addresses: []string{},
+		RBL: RBL{Enabled: false, Interval: Duration{12 * time.Hour}, Addresses: []string{},
 			Lists: append([]string(nil), DefaultRBLs...)},
 		Paths: Paths{
 			RulesDir:   "/etc/mdshield/rules.d",

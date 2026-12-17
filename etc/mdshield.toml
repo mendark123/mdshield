@@ -277,14 +277,16 @@ interval = "30s"
 skip     = "1h"
 
 # ---------------------------------------------------------------------------
-# Blacklist check (CSF RBLCheck): are this server's public IPv4 addresses
-# on DNS blacklists (spam)? Checked every "interval"; an e-mail when an
-# address gets listed or delisted. Run it now: mdshield rbl.
+# Blacklist check (CSF RBLCheck), OFF by default: are this server's public
+# IPv4 addresses on DNS blacklists (spam)? Checked every "interval"; an
+# e-mail when an address gets listed or delisted. Run it now: mdshield rbl.
+# "lists" are the blacklists asked: remove one to stop asking it, add any
+# DNS blacklist zone (e.g. "dnsbl.sorbs.net") to ask it too.
 # A server behind NAT has no public address of its own: put it in
 # "addresses". Spamhaus refuses queries sent through public resolvers
 # (8.8.8.8, 1.1.1.1); the check says so instead of reporting a listing.
 [rbl]
-enabled   = true
+enabled   = false
 interval  = "12h"
 addresses = []
 lists     = ["zen.spamhaus.org", "b.barracudacentral.org", "bl.spamcop.net",

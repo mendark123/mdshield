@@ -34,7 +34,7 @@ func TestMergeFromV010(t *testing.T) {
 		"# apply to every packet.\nlists_new_only  = false\n\n# Maximum concurrent connections",
 		"# addresses you blocked yourself never do.\nperm_expire = \"0\"\n",
 		"[load]\nenabled  = true", // a new section comes whole, with its comments
-		"[rbl]\nenabled   = true",
+		"[rbl]\nenabled   = false",
 		"# cyberpanel | cwp | interworx | hestia. Panel-specific", // comments of existing settings are not touched
 	} {
 		if !strings.Contains(out, want) {
@@ -42,7 +42,7 @@ func TestMergeFromV010(t *testing.T) {
 		}
 	}
 	// only lines were added
-	if strings.Count(out, "\n")-strings.Count(user, "\n") != 44 { // lists_new_only, perm_expire, report_updates, [load], [rbl], with their comments
+	if strings.Count(out, "\n")-strings.Count(user, "\n") != 46 { // lists_new_only, perm_expire, report_updates, [load], [rbl], with their comments
 		t.Errorf("added %d lines", strings.Count(out, "\n")-strings.Count(user, "\n"))
 	}
 	c := config.Default()

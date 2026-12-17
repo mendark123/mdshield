@@ -85,7 +85,8 @@ var titles = map[string]string{
 	"alerts": "Alerts", "docker": "Docker", "countries": "Countries",
 	"process_tracking": "Processes", "dir_watch": "Directory watch",
 	"connection_tracking": "Connections", "integrity": "Integrity",
-	"accounts": "Accounts", "paths": "Paths", "web": "Web interface", "central": "Central panel",
+	"accounts": "Accounts", "load": "High load", "rbl": "Blacklists",
+	"paths": "Paths", "web": "Web interface", "central": "Central panel",
 }
 
 var choices = map[string][]string{
@@ -99,6 +100,7 @@ var lineLists = map[string]bool{
 	"process_tracking.ignore_exe": true, "process_tracking.ignore_cmd": true,
 	"dir_watch.paths": true, "dir_watch.ignore": true,
 	"integrity.paths": true, "integrity.ignore": true,
+	"rbl.addresses": true, "rbl.lists": true,
 }
 
 // tables lists the settings that are lists of tables, edited only in the text.

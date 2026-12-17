@@ -35,9 +35,9 @@ var CPUs = runtime.NumCPU
 
 // LoadLevel is the level that triggers an alert: the configured one, or
 // twice the number of CPUs.
-func LoadLevel(level float64) float64 {
+func LoadLevel(level int) float64 {
 	if level > 0 {
-		return level
+		return float64(level)
 	}
 	return float64(2 * CPUs())
 }
@@ -145,13 +145,13 @@ func memInfo() (total, avail float64) {
 
 // CheckLoad reports a high load: the load average over average minutes
 // (1, 5 or 15) at or above level. The report lists the busiest processes.
-func CheckLoad(average int, level float64) (Finding, bool) {
+func CheckLoad(average, levelSetting int) (Finding, bool) {
 	l, err := LoadAvg()
 	if err != nil {
 		return Finding{}, false
 	}
 	idx := map[int]int{1: 0, 5: 1, 15: 2}[average]
-	level = LoadLevel(level)
+	level := LoadLevel(levelSetting)
 	if l[idx] < level {
 		return Finding{}, false
 	}

@@ -632,10 +632,12 @@ seconds); then no new alert for `skip` (1h). `level = 0` means twice the
 number of CPUs. The load shows on the server page; a server over its level
 needs a look in the panel.
 
-**Blacklists** (`[rbl]`, on by default; CSF RBLCheck): every 12 hours the
-server's public IPv4 addresses are looked up on DNS blacklists (Spamhaus
-ZEN, Barracuda, SpamCop, PSBL, Mailspike, UCEPROTECT level 1, NiX Spam,
-DroneBL, s5h). An e-mail comes when an address gets listed or delisted; a
+**Blacklists** (`[rbl]`, off by default; CSF RBLCheck): with `enabled =
+true`, every 12 hours the server's public IPv4 addresses are looked up on
+the DNS blacklists in `lists` (by default Spamhaus ZEN, Barracuda, SpamCop,
+PSBL, Mailspike, UCEPROTECT level 1, NiX Spam, DroneBL, s5h): remove a list
+to stop asking it, add any DNS blacklist zone to ask it too. Both are on
+the Configuration page (Blacklists). An e-mail comes when an address gets listed or delisted; a
 listing shows on the server page, on the Security check page and in the
 panel (the server needs a look). `mdshield rbl` checks now. A server behind
 NAT has no public address of its own: put it in `addresses`. Spamhaus does
