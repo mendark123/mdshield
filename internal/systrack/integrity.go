@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/mendark123/mdshield/internal/config"
 	"github.com/mendark123/mdshield/internal/lists"
@@ -489,6 +490,7 @@ func updateReport(since int64) (Finding, bool) {
 	}
 	sinceSec := since / 1e9
 	var pkgs []string
+	var first, last int64 // install times of the update
 	for _, line := range strings.Split(string(out), "\n") {
 		t, name, ok := strings.Cut(strings.TrimSpace(line), " ")
 		if !ok {
@@ -496,6 +498,10 @@ func updateReport(since int64) (Finding, bool) {
 		}
 		if n, err := strconv.ParseInt(t, 10, 64); err == nil && n > sinceSec {
 			pkgs = append(pkgs, name)
+			if first == 0 || n < first {
+				first = n
+			}
+			last = max(last, n)
 		}
 	}
 	if len(pkgs) == 0 {
@@ -503,7 +509,11 @@ func updateReport(since int64) (Finding, bool) {
 	}
 	sort.Strings(pkgs)
 	var b strings.Builder
-	fmt.Fprintf(&b, "Packages installed or updated (%d):\n", len(pkgs))
+	when := time.Unix(first, 0).Format("Mon, 02 Jan 2006 15:04")
+	if last-first >= 60 {
+		when += " to " + time.Unix(last, 0).Format("15:04")
+	}
+	fmt.Fprintf(&b, "Updated: %s\n\nPackages installed or updated (%d):\n", when, len(pkgs))
 	for _, p := range pkgs {
 		fmt.Fprintf(&b, "  %s\n", p)
 	}
@@ -516,10 +526,15 @@ func updateReport(since int64) (Finding, bool) {
 		restart = true
 		fmt.Fprintf(&b, "\nThe %s.\n", why)
 	}
-	if restart {
+	switch boot := bootUnix(); {
+	case restart:
 		b.WriteString("\nRestart the server to use the updates.\n")
-	} else {
-		b.WriteString("\nNo restart needed for the kernel.\n")
+	case boot > last:
+		// the report comes at the first check after a reboot
+		fmt.Fprintf(&b, "\nNo restart needed: the server was restarted after the update (started %s) and runs the updated kernel and libraries.\n",
+			time.Unix(boot, 0).Format("Mon, 02 Jan 2006 15:04"))
+	default:
+		b.WriteString("\nNo restart needed: no kernel or core library (glibc, systemd, dbus, openssl...) was updated.\n")
 	}
 	reason := fmt.Sprintf("%d %s updated", len(pkgs), plural(len(pkgs), "package", "packages"))
 	if restart {

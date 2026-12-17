@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### System integrity
+- update report: says when the update happened, and why no restart is
+  needed: either the server was already restarted after the update (the
+  report then comes at the first check after boot), or no kernel or core
+  library was updated. "No restart needed for the kernel" read as if a
+  restart might still be due for something else
+
 ### SELinux module
 - rules for what the confined daemon (`mdshield_t`) was seen doing on
   AlmaLinux 10: journalctl and systemctl, network sysctls and /sys,

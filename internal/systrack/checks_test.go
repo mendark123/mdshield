@@ -260,3 +260,35 @@ func TestNeedsRestarting(t *testing.T) {
 		t.Fatal("updates before boot need no restart")
 	}
 }
+
+func TestUpdateReportAfterReboot(t *testing.T) {
+	saveQ, saveN, saveK, saveB := rpmQuery, needsRestarting, runningKernel, bootUnix
+	defer func() { rpmQuery, needsRestarting, runningKernel, bootUnix = saveQ, saveN, saveK, saveB }()
+	rpmQuery = func(qf string, names ...string) ([]byte, error) {
+		if len(names) > 0 {
+			return []byte("1765100000 6.12.0-264.27.1.el10_3.x86_64\n"), nil
+		}
+		return []byte("1765100000 glibc-2.39-147.el10.x86_64\n1765100030 kernel-core-6.12.0-264.27.1.el10_3.x86_64\n"), nil
+	}
+	needsRestarting = func() (string, bool) { return "", false }
+	runningKernel = func() string { return "6.12.0-264.27.1.el10_3.x86_64" }
+	bootUnix = func() int64 { return 1_765_100_600 } // rebooted 10 minutes later
+	f, ok := updateReport(1_765_000_000 * 1e9)
+	if !ok || strings.Contains(f.Reason, "restart needed") {
+		t.Fatalf("%+v", f)
+	}
+	if !strings.Contains(f.Detail, "restarted after the update") || !strings.Contains(f.Detail, "Updated: ") {
+		t.Errorf("detail:\n%s", f.Detail)
+	}
+	bootUnix = func() int64 { return 1_765_000_000 } // booted before, nothing core
+	rpmQuery = func(qf string, names ...string) ([]byte, error) {
+		if len(names) > 0 {
+			return []byte("1764000000 6.12.0-264.27.1.el10_3.x86_64\n"), nil
+		}
+		return []byte("1765100000 nss-3.124.0-7.el10_2.x86_64\n"), nil
+	}
+	f, _ = updateReport(1_765_000_000 * 1e9)
+	if !strings.Contains(f.Detail, "no kernel or core library") {
+		t.Errorf("detail:\n%s", f.Detail)
+	}
+}
