@@ -23,7 +23,8 @@ func TestMergeFromV010(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Join(added, " ") != "protection.lists_new_only ban.perm_expire integrity.report_updates" {
+	if strings.Join(added, " ") != "protection.lists_new_only ban.perm_expire integrity.report_updates "+
+		"load.enabled load.average load.level load.interval load.skip rbl.enabled rbl.interval rbl.addresses rbl.lists" {
 		t.Fatalf("added %v", added)
 	}
 	for _, want := range []string{
@@ -32,6 +33,8 @@ func TestMergeFromV010(t *testing.T) {
 		"syn_flood_burst = 150\n\n# Check blocklists and countries only for the first packet",
 		"# apply to every packet.\nlists_new_only  = false\n\n# Maximum concurrent connections",
 		"# addresses you blocked yourself never do.\nperm_expire = \"0\"\n",
+		"[load]\nenabled  = true", // a new section comes whole, with its comments
+		"[rbl]\nenabled   = true",
 		"# cyberpanel | cwp | interworx | hestia. Panel-specific", // comments of existing settings are not touched
 	} {
 		if !strings.Contains(out, want) {
@@ -39,7 +42,7 @@ func TestMergeFromV010(t *testing.T) {
 		}
 	}
 	// only lines were added
-	if strings.Count(out, "\n")-strings.Count(user, "\n") != 19 { // lists_new_only, perm_expire, report_updates, with their comments
+	if strings.Count(out, "\n")-strings.Count(user, "\n") != 44 { // lists_new_only, perm_expire, report_updates, [load], [rbl], with their comments
 		t.Errorf("added %d lines", strings.Count(out, "\n")-strings.Count(user, "\n"))
 	}
 	c := config.Default()

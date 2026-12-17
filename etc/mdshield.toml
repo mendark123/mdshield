@@ -267,6 +267,31 @@ enabled  = true
 interval = "1m"
 
 # ---------------------------------------------------------------------------
+# High load alert (CSF PT_LOAD): an e-mail with the busiest processes when
+# the load average reaches a level, then none for "skip".
+[load]
+enabled  = true
+average  = 5       # load average over 1, 5 or 15 minutes
+level    = 0       # alert at this load; 0 = twice the number of CPUs
+interval = "30s"
+skip     = "1h"
+
+# ---------------------------------------------------------------------------
+# Blacklist check (CSF RBLCheck): are this server's public IPv4 addresses
+# on DNS blacklists (spam)? Checked every "interval"; an e-mail when an
+# address gets listed or delisted. Run it now: mdshield rbl.
+# A server behind NAT has no public address of its own: put it in
+# "addresses". Spamhaus refuses queries sent through public resolvers
+# (8.8.8.8, 1.1.1.1); the check says so instead of reporting a listing.
+[rbl]
+enabled   = true
+interval  = "12h"
+addresses = []
+lists     = ["zen.spamhaus.org", "b.barracudacentral.org", "bl.spamcop.net",
+             "psbl.surriel.com", "bl.mailspike.net", "dnsbl-1.uceprotect.net",
+             "ix.dnsbl.manitu.net", "dnsbl.dronebl.org", "all.s5h.net"]
+
+# ---------------------------------------------------------------------------
 # Port knocking (CSF PORTKNOCKING) - OFF unless you add a section below.
 #
 # The protected port stays CLOSED for everyone (scanners do not even see

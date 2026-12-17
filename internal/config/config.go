@@ -109,6 +109,8 @@ type Config struct {
 	ConnTrack  ConnTrack   `toml:"connection_tracking"`
 	Integrity  Integrity   `toml:"integrity"`
 	Accounts   Accounts    `toml:"accounts"`
+	Load       LoadAlert   `toml:"load"`
+	RBL        RBL         `toml:"rbl"`
 	Knock      []Knock     `toml:"port_knocking"`
 	Paths      Paths       `toml:"paths"`
 	Web        Web         `toml:"web"`
@@ -224,6 +226,31 @@ type Accounts struct {
 	Enabled  bool     `toml:"enabled"`
 	Interval Duration `toml:"interval"`
 }
+
+// LoadAlert alerts on a high load average (CSF PT_LOAD).
+type LoadAlert struct {
+	Enabled  bool     `toml:"enabled"`
+	Average  int      `toml:"average"`  // 1, 5 or 15 minutes
+	Level    float64  `toml:"level"`    // 0 = twice the number of CPUs
+	Interval Duration `toml:"interval"` // how often to look
+	Skip     Duration `toml:"skip"`     // no new alert for this long
+}
+
+// RBL checks the server's public addresses against DNS blacklists
+// (CSF RBLCheck).
+type RBL struct {
+	Enabled   bool     `toml:"enabled"`
+	Interval  Duration `toml:"interval"`
+	Addresses []string `toml:"addresses"` // extra (public address behind NAT)
+	Lists     []string `toml:"lists"`
+}
+
+// DefaultRBLs are DNS blacklists that answer queries from any resolver
+// without registration (Spamhaus refuses queries from public resolvers
+// such as 8.8.8.8; the check reports that instead of a listing).
+var DefaultRBLs = []string{"zen.spamhaus.org", "b.barracudacentral.org", "bl.spamcop.net",
+	"psbl.surriel.com", "bl.mailspike.net", "dnsbl-1.uceprotect.net", "ix.dnsbl.manitu.net",
+	"dnsbl.dronebl.org", "all.s5h.net"}
 
 // Knock protects a port with a knock sequence (CSF PORTKNOCKING).
 type Knock struct {
@@ -427,6 +454,9 @@ func Default() *Config {
 				"/etc/ld.so.preload", "/etc/ld.so.conf", "/etc/ld.so.conf.d", "/etc/cron.d",
 				"/etc/crontab", "/etc/ssh/sshd_config", "/etc/pam.d", "/etc/profile.d"}},
 		Accounts: Accounts{Enabled: true, Interval: Duration{time.Minute}},
+		Load:     LoadAlert{Enabled: true, Average: 5, Interval: Duration{30 * time.Second}, Skip: Duration{time.Hour}},
+		RBL: RBL{Enabled: true, Interval: Duration{12 * time.Hour}, Addresses: []string{},
+			Lists: append([]string(nil), DefaultRBLs...)},
 		Paths: Paths{
 			RulesDir:   "/etc/mdshield/rules.d",
 			AllowList:  "/etc/mdshield/allow.list",
@@ -828,6 +858,28 @@ func (c *Config) Validate() error {
 	}
 	if c.Accounts.Interval.Duration < 10*time.Second {
 		add("accounts.interval must be at least 10s")
+	}
+	if c.Load.Average != 1 && c.Load.Average != 5 && c.Load.Average != 15 {
+		add("load.average must be 1, 5 or 15 (minutes)")
+	}
+	if c.Load.Level < 0 {
+		add("load.level must be >= 0 (0 = twice the number of CPUs)")
+	}
+	if c.Load.Interval.Duration < 5*time.Second {
+		add("load.interval must be at least 5s")
+	}
+	if c.RBL.Interval.Duration < time.Hour {
+		add("rbl.interval must be at least 1h (blacklists limit how often you may ask)")
+	}
+	for _, a := range c.RBL.Addresses {
+		if ip, err := netip.ParseAddr(a); err != nil || !ip.Is4() {
+			add("rbl.addresses: %q is not an IPv4 address", a)
+		}
+	}
+	for _, l := range c.RBL.Lists {
+		if !strings.Contains(l, ".") || strings.ContainsAny(l, " /:") {
+			add("rbl.lists: %q is not a DNS zone", l)
+		}
 	}
 	if c.Central.Enabled {
 		if u, err := url.Parse(c.Central.URL); err != nil || u.Scheme != "https" || u.Host == "" {

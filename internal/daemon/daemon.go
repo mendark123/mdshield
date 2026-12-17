@@ -24,6 +24,7 @@ import (
 	"github.com/mendark123/mdshield/internal/hostenv"
 	"github.com/mendark123/mdshield/internal/lists"
 	"github.com/mendark123/mdshield/internal/panel"
+	"github.com/mendark123/mdshield/internal/rbl"
 	"github.com/mendark123/mdshield/internal/rules"
 	"github.com/mendark123/mdshield/internal/systrack"
 	"github.com/mendark123/mdshield/internal/tail"
@@ -444,6 +445,21 @@ func (d *Daemon) sysLoop(ctx context.Context) {
 				d.systemAlert(f) // reported once: the baseline moves on
 			}
 		})
+	every(func(c *config.Config) bool { return c.RBL.Enabled },
+		func(c *config.Config) time.Duration { return c.RBL.Interval.Duration },
+		d.checkRBL)
+	var lastLoad time.Time
+	every(func(c *config.Config) bool { return c.Load.Enabled },
+		func(c *config.Config) time.Duration { return c.Load.Interval.Duration },
+		func(c *config.Config) {
+			if time.Since(lastLoad) < c.Load.Skip.Duration {
+				return
+			}
+			if f, ok := systrack.CheckLoad(c.Load.Average, c.Load.Level); ok {
+				lastLoad = time.Now()
+				d.systemAlert(f)
+			}
+		})
 	every(func(c *config.Config) bool { return c.Accounts.Enabled },
 		func(c *config.Config) time.Duration { return c.Accounts.Interval.Duration },
 		func(c *config.Config) {
@@ -456,6 +472,59 @@ func (d *Daemon) sysLoop(ctx context.Context) {
 			}
 		})
 	<-ctx.Done()
+}
+
+// checkRBL checks the public addresses against the blacklists, unless
+// done within the interval (a restart does not ask again), and reports
+// new listings and delistings.
+func (d *Daemon) checkRBL(cfg *config.Config) {
+	path := filepath.Join(cfg.Paths.StateDir, "rbl.json")
+	prev := rbl.Load(path)
+	if time.Since(prev.Checked) < cfg.RBL.Interval.Duration {
+		return
+	}
+	addrs := rbl.Public(cfg.RBL.Addresses)
+	var cur rbl.Report
+	if len(addrs) == 0 {
+		cur = rbl.Report{Checked: time.Now()}
+	} else {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+		cur = rbl.Check(ctx, rbl.DefaultResolver, addrs, cfg.RBL.Lists)
+		cancel()
+	}
+	if err := rbl.Save(path, cur); err != nil {
+		slog.Warn("saving the blacklist check failed", "err", err)
+	}
+	if f, ok := rblFinding(prev, cur); ok {
+		d.systemAlert(f)
+	}
+}
+
+// rblFinding describes what changed between two blacklist checks.
+func rblFinding(prev, cur rbl.Report) (systrack.Finding, bool) {
+	added, removed := rbl.Changes(prev, cur)
+	if len(added)+len(removed) == 0 {
+		return systrack.Finding{}, false
+	}
+	var parts []string
+	var b strings.Builder
+	for _, x := range added {
+		parts = append(parts, fmt.Sprintf("%s listed on %s", x.Addr, x.List))
+		fmt.Fprintf(&b, "NEW      %s is now listed on %s\n", x.Addr, x.List)
+	}
+	for _, x := range removed {
+		parts = append(parts, fmt.Sprintf("%s removed from %s", x.Addr, x.List))
+		fmt.Fprintf(&b, "REMOVED  %s is no longer listed on %s\n", x.Addr, x.List)
+	}
+	reason := "blacklist: " + parts[0]
+	if len(parts) > 1 {
+		reason += fmt.Sprintf(" (and %d more)", len(parts)-1)
+	}
+	b.WriteString("\n" + rbl.Text(cur))
+	if len(added) > 0 {
+		b.WriteString("\nA listing usually means mail from this server was reported as spam. Check what sent it (a compromised account, a script), stop it, then ask each list for removal (the link in its reason).\n")
+	}
+	return systrack.Finding{Kind: "rbl", User: "root", Reason: reason, Detail: b.String(), Key: "rbl"}, true
 }
 
 // connectionLimit bans addresses holding more connections than allowed
@@ -494,7 +563,7 @@ func (d *Daemon) connectionLimit(cfg *config.Config) {
 
 func (d *Daemon) systemAlert(f systrack.Finding) {
 	attrs := []any{"kind", f.Kind, "user", f.User}
-	if f.Kind == "updates" {
+	if f.Kind == "updates" || f.Kind == "load" || f.Kind == "rbl" {
 		attrs = attrs[:2]
 	} else if f.Kind == "file" || f.Kind == "integrity" {
 		attrs = append(attrs, "path", f.Path)
@@ -514,8 +583,15 @@ func (d *Daemon) systemAlert(f systrack.Finding) {
 	if !cfg.Alerts.OnSystem || !d.limiter.allow("system", cfg.Alerts.MaxPerHour) {
 		return
 	}
-	if f.Kind == "updates" {
+	switch f.Kind {
+	case "updates":
 		d.alert(f.Summary(), f.Detail+fmt.Sprintf("\nTime: %s\n\nThis report is informational: report_updates in [integrity].\n", time.Now().Format(time.RFC1123)))
+		return
+	case "load":
+		d.alert(f.Summary(), f.Detail+fmt.Sprintf("\nTime: %s\n\nNo new load alert for %s ([load] skip).\n", time.Now().Format(time.RFC1123), cfg.Load.Skip))
+		return
+	case "rbl":
+		d.alert(f.Summary(), f.Detail+fmt.Sprintf("\nTime: %s\n", time.Now().Format(time.RFC1123)))
 		return
 	}
 	body := fmt.Sprintf("Finding: %s\nUser:    %s (uid %d)\n", f.Reason, f.User, f.UID)

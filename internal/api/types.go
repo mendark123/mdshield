@@ -4,6 +4,7 @@
 package api
 
 import (
+	"github.com/mendark123/mdshield/internal/rbl"
 	"github.com/mendark123/mdshield/internal/update"
 	"time"
 
@@ -43,6 +44,19 @@ type StatusResponse struct {
 	DaemonSince  time.Time    `json:"daemon_since"`
 	Conflicts    []string     `json:"conflicts,omitempty"` // other firewalls running or enabled
 	Update       *update.Info `json:"update,omitempty"`
+	Load         [3]float64   `json:"load"` // 1, 5, 15 minute load average
+	CPUs         int          `json:"cpus"`
+	LoadLevel    float64      `json:"load_level,omitempty"` // alert level, when [load] is on
+	RBL          *RBLStatus   `json:"rbl,omitempty"`
+}
+
+// RBLStatus is the last blacklist check.
+type RBLStatus struct {
+	Checked time.Time    `json:"checked"`
+	Addrs   []string     `json:"addrs"`
+	Lists   int          `json:"lists"`
+	Listed  []rbl.Result `json:"listed,omitempty"`
+	Refused []string     `json:"refused,omitempty"` // lists that refused the query
 }
 
 type ListEntry struct {

@@ -47,7 +47,7 @@ func (f Finding) Summary() string {
 		return fmt.Sprintf("%s: %s (owner %s)", f.Reason, f.Path, f.User)
 	case "integrity":
 		return fmt.Sprintf("%s: %s", f.Reason, f.Path)
-	case "account", "updates":
+	case "account", "updates", "load", "rbl":
 		return f.Reason
 	}
 	s := fmt.Sprintf("%s: pid %d user %s exe %s", f.Reason, f.PID, f.User, f.Exe)

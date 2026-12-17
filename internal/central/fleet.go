@@ -1,6 +1,7 @@
 package central
 
 import (
+	"fmt"
 	"sort"
 	"strings"
 	"time"
@@ -21,6 +22,12 @@ func (n nodeRow) Notes() []string {
 		if u := st.Update; u != nil && u.Available != "" && !u.Running {
 			out = append(out, "Update to "+u.Available)
 		}
+		if st.RBL != nil && len(st.RBL.Listed) > 0 {
+			out = append(out, "Listed on "+st.RBL.Listed[0].List)
+		}
+		if st.LoadLevel > 0 && st.Load[1] >= st.LoadLevel {
+			out = append(out, fmt.Sprintf("High load (%.1f)", st.Load[1]))
+		}
 	}
 	return out
 }
@@ -31,7 +38,7 @@ func (n nodeRow) Attention() bool { return len(n.Notes()) > 0 }
 // Tone is the color class of the server's tile and dot: its state, but
 // st-off when another firewall runs, st-note for an update only.
 func (n nodeRow) Tone() string {
-	if n.Status != nil && len(n.Status.Conflicts) > 0 {
+	if st := n.Status; st != nil && (len(st.Conflicts) > 0 || (st.RBL != nil && len(st.RBL.Listed) > 0)) {
 		return "st-off"
 	}
 	if n.StateName == "ok" && n.Attention() {

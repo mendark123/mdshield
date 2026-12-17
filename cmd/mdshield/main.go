@@ -28,6 +28,7 @@ import (
 	"github.com/mendark123/mdshield/internal/lists"
 	"github.com/mendark123/mdshield/internal/nft"
 	"github.com/mendark123/mdshield/internal/panel"
+	"github.com/mendark123/mdshield/internal/rbl"
 	"github.com/mendark123/mdshield/internal/rules"
 	"github.com/mendark123/mdshield/internal/state"
 	"github.com/mendark123/mdshield/internal/systrack"
@@ -65,6 +66,7 @@ Addresses (IP or CIDR, or a CSF-style filter such as tcp|in|d=22|s=1.2.3.4):
 
 Blocklists and countries:
   update-lists                   download blocklists and country data now
+  rbl                            check this server's public addresses on DNS blacklists now
   lists                          show blocklists and country blocking
 
 System checks:
@@ -190,6 +192,8 @@ func run(cfgPath, cmd string, args []string) error {
 	switch cmd {
 	case "update-lists":
 		return cmdUpdateLists(eng)
+	case "rbl":
+		return cmdRBL(eng)
 	case "integrity":
 		return cmdIntegrity(eng, args)
 	case "lists":
@@ -595,6 +599,25 @@ func countText(addrs, filters int) string {
 		s += fmt.Sprintf(", %d %s", filters, plural(filters, "filter", "filters"))
 	}
 	return s
+}
+
+func cmdRBL(eng *engine.Engine) error {
+	c := eng.Cfg
+	addrs := rbl.Public(c.RBL.Addresses)
+	if len(addrs) == 0 {
+		fmt.Print(rbl.Text(rbl.Report{}))
+		return nil
+	}
+	fmt.Printf("Checking %s on %d blacklists...\n", strings.Join(addrs, ", "), len(c.RBL.Lists))
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+	r := rbl.Check(ctx, rbl.DefaultResolver, addrs, c.RBL.Lists)
+	fmt.Print(rbl.Text(r))
+	if c.RBL.Enabled {
+		// the daemon reports changes against this check from now on
+		rbl.Save(filepath.Join(c.Paths.StateDir, "rbl.json"), r)
+	}
+	return nil
 }
 
 func cmdIgnore(eng *engine.Engine, args []string) error {

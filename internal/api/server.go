@@ -25,7 +25,9 @@ import (
 	"github.com/mendark123/mdshield/internal/hostenv"
 	"github.com/mendark123/mdshield/internal/lists"
 	"github.com/mendark123/mdshield/internal/panel"
+	"github.com/mendark123/mdshield/internal/rbl"
 	"github.com/mendark123/mdshield/internal/rules"
+	"github.com/mendark123/mdshield/internal/systrack"
 )
 
 // WebGroup is the system group of the web interface service.
@@ -211,12 +213,37 @@ func (s *Server) status(w http.ResponseWriter, r *http.Request) {
 	}
 	host, _ := os.Hostname()
 	d, why := hostenv.Docker(e.Cfg)
+	load, _ := systrack.LoadAvg()
+	level := 0.0
+	if e.Cfg.Load.Enabled {
+		level = systrack.LoadLevel(e.Cfg.Load.Level)
+	}
 	reply(w, StatusResponse{Status: st, Version: s.version, Hostname: host,
 		Panel: panel.Detect(e.Cfg.General.Panel), Docker: d, DockerReason: why,
 		SELinux: hostenv.SELinuxSummary(), ConfigPath: e.CfgPath, DaemonSince: s.host.Started(),
 		ProcTracking: e.Cfg.Process.Enabled, ProcKill: e.Cfg.Process.Kill,
 		DirWatch: e.Cfg.DirWatch.Enabled, Quarantine: e.Cfg.DirWatch.Quarantine, Conflicts: hostenv.Conflicts(),
-		Update: s.updateInfo()})
+		Update: s.updateInfo(), Load: load, CPUs: systrack.CPUs(), LoadLevel: level, RBL: rblStatus(e.Cfg)})
+}
+
+// rblStatus summarizes the last blacklist check (nil when off or never run).
+func rblStatus(c *config.Config) *RBLStatus {
+	if !c.RBL.Enabled {
+		return nil
+	}
+	r := rbl.Load(filepath.Join(c.Paths.StateDir, "rbl.json"))
+	if r.Checked.IsZero() {
+		return nil
+	}
+	st := &RBLStatus{Checked: r.Checked, Addrs: r.Addrs, Listed: r.Listed(), Lists: len(c.RBL.Lists)}
+	seen := map[string]bool{}
+	for _, x := range r.Results {
+		if x.Refused && !seen[x.List] {
+			seen[x.List] = true
+			st.Refused = append(st.Refused, x.List)
+		}
+	}
+	return st
 }
 
 func (s *Server) updateInfo() *update.Info {

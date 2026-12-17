@@ -292,3 +292,32 @@ func TestUpdateReportAfterReboot(t *testing.T) {
 		t.Errorf("detail:\n%s", f.Detail)
 	}
 }
+
+func TestCheckLoad(t *testing.T) {
+	root := t.TempDir()
+	Root = root
+	defer func() { Root = "" }()
+	saveC := CPUs
+	defer func() { CPUs = saveC }()
+	CPUs = func() int { return 2 }
+	os.MkdirAll(filepath.Join(root, "proc"), 0o755)
+	os.WriteFile(filepath.Join(root, "proc/meminfo"), []byte("MemTotal:  2048000 kB\nMemAvailable: 1024000 kB\n"), 0o644)
+	os.WriteFile(filepath.Join(root, "proc/loadavg"), []byte("3.10 2.50 1.00 2/300 1234\n"), 0o644)
+	if _, ok := CheckLoad(5, 0); ok {
+		t.Fatal("2.50 is below twice 2 CPUs")
+	}
+	os.WriteFile(filepath.Join(root, "proc/loadavg"), []byte("9.10 4.20 1.00 2/300 1234\n"), 0o644)
+	f, ok := CheckLoad(5, 0)
+	if !ok || f.Reason != "high load: 4.20 (5-minute average, level 4.00)" {
+		t.Fatalf("%v %+v", ok, f)
+	}
+	if !strings.Contains(f.Detail, "1000 MB free of 2000 MB") || !strings.Contains(f.Detail, "COMMAND") {
+		t.Errorf("detail:\n%s", f.Detail)
+	}
+	if _, ok := CheckLoad(15, 0); ok {
+		t.Fatal("15-minute average 1.00 is low")
+	}
+	if _, ok := CheckLoad(1, 10); ok {
+		t.Fatal("level 10 not reached")
+	}
+}
