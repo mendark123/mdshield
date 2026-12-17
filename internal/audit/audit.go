@@ -116,6 +116,16 @@ func Counts(cs []Check) (ok, warn, info int) {
 // Match block ends the global part.
 func sshConfig() map[string]string {
 	m := map[string]string{}
+	for k, vs := range sshConfigAll() {
+		m[k] = vs[0]
+	}
+	return m
+}
+
+// sshConfigAll returns every value of each global sshd keyword, in order
+// (Port and ListenAddress may repeat).
+func sshConfigAll() map[string][]string {
+	m := map[string][]string{}
 	var readFile func(path string, depth int) bool
 	readFile = func(path string, depth int) bool {
 		f, err := os.Open(filepath.Join(Root, path))
@@ -149,14 +159,29 @@ func sshConfig() map[string]string {
 				}
 				continue
 			}
-			if _, seen := m[k]; !seen {
-				m[k] = strings.ToLower(strings.Trim(v, `"`))
-			}
+			m[k] = append(m[k], strings.ToLower(strings.Trim(v, `"`)))
 		}
 		return true
 	}
 	readFile("/etc/ssh/sshd_config", 0)
 	return m
+}
+
+// SSHPorts returns the ports sshd listens on (its Port lines, 22 when
+// there are none).
+func SSHPorts() []int {
+	var out []int
+	seen := map[int]bool{}
+	for _, v := range sshConfigAll()["port"] {
+		if n, err := strconv.Atoi(v); err == nil && n > 0 && n < 65536 && !seen[n] {
+			seen[n] = true
+			out = append(out, n)
+		}
+	}
+	if len(out) == 0 {
+		out = []int{22}
+	}
+	return out
 }
 
 func sshChecks(c *config.Config) []Check {

@@ -26,7 +26,7 @@
     <thead><tr><th>Address</th><th>Type</th><th>Why</th><th>Ends in</th><th><span class="sr">Actions</span></th></tr></thead>
     <tbody>{{range $v.Temp}}
       <tr><td class="mono">{{.IP}}</td><td><span class="tag {{if eq .Kind "Blocked"}}bad{{else}}good{{end}}">{{.Kind}}</span></td>
-      <td>{{.Rule}}{{if .Reason}}{{if .Rule}}: {{end}}{{.Reason}}{{end}}</td><td>{{until .Until}}</td>
+      <td>{{.Rule}}{{if .Reason}}{{if .Rule}}: {{end}}{{.Reason}}{{end}}{{if .On}}<br><span class="muted">only on {{.On}}</span>{{end}}</td><td>{{until .Until}}</td>
       <td class="act"><form method="post" action="{{$.Base}}/lists/temp/remove"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="ip" value="{{.IP}}"><button class="link">Remove</button></form></td></tr>
     {{end}}</tbody>
   </table>
@@ -44,4 +44,28 @@
   {{else}}<p class="empty">This list is empty. Add an address above.</p>{{end}}
 {{end}}
 </section>
+
+{{if $v.DynShow}}
+<section class="panel" aria-labelledby="h-dyn">
+  <h2 id="h-dyn">Host names (dynamic IP)</h2>
+  <p class="muted">For a connection whose address changes, such as a home line with a dynamic DNS name. The name is looked up {{if $v.DynEvery}}every {{$v.DynEvery}}{{else}}never (dyndns.interval is "0"){{end}} and the firewall follows its current address{{if $v.DynIgnore}}, which is never banned (no port is opened for it){{else}}, which reaches every port and is never banned{{end}}. If a lookup fails, the previous address stays.</p>
+  <form method="post" action="{{$.Base}}/dyndns/add" class="inline">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <label class="grow">Host name<input name="name" required class="mono" placeholder="home.ddns.net" autocapitalize="off" spellcheck="false"></label>
+    <label class="grow">Note<input name="comment" placeholder="Optional, e.g. my home"></label>
+    <button class="btn">Add host name</button>
+  </form>
+  {{if $v.Dyn}}
+  <table>
+    <thead><tr><th>Host name</th><th>Address now</th><th>Note</th><th><span class="sr">Actions</span></th></tr></thead>
+    <tbody>{{range $v.Dyn}}
+      <tr><td class="mono">{{.Name}}</td>
+      <td>{{if .Addrs}}<span class="mono">{{join .Addrs ", "}}</span>{{else}}<span class="muted">none yet</span>{{end}}{{if .Error}}<br><span class="warn-text">last lookup: {{.Error}}</span>{{end}}</td>
+      <td>{{.Comment}}</td>
+      <td class="act"><form method="post" action="{{$.Base}}/dyndns/remove"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="name" value="{{.Name}}"><button class="link" data-confirm="Remove {{.Name}}? Its address will no longer be {{if $v.DynIgnore}}protected from bans{{else}}allowed{{end}}.">Remove</button></form></td></tr>
+    {{end}}</tbody>
+  </table>
+  {{else}}<p class="empty">No host names yet.</p>{{end}}
+</section>
+{{end}}
 {{end}}

@@ -35,12 +35,53 @@ const (
 	SetTempAllow6 = "tempallow6"
 	SetTempDeny4  = "tempdeny4"
 	SetTempDeny6  = "tempdeny6"
+	// Port-only bans (ban.port_only): address . port pairs.
+	SetTempPort4 = "tempport4"
+	SetTempPort6 = "tempport6"
 )
 
 // Timed is a temporary entry with its remaining lifetime.
 type Timed struct {
 	Prefix    netip.Prefix
 	Remaining time.Duration
+}
+
+// TimedPorts is a temporary ban limited to some ports.
+type TimedPorts struct {
+	Prefix    netip.Prefix
+	Ports     []int
+	Remaining time.Duration
+}
+
+// PortElements returns the "address . port timeout Ns" elements of a
+// port-only ban.
+func PortElements(p netip.Prefix, ports []int, timeout time.Duration) []string {
+	secs := int64(timeout / time.Second)
+	if secs < 1 {
+		secs = 1
+	}
+	out := make([]string, 0, len(ports))
+	for _, port := range ports {
+		if port < 1 || port > 65535 {
+			continue
+		}
+		out = append(out, fmt.Sprintf("%s . %d timeout %ds", p.Addr().Unmap(), port, secs))
+	}
+	return out
+}
+
+func splitPorts(ts []TimedPorts) (v4, v6 []string) {
+	for _, t := range ts {
+		if t.Remaining < time.Second || !t.Prefix.IsSingleIP() {
+			continue
+		}
+		if t.Prefix.Addr().Unmap().Is4() {
+			v4 = append(v4, PortElements(t.Prefix, t.Ports, t.Remaining)...)
+		} else {
+			v6 = append(v6, PortElements(t.Prefix, t.Ports, t.Remaining)...)
+		}
+	}
+	return
 }
 
 // Input is everything needed to render the ruleset.
@@ -50,7 +91,9 @@ type Input struct {
 	Deny      []netip.Prefix
 	TempAllow []Timed
 	TempDeny  []Timed
-	SMTPUIDs  []uint32
+	// TempPortDeny are port-only bans (ban.port_only).
+	TempPortDeny []TimedPorts
+	SMTPUIDs     []uint32
 	// Docker is true when container forwarding rules should be rendered
 	// (docker.mode = "on", or "auto" with Docker/Podman detected).
 	Docker bool
@@ -176,6 +219,9 @@ func Render(in Input) (string, error) {
 	b.set(SetTempAllow6, "ipv6_addr", "interval, timeout", ta6)
 	b.set(SetTempDeny4, "ipv4_addr", "interval, timeout", td4)
 	b.set(SetTempDeny6, "ipv6_addr", "interval, timeout", td6)
+	tp4, tp6 := splitPorts(in.TempPortDeny)
+	b.set(SetTempPort4, "ipv4_addr . inet_service", "timeout", tp4)
+	b.set(SetTempPort6, "ipv6_addr . inet_service", "timeout", tp6)
 	// The large lists are joined here (Aggregate), so nft gets no overlaps
 	// and needs no auto-merge, which is slow with hundreds of thousands of
 	// entries. They change only through a full reload.
@@ -228,6 +274,8 @@ func Render(in Input) (string, error) {
 	b.line(2, "ip6 saddr @%s counter drop", SetDeny6)
 	b.line(2, "ip saddr @%s counter drop", SetTempDeny4)
 	b.line(2, "ip6 saddr @%s counter drop", SetTempDeny6)
+	b.line(2, `meta l4proto { tcp, udp } ip saddr . th dport @%s counter drop comment "port-only bans"`, SetTempPort4)
+	b.line(2, `meta l4proto { tcp, udp } ip6 saddr . th dport @%s counter drop comment "port-only bans"`, SetTempPort6)
 	b.filters(in.DenyFilters, "in", "counter drop", "deny filter")
 	b.line(2, `%sip saddr @blocklist4 counter drop comment "blocklists"`, nw)
 	b.line(2, `%sip6 saddr @blocklist6 counter drop comment "blocklists"`, nw)
@@ -389,6 +437,8 @@ func renderForward(b *builder, c *config.Config, in Input) {
 		b.line(2, "ip6 saddr @%s counter drop", SetDeny6)
 		b.line(2, "ip saddr @%s counter drop", SetTempDeny4)
 		b.line(2, "ip6 saddr @%s counter drop", SetTempDeny6)
+		b.line(2, "meta l4proto { tcp, udp } ip saddr . ct original proto-dst @%s counter drop", SetTempPort4)
+		b.line(2, "meta l4proto { tcp, udp } ip6 saddr . ct original proto-dst @%s counter drop", SetTempPort6)
 		b.line(2, "ip daddr @%s counter drop", SetDeny4)
 		b.line(2, "ip6 daddr @%s counter drop", SetDeny6)
 		b.line(2, "%sip saddr @blocklist4 counter drop", nw)

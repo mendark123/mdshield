@@ -86,7 +86,8 @@ var titles = map[string]string{
 	"process_tracking": "Processes", "dir_watch": "Directory watch",
 	"connection_tracking": "Connections", "integrity": "Integrity",
 	"accounts": "Accounts", "load": "High load", "rbl": "Blacklists",
-	"paths": "Paths", "web": "Web interface", "central": "Central panel",
+	"dyndns": "Host names (dynamic IP)",
+	"paths":  "Paths", "web": "Web interface", "central": "Central panel",
 }
 
 var choices = map[string][]string{

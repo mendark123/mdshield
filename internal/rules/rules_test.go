@@ -1,6 +1,7 @@
 package rules
 
 import (
+	"fmt"
 	"net/netip"
 
 	"github.com/mendark123/mdshield/internal/config"
@@ -167,5 +168,31 @@ func TestUnmet(t *testing.T) {
 	bad := &Rule{Name: "x", Files: []string{"/var/log/x"}, Patterns: []string{"%IP%"}, Threshold: 1, Needs: []string{"general.nope"}}
 	if err := bad.Compile(); err == nil || !strings.Contains(err.Error(), "unknown setting") {
 		t.Fatalf("unknown need: %v", err)
+	}
+}
+
+func TestBanPorts(t *testing.T) {
+	old := SSHPorts
+	SSHPorts = func() []int { return []int{2222, 22} }
+	defer func() { SSHPorts = old }()
+	r := &Rule{Name: "x", Files: []string{"/var/log/x"}, Patterns: []string{"from %IP%"}, Threshold: 1,
+		Window: config.Duration{Duration: time.Minute}, Ban: config.Duration{Duration: time.Hour},
+		Ports: []string{"993", "ssh", "2082-2083", "22"}}
+	if err := r.Compile(); err != nil {
+		t.Fatal(err)
+	}
+	got := fmt.Sprint(r.BanPorts())
+	if got != "[22 993 2082 2083 2222]" {
+		t.Fatalf("BanPorts = %s", got)
+	}
+	for _, bad := range [][]string{{"imap"}, {"0"}, {"1-100"}} {
+		r.Ports = bad
+		if err := r.Compile(); err == nil {
+			t.Errorf("ports %v accepted", bad)
+		}
+	}
+	r.Ports = nil
+	if r.Compile() != nil || r.BanPorts() != nil {
+		t.Fatal("no ports must mean every port")
 	}
 }

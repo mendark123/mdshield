@@ -15,6 +15,7 @@ import (
 	"github.com/mendark123/mdshield/internal/api"
 	"github.com/mendark123/mdshield/internal/audit"
 	"github.com/mendark123/mdshield/internal/cfgform"
+	"github.com/mendark123/mdshield/internal/config"
 	"github.com/mendark123/mdshield/internal/engine"
 )
 
@@ -287,10 +288,17 @@ type listView struct {
 	Help    string
 	Entries []api.ListEntry
 	Temp    []tempRow
+	// Host names of dyndns.list, shown on the allow page (or on the
+	// ignore page with dyndns.ignore).
+	DynShow   bool
+	DynIgnore bool
+	DynEvery  string
+	Dyn       []engine.DynHost
 }
 
 type tempRow struct {
 	IP, Kind, Rule, Reason string
+	On                     string // "ports 143, 993" for a port-only ban
 	Until                  time.Time
 }
 
@@ -316,7 +324,11 @@ func (s *Server) listPage(w http.ResponseWriter, r *http.Request, sess *session)
 			errMsg = err.Error()
 		}
 		for _, t := range st.TempDeny {
-			v.Temp = append(v.Temp, tempRow{IP: t.IP, Kind: "Blocked", Rule: t.Rule, Reason: t.Reason, Until: t.Until})
+			row := tempRow{IP: t.IP, Kind: "Blocked", Rule: t.Rule, Reason: t.Reason, Until: t.Until}
+			if len(t.Ports) > 0 {
+				row.On = t.PortsText()
+			}
+			v.Temp = append(v.Temp, row)
 		}
 		for _, t := range st.TempAllow {
 			v.Temp = append(v.Temp, tempRow{IP: t.IP, Kind: "Allowed", Rule: t.Rule, Reason: t.Reason, Until: t.Until})
@@ -327,6 +339,16 @@ func (s *Server) listPage(w http.ResponseWriter, r *http.Request, sess *session)
 			errMsg = err.Error()
 		}
 		v.Entries = es
+		if name == "allow" || name == "ignore" {
+			cfg := s.dynConfig(r)
+			if (name == "ignore") == cfg.Ignore {
+				v.DynShow, v.DynIgnore = true, cfg.Ignore
+				if cfg.Interval.Duration > 0 {
+					v.DynEvery = cfg.Interval.String()
+				}
+				v.Dyn, _ = s.cl(r).DynDNS()
+			}
+		}
 	}
 	s.view(w, r, sess, "lists", name, v.Label+" addresses", v, errMsg)
 }
@@ -370,6 +392,57 @@ func (s *Server) listRemove(w http.ResponseWriter, r *http.Request, sess *sessio
 		s.setFlash(sess, true, "Removed %s.", ip)
 	}
 	s.back(w, r, "/lists/"+name)
+}
+
+// dynConfig reads [dyndns] from the configuration the daemon uses.
+func (s *Server) dynConfig(r *http.Request) config.DynDNS {
+	def := config.Default().DynDNS
+	text, err := s.cl(r).Config()
+	if err != nil {
+		return def
+	}
+	c, err := config.Parse([]byte(text))
+	if err != nil {
+		return def
+	}
+	return c.DynDNS
+}
+
+func (s *Server) dynAdd(w http.ResponseWriter, r *http.Request, sess *session) {
+	res, err := s.api(r, sess).DynDNSAdd(strings.TrimSpace(r.PostFormValue("name")), r.PostFormValue("comment"))
+	back := "/lists/allow"
+	if s.dynConfig(r).Ignore {
+		back = "/lists/ignore"
+	}
+	switch {
+	case err != nil:
+		s.setFlash(sess, false, "%s", err.Error())
+	case !res.Added:
+		s.setFlash(sess, true, "%s is already on the list.", res.Host.Name)
+	case len(res.Host.Addrs) > 0:
+		s.setFlash(sess, true, "Added %s (now %s).", res.Host.Name, strings.Join(res.Host.Addrs, ", "))
+	default:
+		s.setFlash(sess, true, "Added %s; it has no public address right now (%s), it will be looked up again.", res.Host.Name, res.Host.Error)
+	}
+	s.back(w, r, back)
+}
+
+func (s *Server) dynRemove(w http.ResponseWriter, r *http.Request, sess *session) {
+	name := r.PostFormValue("name")
+	res, err := s.api(r, sess).DynDNSRemove(name)
+	back := "/lists/allow"
+	if s.dynConfig(r).Ignore {
+		back = "/lists/ignore"
+	}
+	switch {
+	case err != nil:
+		s.setFlash(sess, false, "%s", err.Error())
+	case res.Count == 0:
+		s.setFlash(sess, false, "%s was not on the list.", name)
+	default:
+		s.setFlash(sess, true, "Removed %s.", name)
+	}
+	s.back(w, r, back)
 }
 
 // ---- search ----

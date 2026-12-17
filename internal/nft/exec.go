@@ -116,6 +116,25 @@ func AddElementLater(set string, p netip.Prefix, timeout time.Duration) {
 	batch.ch <- elementCmd(set, p, timeout)
 }
 
+// AddPortsLater queues a port-only ban: one element per port in the
+// tempport set of the address's family.
+func AddPortsLater(p netip.Prefix, ports []int, timeout time.Duration) {
+	set := SetTempPort4
+	if !p.Addr().Unmap().Is4() {
+		set = SetTempPort6
+	}
+	els := PortElements(p, ports, timeout)
+	if len(els) == 0 {
+		return
+	}
+	batch.once.Do(func() {
+		batch.ch = make(chan string, 4096)
+		go batchLoop()
+	})
+	batch.wg.Add(1)
+	batch.ch <- fmt.Sprintf("add element %s %s %s { %s }", Family, Table, set, strings.Join(els, ", "))
+}
+
 // WaitQueued waits until every queued element has been handed to nft.
 func WaitQueued() { batch.wg.Wait() }
 

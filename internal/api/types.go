@@ -74,6 +74,18 @@ type AddRequest struct {
 	Force    bool   `json:"force,omitempty"`
 }
 
+// DynDNSRequest adds (Comment) or removes a host name of dyndns.list.
+type DynDNSRequest struct {
+	Name    string `json:"name"`
+	Comment string `json:"comment,omitempty"`
+}
+
+// DynDNSResponse is the result of adding a host name.
+type DynDNSResponse struct {
+	Host  engine.DynHost `json:"host"`
+	Added bool           `json:"added"`
+}
+
 type RemoveRequest struct {
 	IP string `json:"ip"`
 }
@@ -113,8 +125,11 @@ type RuleInfo struct {
 	Threshold   int      `json:"threshold"`
 	Window      string   `json:"window"`
 	Ban         string   `json:"ban"`
-	Patterns    []string `json:"patterns"`
-	Panels      []string `json:"panels"`
+	// On names the ports a ban blocks with ban.port_only ("ports 80, 443");
+	// empty when it blocks every port.
+	On       string   `json:"on,omitempty"`
+	Patterns []string `json:"patterns"`
+	Panels   []string `json:"panels"`
 }
 
 type RuleFile struct {

@@ -28,12 +28,14 @@ func fullInput() Input {
 	c.Knock = []config.Knock{{Port: 2222, Sequence: []int{7001, 7002, 7003}}}
 	c.Docker.PublishedTCP = []string{"8080", "3000-3010"}
 	return Input{
-		Docker:       true,
-		Cfg:          c,
-		Allow:        []netip.Prefix{netip.MustParsePrefix("192.0.2.10/32"), netip.MustParsePrefix("2001:db8::/32")},
-		Deny:         []netip.Prefix{netip.MustParsePrefix("198.51.100.0/24"), netip.MustParsePrefix("198.51.100.7/32")},
-		TempDeny:     []Timed{{netip.MustParsePrefix("203.0.113.5/32"), time.Hour}, {netip.MustParsePrefix("203.0.113.6/32"), 0}},
-		TempAllow:    []Timed{{netip.MustParsePrefix("2001:db8::1/128"), time.Minute}},
+		Docker:    true,
+		Cfg:       c,
+		Allow:     []netip.Prefix{netip.MustParsePrefix("192.0.2.10/32"), netip.MustParsePrefix("2001:db8::/32")},
+		Deny:      []netip.Prefix{netip.MustParsePrefix("198.51.100.0/24"), netip.MustParsePrefix("198.51.100.7/32")},
+		TempDeny:  []Timed{{netip.MustParsePrefix("203.0.113.5/32"), time.Hour}, {netip.MustParsePrefix("203.0.113.6/32"), 0}},
+		TempAllow: []Timed{{netip.MustParsePrefix("2001:db8::1/128"), time.Minute}},
+		TempPortDeny: []TimedPorts{{netip.MustParsePrefix("203.0.113.9/32"), []int{143, 993}, time.Hour},
+			{netip.MustParsePrefix("2001:db8::9/128"), []int{22}, time.Minute}},
 		SMTPUIDs:     []uint32{0, 89},
 		Blocklist:    []netip.Prefix{netip.MustParsePrefix("45.12.0.0/16"), netip.MustParsePrefix("45.12.4.0/24"), netip.MustParsePrefix("2a06:e480::/29")},
 		CCDeny:       []netip.Prefix{netip.MustParsePrefix("5.2.0.0/24")},
@@ -137,6 +139,30 @@ func TestRenderLoadsInKernel(t *testing.T) {
 	}
 	if !strings.Contains(string(res), "203.0.113.5") {
 		t.Fatalf("temp element missing from live set:\n%s", res)
+	}
+	if !strings.Contains(string(res), "203.0.113.9 . 993") {
+		t.Fatalf("port-only ban missing from live set:\n%s", res)
+	}
+}
+
+func TestPortOnlyBans(t *testing.T) {
+	out, err := Render(fullInput())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"type ipv4_addr . inet_service",
+		"203.0.113.9 . 143 timeout 3600s, 203.0.113.9 . 993 timeout 3600s",
+		"2001:db8::9 . 22 timeout 60s",
+		`meta l4proto { tcp, udp } ip saddr . th dport @tempport4 counter drop comment "port-only bans"`,
+		"meta l4proto { tcp, udp } ip6 saddr . ct original proto-dst @tempport6 counter drop",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %q", want)
+		}
+	}
+	if got := PortElements(netip.MustParsePrefix("192.0.2.1/32"), []int{0, 25, 70000}, 500*time.Millisecond); len(got) != 1 || got[0] != "192.0.2.1 . 25 timeout 1s" {
+		t.Fatalf("PortElements: %v", got)
 	}
 }
 

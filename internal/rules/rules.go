@@ -16,6 +16,7 @@
 //	threshold   = 5                           # matches ...
 //	window      = "10m"                       # ... within this window
 //	ban         = "1h"                        # ban duration, or "perm"
+//	ports       = ["ssh"]                     # ports of the service, for ban.port_only
 //
 // Patterns use Go's RE2 syntax, which runs in linear time: a hostile log line
 // cannot trigger catastrophic backtracking (ReDoS). Each pattern must capture
@@ -34,6 +35,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/mendark123/mdshield/internal/audit"
 	"github.com/mendark123/mdshield/internal/config"
 	"github.com/mendark123/mdshield/internal/lists"
 	"github.com/mendark123/mdshield/internal/toml"
@@ -64,6 +66,10 @@ type Rule struct {
 	Threshold int             `toml:"threshold"`
 	Window    config.Duration `toml:"window"`
 	Ban       config.Duration `toml:"ban"`
+	// Ports are the service's ports: with ban.port_only a temporary ban
+	// blocks the address only there (CSF LF_SELECT). Numbers, ranges
+	// ("2082-2083") or "ssh" for the ports in sshd_config.
+	Ports []string `toml:"ports"`
 
 	Source   string `toml:"-"` // file the rule was loaded from
 	compiled []*regexp.Regexp
@@ -129,6 +135,9 @@ func (r *Rule) Compile() error {
 	}
 	if len(r.Patterns) == 0 {
 		add("needs at least one pattern")
+	}
+	if err := checkPorts(r.Ports); err != nil {
+		add("%v", err)
 	}
 	switch r.Action {
 	case "", "ban":
@@ -201,6 +210,59 @@ func (r *Rule) Match(line string) (netip.Addr, bool) {
 		return p.Addr(), true
 	}
 	return netip.Addr{}, false
+}
+
+// MaxBanPorts caps how many ports one rule can block an address on.
+const MaxBanPorts = 64
+
+// SSHPorts finds sshd's ports for the "ssh" entry of ports.
+var SSHPorts = audit.SSHPorts
+
+func checkPorts(list []string) error {
+	n := 0
+	for _, p := range list {
+		if p == "ssh" {
+			n++
+			continue
+		}
+		specs, err := config.ParsePorts([]string{p})
+		if err != nil {
+			return fmt.Errorf("ports: %q is not a port, a range like \"2082-2083\" or \"ssh\"", p)
+		}
+		n += specs[0].To - specs[0].From + 1
+	}
+	if n > MaxBanPorts {
+		return fmt.Errorf("ports: at most %d ports", MaxBanPorts)
+	}
+	return nil
+}
+
+// BanPorts returns the ports a port-only ban of this rule blocks, sorted,
+// or nil when the rule has none.
+func (r *Rule) BanPorts() []int {
+	seen := map[int]bool{}
+	var out []int
+	addPort := func(n int) {
+		if !seen[n] && len(out) < MaxBanPorts {
+			seen[n] = true
+			out = append(out, n)
+		}
+	}
+	for _, p := range r.Ports {
+		if p == "ssh" {
+			for _, n := range SSHPorts() {
+				addPort(n)
+			}
+			continue
+		}
+		if specs, err := config.ParsePorts([]string{p}); err == nil {
+			for n := specs[0].From; n <= specs[0].To; n++ {
+				addPort(n)
+			}
+		}
+	}
+	sort.Ints(out)
+	return out
 }
 
 // IsAlert reports whether the rule reports matches instead of banning.

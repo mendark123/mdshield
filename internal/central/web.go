@@ -545,6 +545,7 @@ func (s *Server) act(w http.ResponseWriter, r *http.Request, sess *webauth.Sessi
 
 type banRow struct {
 	Node, NodeID, IP, Rule, Reason string
+	On                             string // "ports 143, 993" for a port-only ban
 	Until                          time.Time
 }
 
@@ -569,7 +570,11 @@ func (s *Server) bansPage(w http.ResponseWriter, r *http.Request, sess *webauth.
 		}
 		for _, t := range n.Status.TempDeny {
 			if time.Now().Before(t.Until) {
-				d.Active = append(d.Active, banRow{Node: n.Name, NodeID: n.ID, IP: t.IP, Rule: t.Rule, Reason: t.Reason, Until: t.Until})
+				row := banRow{Node: n.Name, NodeID: n.ID, IP: t.IP, Rule: t.Rule, Reason: t.Reason, Until: t.Until}
+				if len(t.Ports) > 0 {
+					row.On = t.PortsText()
+				}
+				d.Active = append(d.Active, row)
 			}
 		}
 	}

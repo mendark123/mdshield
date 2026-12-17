@@ -170,6 +170,9 @@ func (e *Engine) BuildInput() (nft.Input, error) {
 		return in, err
 	}
 	in.Allow, in.Deny = prefixes(allow), prefixes(deny)
+	if !e.Cfg.DynDNS.Ignore {
+		in.Allow = append(in.Allow, e.dynPrefixes()...)
+	}
 	in.AllowFilters, in.DenyFilters = allowF, denyF
 
 	st, err := state.Open(e.Cfg.Paths.StateDir)
@@ -187,7 +190,15 @@ func (e *Engine) BuildInput() (nft.Input, error) {
 		}
 		return out
 	}
-	in.TempAllow, in.TempDeny = conv(st.TempAllow), conv(st.TempDeny)
+	var full []state.Temp
+	for _, t := range st.TempDeny {
+		if len(t.Ports) == 0 {
+			full = append(full, t)
+		} else if p, err := t.Prefix(); err == nil {
+			in.TempPortDeny = append(in.TempPortDeny, nft.TimedPorts{Prefix: p, Ports: t.Ports, Remaining: t.Until.Sub(now)})
+		}
+	}
+	in.TempAllow, in.TempDeny = conv(st.TempAllow), conv(full)
 	if err := st.Save(); err != nil {
 		return in, err
 	}
@@ -510,11 +521,14 @@ type BanResult struct {
 	Permanent bool
 	Count     int           // bans within the escalation window, including this one
 	Duration  time.Duration // length of a temporary ban, after escalation
+	Ports     []int         // the ban blocks only these ports (ban.port_only)
 }
 
 // Ban is used by the daemon: temporary ban, escalated to a permanent deny
 // after Ban.PermAfter bans within Ban.PermWindow (CSF LF_PERMBLOCK).
-func (e *Engine) Ban(a netip.Addr, d time.Duration, rule, reason string) (BanResult, error) {
+// With ports, a temporary ban blocks the address only on them
+// (ban.port_only); a permanent ban always blocks every port.
+func (e *Engine) Ban(a netip.Addr, d time.Duration, rule, reason string, ports ...int) (BanResult, error) {
 	var res BanResult
 	p := netip.PrefixFrom(a.Unmap(), a.Unmap().BitLen())
 	ip := lists.FormatPrefix(p)
@@ -523,7 +537,7 @@ func (e *Engine) Ban(a netip.Addr, d time.Duration, rule, reason string) (BanRes
 		return res, err
 	}
 	now := e.Now()
-	if st.IsTempDenied(ip, now) {
+	if st.IsTempDeniedOn(ip, ports, now) {
 		st.Close()
 		res.Already = true
 		return res, nil
@@ -541,13 +555,18 @@ func (e *Engine) Ban(a netip.Addr, d time.Duration, rule, reason string) (BanRes
 	}
 	d = e.Cfg.Ban.BanDuration(d, res.Count)
 	res.Duration = d
-	st.AddTempDeny(state.Temp{IP: ip, Until: now.Add(d), Created: now, Rule: rule, Reason: reason})
+	res.Ports = ports
+	st.AddTempDeny(state.Temp{IP: ip, Until: now.Add(d), Created: now, Rule: rule, Reason: reason, Ports: ports})
 	if err := st.Save(); err != nil {
 		return res, err
 	}
 	if live() {
 		// queued: added with any other bans of the same moment
-		nft.AddElementLater(nft.SetFor("tempdeny", p), p, d)
+		if len(ports) > 0 {
+			nft.AddPortsLater(p, ports, d)
+		} else {
+			nft.AddElementLater(nft.SetFor("tempdeny", p), p, d)
+		}
 	}
 	return res, nil
 }
@@ -608,6 +627,9 @@ func (e *Engine) Protected() (*lists.Set, error) {
 		return nil, err
 	}
 	s := lists.NewSet(allow, ignore)
+	for _, p := range e.dynPrefixes() {
+		s.Add(p)
+	}
 	for _, p := range []string{"127.0.0.0/8", "::1/128", "0.0.0.0/32", "::/128", "fe80::/10", "169.254.0.0/16"} {
 		s.Add(netip.MustParsePrefix(p))
 	}
@@ -667,6 +689,19 @@ func (e *Engine) Grep(a netip.Addr) ([]Finding, error) {
 			}
 		}
 	}
+	if hs, err := e.DynHosts(); err == nil && e.Cfg.DynDNS.Interval.Duration != 0 {
+		for _, h := range hs {
+			for _, x := range h.Addrs {
+				if p, err := lists.ParseIP(x); err == nil && p.Contains(a) {
+					how := "allowed"
+					if e.Cfg.DynDNS.Ignore {
+						how = "never banned"
+					}
+					out = append(out, Finding{"dyndns", fmt.Sprintf("%s: %s (%s)", e.Cfg.Paths.DynDNSList, h.Name, how)})
+				}
+			}
+		}
+	}
 	st, err := state.Open(e.Cfg.Paths.StateDir)
 	if err != nil {
 		return nil, err
@@ -675,7 +710,11 @@ func (e *Engine) Grep(a netip.Addr) ([]Finding, error) {
 	for name, ts := range map[string][]state.Temp{"temporary deny": st.TempDeny, "temporary allow": st.TempAllow} {
 		for _, t := range ts {
 			if p, err := t.Prefix(); err == nil && p.Contains(a) && t.Until.After(now) {
-				out = append(out, Finding{name, fmt.Sprintf("%s expires in %s (%s %s)", t.IP,
+				where := ""
+				if len(t.Ports) > 0 {
+					where = " on " + t.PortsText()
+				}
+				out = append(out, Finding{name, fmt.Sprintf("%s%s expires in %s (%s %s)", t.IP, where,
 					t.Until.Sub(now).Round(time.Second), t.Rule, t.Reason)})
 			}
 		}
@@ -691,7 +730,7 @@ func (e *Engine) Grep(a netip.Addr) ([]Finding, error) {
 		}
 		// Blocklists and countries are answered from the cache above: asking
 		// nft about sets with hundreds of thousands of entries takes seconds.
-		for _, base := range []string{"allow", "deny", "tempallow", "tempdeny"} {
+		for _, base := range []string{"allow", "deny", "tempallow", "tempdeny", "tempport"} {
 			if nft.GetElement(base+v, a) {
 				out = append(out, Finding{"live nftables set", base + v})
 			}

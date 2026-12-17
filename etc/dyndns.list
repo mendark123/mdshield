@@ -1,0 +1,7 @@
+# mdshield dyndns list - host names whose current address is allowed
+# (CSF csf.dyndns), for connections with a changing IP such as a home line
+# with a dynamic DNS name. One name per line, an optional comment after #:
+#   home.ddns.net        # my home connection
+# The names are looked up every dyndns.interval (mdshield.toml); with
+# dyndns.ignore = true their addresses are only never banned instead.
+# Command line: mdshield dyndns add <name> [comment]

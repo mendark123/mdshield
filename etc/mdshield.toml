@@ -109,6 +109,13 @@ escalation_cap = "24h"
 # Never ban the server's own addresses.
 ignore_server_ips = true
 
+# Block a banned address only on the ports of the service it attacked
+# (CSF LF_SELECT): a customer who mistypes the mail password loses mail
+# for the ban, not the websites or SSH. The ports come from each rule
+# ("ports" in rules.d). Rules without ports, permanent bans and bans you
+# add yourself still block every port.
+port_only = false
+
 [alerts]
 # Where alerts go (empty = no e-mail); several addresses: "a@x.ro, b@y.ro".
 # Test with: mdshield test-alert
@@ -293,6 +300,19 @@ lists     = ["zen.spamhaus.org", "b.barracudacentral.org", "bl.spamcop.net",
              "psbl.surriel.com", "bl.mailspike.net", "dnsbl-1.uceprotect.net",
              "ix.dnsbl.manitu.net", "dnsbl.dronebl.org", "all.s5h.net"]
 
+# Allow by host name (CSF DYNDNS), for connections whose address changes:
+# a home line with a dynamic DNS name such as home.ddns.net. The names live
+# in paths.dyndns_list, one per line; add them with
+#   mdshield dyndns add home.ddns.net "my home"
+# or on the Allowed page of the web interface. Every interval the names are
+# looked up again and the firewall follows the new address. If a lookup
+# fails, the previous address stays allowed. "0" turns this off.
+[dyndns]
+interval = "10m"
+# true: the addresses are only never banned (like the ignore list), with no
+# port opened for them; false: allowed on every port, like allow.list.
+ignore   = false
+
 # ---------------------------------------------------------------------------
 # Port knocking (CSF PORTKNOCKING) - OFF unless you add a section below.
 #
@@ -325,6 +345,7 @@ state_dir   = "/var/lib/mdshield"
 web_users   = "/etc/mdshield/web-users.toml"
 socket      = "/run/mdshield/api.sock"
 blocklists  = "/etc/mdshield/blocklists.toml"
+dyndns_list = "/etc/mdshield/dyndns.list"
 
 [web]
 # Web interface, served by mdshield-web.service as an unprivileged user.

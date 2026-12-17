@@ -111,6 +111,7 @@ type Config struct {
 	Accounts   Accounts    `toml:"accounts"`
 	Load       LoadAlert   `toml:"load"`
 	RBL        RBL         `toml:"rbl"`
+	DynDNS     DynDNS      `toml:"dyndns"`
 	Knock      []Knock     `toml:"port_knocking"`
 	Paths      Paths       `toml:"paths"`
 	Web        Web         `toml:"web"`
@@ -236,6 +237,16 @@ type LoadAlert struct {
 	Skip     Duration `toml:"skip"`     // no new alert for this long
 }
 
+// DynDNS allows addresses by host name (CSF DYNDNS): the names in
+// paths.dyndns_list are looked up every interval.
+type DynDNS struct {
+	// Interval between lookups; "0" turns the feature off.
+	Interval Duration `toml:"interval"`
+	// Ignore only keeps the addresses from being banned instead of
+	// allowing them on every port (CSF DYNDNS_IGNORE).
+	Ignore bool `toml:"ignore"`
+}
+
 // RBL checks the server's public addresses against DNS blacklists
 // (CSF RBLCheck).
 type RBL struct {
@@ -325,6 +336,10 @@ type Ban struct {
 	// long; 0 keeps them forever. Entries added by hand never expire.
 	PermExpire      Duration `toml:"perm_expire"`
 	IgnoreServerIPs bool     `toml:"ignore_server_ips"`
+	// PortOnly blocks a temporarily banned address only on the ports of
+	// the service it attacked (the rule's ports), CSF LF_SELECT. Rules
+	// without ports and permanent bans still block every port.
+	PortOnly bool `toml:"port_only"`
 	// Escalation lengthens repeated temporary bans (BFD BAN_ESCALATION):
 	// "none", or "double" (each ban after escalate_after lasts twice as
 	// long as the previous one, up to escalation_cap).
@@ -380,6 +395,7 @@ type Paths struct {
 	WebUsers   string `toml:"web_users"`
 	Socket     string `toml:"socket"`
 	Blocklists string `toml:"blocklists"`
+	DynDNSList string `toml:"dyndns_list"`
 }
 
 // Web configures the web interface (mdshield-web.service).
@@ -457,6 +473,7 @@ func Default() *Config {
 		Load:     LoadAlert{Enabled: true, Average: 5, Interval: Duration{30 * time.Second}, Skip: Duration{time.Hour}},
 		RBL: RBL{Enabled: false, Interval: Duration{12 * time.Hour}, Addresses: []string{},
 			Lists: append([]string(nil), DefaultRBLs...)},
+		DynDNS: DynDNS{Interval: Duration{10 * time.Minute}},
 		Paths: Paths{
 			RulesDir:   "/etc/mdshield/rules.d",
 			AllowList:  "/etc/mdshield/allow.list",
@@ -465,6 +482,7 @@ func Default() *Config {
 			StateDir:   "/var/lib/mdshield",
 			WebUsers:   "/etc/mdshield/web-users.toml",
 			Blocklists: "/etc/mdshield/blocklists.toml",
+			DynDNSList: "/etc/mdshield/dyndns.list",
 			Socket:     "/run/mdshield/api.sock",
 		},
 		Web: Web{
@@ -878,6 +896,9 @@ func (c *Config) Validate() error {
 	if c.Load.Interval.Duration < 5*time.Second {
 		add("load.interval must be at least 5s")
 	}
+	if d := c.DynDNS.Interval.Duration; d != 0 && (d < time.Minute || d > 24*time.Hour) {
+		add(`dyndns.interval must be between 1m and 24h, or "0" to turn it off`)
+	}
 	if c.RBL.Interval.Duration < time.Hour {
 		add("rbl.interval must be at least 1h (blacklists limit how often you may ask)")
 	}
@@ -960,7 +981,8 @@ func (c *Config) Validate() error {
 	}
 	for name, p := range map[string]string{"rules_dir": c.Paths.RulesDir, "allow_list": c.Paths.AllowList,
 		"deny_list": c.Paths.DenyList, "ignore_list": c.Paths.IgnoreList, "state_dir": c.Paths.StateDir,
-		"web_users": c.Paths.WebUsers, "socket": c.Paths.Socket, "blocklists": c.Paths.Blocklists} {
+		"web_users": c.Paths.WebUsers, "socket": c.Paths.Socket, "blocklists": c.Paths.Blocklists,
+		"dyndns_list": c.Paths.DynDNSList} {
 		if !strings.HasPrefix(p, "/") {
 			add("paths.%s must be an absolute path", name)
 		}

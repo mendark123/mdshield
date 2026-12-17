@@ -137,6 +137,21 @@ func (c *Client) Remove(list, ip string) (CountResponse, error) {
 	return r, c.do("POST", "/v1/lists/"+url.PathEscape(list)+"/remove", RemoveRequest{IP: ip}, &r)
 }
 
+func (c *Client) DynDNS() ([]engine.DynHost, error) {
+	var r []engine.DynHost
+	return r, c.do("GET", "/v1/dyndns", nil, &r)
+}
+
+func (c *Client) DynDNSAdd(name, comment string) (DynDNSResponse, error) {
+	var r DynDNSResponse
+	return r, c.do("POST", "/v1/dyndns", DynDNSRequest{Name: name, Comment: comment}, &r)
+}
+
+func (c *Client) DynDNSRemove(name string) (CountResponse, error) {
+	var r CountResponse
+	return r, c.do("POST", "/v1/dyndns/remove", DynDNSRequest{Name: name}, &r)
+}
+
 func (c *Client) Grep(ip string) ([]Finding, error) {
 	var r []Finding
 	return r, c.do("GET", "/v1/grep?ip="+url.QueryEscape(ip), nil, &r)

@@ -33,7 +33,7 @@
     <table>
       <thead><tr><th>Address</th><th class="hide-sm">Why</th><th>Ends in</th><th><span class="sr">Actions</span></th></tr></thead>
       <tbody>{{range .TempDeny}}
-        <tr><td class="mono">{{.IP}}</td><td class="hide-sm">{{.Rule}}{{if .Reason}}: {{.Reason}}{{end}}</td><td>{{until .Until}}</td>
+        <tr><td class="mono">{{.IP}}</td><td class="hide-sm">{{.Rule}}{{if .Reason}}: {{.Reason}}{{end}}{{if .Ports}}<br><span class="muted">only on {{.PortsText}}</span>{{end}}</td><td>{{until .Until}}</td>
         <td class="act"><form method="post" action="/server/{{$.Data.Node.ID}}/unlist"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="list" value="temp"><input type="hidden" name="ip" value="{{.IP}}"><button class="link">Unblock</button></form></td></tr>
       {{end}}</tbody>
     </table>

@@ -63,21 +63,30 @@ type Connections struct {
 // statusOf tells how MDShield treats an address.
 type statusOf struct {
 	allow, ignore, deny *lists.Set
-	tempDeny            map[netip.Addr]time.Time
+	tempDeny            map[netip.Addr]state.Temp
 	tempAllow           *lists.Set
 	now                 time.Time
 }
 
 func (e *Engine) statuses() statusOf {
-	s := statusOf{now: e.Now(), tempDeny: map[netip.Addr]time.Time{}, tempAllow: lists.NewSet()}
+	s := statusOf{now: e.Now(), tempDeny: map[netip.Addr]state.Temp{}, tempAllow: lists.NewSet()}
 	allow, _, _ := e.loadWithShared(e.Cfg.Paths.AllowList, "allow")
 	deny, _, _ := e.loadWithShared(e.Cfg.Paths.DenyList, "deny")
 	ignore, _ := lists.Load(e.Cfg.Paths.IgnoreList)
 	s.allow, s.deny, s.ignore = lists.NewSet(allow), lists.NewSet(deny), lists.NewSet(ignore)
+	for _, p := range e.dynPrefixes() {
+		if e.Cfg.DynDNS.Ignore {
+			s.ignore.Add(p)
+		} else {
+			s.allow.Add(p)
+		}
+	}
 	if st, err := state.Open(e.Cfg.Paths.StateDir); err == nil {
 		for _, t := range st.TempDeny {
 			if p, err := t.Prefix(); err == nil && t.Until.After(s.now) && p.IsSingleIP() {
-				s.tempDeny[p.Addr()] = t.Until
+				if old, ok := s.tempDeny[p.Addr()]; !ok || (len(old.Ports) > 0 && len(t.Ports) == 0) {
+					s.tempDeny[p.Addr()] = t
+				}
 			}
 		}
 		for _, t := range st.TempAllow {
@@ -94,8 +103,13 @@ func (s statusOf) of(a netip.Addr) (string, string) {
 	switch {
 	case a.IsLoopback():
 		return "local", "this server"
-	case !s.tempDeny[a].IsZero():
-		return "banned", "temporarily blocked for " + s.tempDeny[a].Sub(s.now).Round(time.Minute).String()
+	case !s.tempDeny[a].Until.IsZero():
+		t := s.tempDeny[a]
+		where := ""
+		if len(t.Ports) > 0 {
+			where = " on " + t.PortsText()
+		}
+		return "banned", "temporarily blocked" + where + " for " + t.Until.Sub(s.now).Round(time.Minute).String()
 	case s.deny.Contains(a):
 		return "denied", "in the deny list"
 	case s.allow.Contains(a):

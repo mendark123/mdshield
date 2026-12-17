@@ -26,6 +26,7 @@ patterns    = [
 threshold   = 10
 window      = "5m"
 ban         = "1h"
+ports       = ["80", "443"]
 
 [[rule]]
 name        = "modsecurity"
@@ -43,6 +44,7 @@ patterns    = [
 threshold   = 5
 window      = "10m"
 ban         = "1h"
+ports       = ["80", "443"]
 
 [[rule]]
 name        = "http-auth"
@@ -61,6 +63,7 @@ patterns    = [
 threshold   = 5
 window      = "10m"
 ban         = "1h"
+ports       = ["80", "443"]
 
 [[rule]]
 name        = "mdshield-web"
@@ -123,3 +126,4 @@ patterns    = [
 threshold   = 5
 window      = "10m"
 ban         = "1h"
+ports       = ["80", "443"]

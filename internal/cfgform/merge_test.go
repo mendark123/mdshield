@@ -23,8 +23,9 @@ func TestMergeFromV010(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Join(added, " ") != "protection.lists_new_only ban.perm_expire integrity.report_updates "+
-		"load.enabled load.average load.level load.interval load.skip rbl.enabled rbl.interval rbl.addresses rbl.lists" {
+	if strings.Join(added, " ") != "protection.lists_new_only ban.perm_expire ban.port_only integrity.report_updates "+
+		"load.enabled load.average load.level load.interval load.skip rbl.enabled rbl.interval rbl.addresses rbl.lists "+
+		"dyndns.interval dyndns.ignore paths.dyndns_list" {
 		t.Fatalf("added %v", added)
 	}
 	for _, want := range []string{
@@ -35,6 +36,9 @@ func TestMergeFromV010(t *testing.T) {
 		"# addresses you blocked yourself never do.\nperm_expire = \"0\"\n",
 		"[load]\nenabled  = true", // a new section comes whole, with its comments
 		"[rbl]\nenabled   = false",
+		"# add yourself still block every port.\nport_only = false\n",
+		"[dyndns]\ninterval = \"10m\"",
+		"blocklists  = \"/etc/mdshield/blocklists.toml\"\ndyndns_list = \"/etc/mdshield/dyndns.list\"",
 		"# cyberpanel | cwp | interworx | hestia. Panel-specific", // comments of existing settings are not touched
 	} {
 		if !strings.Contains(out, want) {
@@ -42,7 +46,7 @@ func TestMergeFromV010(t *testing.T) {
 		}
 	}
 	// only lines were added
-	if strings.Count(out, "\n")-strings.Count(user, "\n") != 46 { // lists_new_only, perm_expire, report_updates, [load], [rbl], with their comments
+	if strings.Count(out, "\n")-strings.Count(user, "\n") != 67 { // lists_new_only, perm_expire, port_only, report_updates, [load], [rbl], [dyndns], dyndns_list, with their comments
 		t.Errorf("added %d lines", strings.Count(out, "\n")-strings.Count(user, "\n"))
 	}
 	c := config.Default()

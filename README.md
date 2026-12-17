@@ -54,6 +54,8 @@ and an optional central panel manages several servers from one place.
 | `CONNLIMIT`, `PORTFLOOD`, `SYNFLOOD` | `[protection]` |
 | `SMTP_BLOCK` | `protection.smtp_block` |
 | `LF_PERMBLOCK` | `[ban] perm_after`, `perm_window` |
+| `LF_SELECT`, `PORTS_*` | `[ban] port_only` + `ports` in each rule |
+| `DYNDNS`, `DYNDNS_IGNORE`, `csf.dyndns` | `[dyndns] interval`, `ignore`, `dyndns.list` (`mdshield dyndns add`) |
 | `csf.blocklists` | `/etc/mdshield/blocklists.toml` |
 | advanced filters `tcp\|in\|d=22\|s=1.2.3.4` | the same syntax in `allow.list` / `deny.list` |
 | `LF_SSH_EMAIL_ALERT`, `LF_SU_EMAIL_ALERT`, `LF_CONSOLE_EMAIL_ALERT` | `rules.d/alerts.toml` (`ssh-login`, `su-root`, `console-login`, plus `sudo-root`), `[alerts] on_login` |
@@ -219,6 +221,7 @@ mdshield config-update --dry-run      settings a new version would add
 mdshield render                       show the generated nftables ruleset
 mdshield ignore 192.0.2.40 proxy      never ban this address (opens no port)
 mdshield unignore 192.0.2.40          remove it from the ignore list
+mdshield dyndns add home.ddns.net     allow a dynamic DNS name (follows its address)
 ```
 
 ### Allow, ignore or a filter: which one?
@@ -241,6 +244,23 @@ Three ways to trust an address, which do different things:
   rule, the connection limit included.
 - `ignore.list` opens nothing; it only stops the daemon from banning the
   address (detection rules and the connection limit).
+
+**A home connection with a changing address**: put its dynamic DNS name in
+`dyndns.list` instead of an address (CSF `csf.dyndns`):
+
+```sh
+mdshield dyndns add home.ddns.net "my home"   # looked up now and every 10 minutes
+mdshield dyndns                               # names and their current addresses
+mdshield dyndns remove home.ddns.net
+```
+
+The name's current address is treated like a plain address in
+`allow.list`; with `ignore = true` in `[dyndns]` like one in `ignore.list`.
+When the address changes, the firewall follows within `dyndns.interval`
+(default `10m`); if a lookup fails, the previous address stays, so a
+DNS hiccup does not lock you out. Answers like `127.0.0.1`, `0.0.0.0` or a
+private range are ignored. The names are also on the Allowed page of the
+web interface.
 
 For SSH from your own computer without giving it your containers too, use
 a filter plus the ignore list:
@@ -277,7 +297,19 @@ threshold   = 5                           # 5 matches ...
 window      = "10m"                       # ... within 10 minutes
 ban         = "1h"                        # or "perm"
 panels      = []                          # e.g. ["cpanel"]; empty = everywhere
+ports       = ["8080"]                    # the service's ports, for ban.port_only
 ```
+
+**Banning only the attacked service** (CSF `LF_SELECT`): with
+`port_only = true` in `[ban]`, a temporary ban blocks the address only on
+the ports in the rule's `ports`. A customer who mistypes the mail password
+in a phone loses mail for the length of the ban, not the websites, FTP or
+SSH. The bundled rules list their ports (`"ssh"` means the ports in
+`sshd_config`, so SSH on 2222 is covered); a rule without `ports`, a
+`ban = "perm"` rule, an escalation to a permanent ban (`perm_after`) and
+bans you add yourself still block every port. `mdshield bans`, the
+Temporary page and the panel show which ports a ban covers. It is off by
+default, as in CSF.
 
 Bundled rules: sshd, sshd-preauth, postfix-sasl, dovecot, exim-auth,
 pure-ftpd, vsftpd, proftpd, cpanel-login, directadmin-login, plesk-login,

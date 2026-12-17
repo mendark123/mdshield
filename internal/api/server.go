@@ -2,6 +2,7 @@ package api
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -28,6 +29,7 @@ import (
 	"github.com/mendark123/mdshield/internal/panel"
 	"github.com/mendark123/mdshield/internal/rbl"
 	"github.com/mendark123/mdshield/internal/rules"
+	"github.com/mendark123/mdshield/internal/state"
 	"github.com/mendark123/mdshield/internal/systrack"
 )
 
@@ -157,6 +159,9 @@ func (s *Server) routes() http.Handler {
 	m.HandleFunc("POST /v1/lists/{name}", s.add)
 	m.HandleFunc("POST /v1/lists/{name}/remove", s.remove)
 	m.HandleFunc("GET /v1/grep", s.grep)
+	m.HandleFunc("GET /v1/dyndns", s.dyndnsList)
+	m.HandleFunc("POST /v1/dyndns", s.dyndnsAdd)
+	m.HandleFunc("POST /v1/dyndns/remove", s.dyndnsRemove)
 	m.HandleFunc("GET /v1/config", s.getConfig)
 	m.HandleFunc("POST /v1/config/check", s.checkConfig)
 	m.HandleFunc("POST /v1/config", s.saveConfig)
@@ -493,6 +498,49 @@ func (s *Server) remove(w http.ResponseWriter, r *http.Request) {
 	reply(w, CountResponse{Count: n})
 }
 
+func (s *Server) dyndnsList(w http.ResponseWriter, r *http.Request) {
+	hs, err := s.host.Engine().DynHosts()
+	if err != nil {
+		fail(w, http.StatusInternalServerError, err)
+		return
+	}
+	reply(w, hs)
+}
+
+func (s *Server) dyndnsAdd(w http.ResponseWriter, r *http.Request) {
+	var req DynDNSRequest
+	if !decode(w, r, &req) {
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+	defer cancel()
+	h, added, err := s.host.Engine().DynAdd(ctx, req.Name, req.Comment)
+	if err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	if added {
+		audit(r, "host name added to dyndns list", "host", h.Name, "addrs", strings.Join(h.Addrs, ","))
+	}
+	reply(w, DynDNSResponse{Host: h, Added: added})
+}
+
+func (s *Server) dyndnsRemove(w http.ResponseWriter, r *http.Request) {
+	var req DynDNSRequest
+	if !decode(w, r, &req) {
+		return
+	}
+	n, err := s.host.Engine().DynRemove(req.Name)
+	if err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	if n > 0 {
+		audit(r, "host name removed from dyndns list", "host", req.Name)
+	}
+	reply(w, CountResponse{Count: n})
+}
+
 func (s *Server) grep(w http.ResponseWriter, r *http.Request) {
 	p, err := lists.ParseIP(r.URL.Query().Get("ip"))
 	if err != nil {
@@ -624,6 +672,9 @@ func (s *Server) rules(w http.ResponseWriter, r *http.Request) {
 		ri := RuleInfo{Name: x.Name, Description: x.Description, File: filepath.Base(x.Source),
 			Threshold: x.Threshold, Window: x.Window.String(), Ban: x.Ban.String(),
 			Patterns: x.Patterns, Panels: x.Panels}
+		if ps := x.BanPorts(); e.Cfg.Ban.PortOnly && len(ps) > 0 && x.Ban.Duration != config.Permanent && !x.IsAlert() {
+			ri.On = state.Temp{Ports: ps}.PortsText()
+		}
 		if src, ok := active[x.Name]; ok {
 			ri.Active, ri.Sources = true, src
 			ri.Warning = x.UnmetText(e.Cfg)

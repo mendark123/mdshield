@@ -26,6 +26,7 @@ import (
 	"github.com/mendark123/mdshield/internal/panel"
 	"github.com/mendark123/mdshield/internal/rbl"
 	"github.com/mendark123/mdshield/internal/rules"
+	"github.com/mendark123/mdshield/internal/state"
 	"github.com/mendark123/mdshield/internal/systrack"
 	"github.com/mendark123/mdshield/internal/tail"
 )
@@ -361,7 +362,11 @@ func (d *Daemon) Handle(l tail.Line) {
 		d.tracker.Reset(r.Name, addr)
 		reason := fmt.Sprintf("%d failures in %s", n, r.Window)
 		eng := d.Engine()
-		res, err := eng.Ban(addr, r.Ban.Duration, r.Name, reason)
+		var ports []int
+		if eng.Cfg.Ban.PortOnly {
+			ports = r.BanPorts()
+		}
+		res, err := eng.Ban(addr, r.Ban.Duration, r.Name, reason, ports...)
 		if err != nil {
 			slog.Error("ban failed", "ip", addr, "rule", r.Name, "err", err)
 			continue
@@ -379,11 +384,12 @@ func (d *Daemon) Handle(l tail.Line) {
 			}
 		} else {
 			dur := config.Duration{Duration: res.Duration}
-			slog.Warn("temporary ban", "ip", addr, "rule", r.Name, "duration", dur.String(), "reason", reason, "bans", res.Count)
+			on := state.Temp{Ports: res.Ports}.PortsText()
+			slog.Warn("temporary ban", "ip", addr, "rule", r.Name, "duration", dur.String(), "reason", reason, "bans", res.Count, "blocked_on", on)
 			if cfg.Alerts.OnBan {
 				d.alert(fmt.Sprintf("%s blocked for %s (%s)", addr, dur, r.Name),
-					fmt.Sprintf("Address: %s\nRule: %s (%s)\nReason: %s\nDuration: %s (ban %d in %s)\nLast line:\n%s\n",
-						addr, r.Name, r.Description, reason, dur, res.Count, cfg.Ban.PermWindow, l.Text))
+					fmt.Sprintf("Address: %s\nRule: %s (%s)\nReason: %s\nBlocked on: %s\nDuration: %s (ban %d in %s)\nLast line:\n%s\n",
+						addr, r.Name, r.Description, reason, on, dur, res.Count, cfg.Ban.PermWindow, l.Text))
 			}
 		}
 	}
@@ -445,6 +451,9 @@ func (d *Daemon) sysLoop(ctx context.Context) {
 				d.systemAlert(f) // reported once: the baseline moves on
 			}
 		})
+	every(func(c *config.Config) bool { return c.DynDNS.Interval.Duration > 0 },
+		func(c *config.Config) time.Duration { return c.DynDNS.Interval.Duration },
+		d.refreshDynDNS)
 	every(func(c *config.Config) bool { return c.RBL.Enabled },
 		func(c *config.Config) time.Duration { return c.RBL.Interval.Duration },
 		d.checkRBL)
@@ -477,6 +486,25 @@ func (d *Daemon) sysLoop(ctx context.Context) {
 // checkRBL checks the public addresses against the blacklists, unless
 // done within the interval (a restart does not ask again), and reports
 // new listings and delistings.
+// refreshDynDNS looks the names of dyndns.list up again; the engine
+// reloads the firewall when an address changed.
+func (d *Daemon) refreshDynDNS(cfg *config.Config) {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	changes, err := d.Engine().DynRefresh(ctx)
+	if err != nil {
+		slog.Warn("dyndns: updating the firewall failed", "err", err)
+	}
+	for _, ch := range changes {
+		slog.Info("dyndns address changed", "host", ch.Name, "old", strings.Join(ch.Old, ","), "new", strings.Join(ch.New, ","))
+	}
+	if len(changes) > 0 {
+		if err := d.refreshProtected(); err != nil {
+			slog.Warn("refreshing allow/ignore lists failed", "err", err)
+		}
+	}
+}
+
 func (d *Daemon) checkRBL(cfg *config.Config) {
 	path := filepath.Join(cfg.Paths.StateDir, "rbl.json")
 	prev := rbl.Load(path)

@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased
+
+### New
+- Ban only the attacked service (`[ban] port_only`, CSF `LF_SELECT`, off by
+  default): a temporary ban blocks the address only on the ports of the
+  rule that caught it, so a customer who mistypes the mail password keeps
+  the websites and SSH. Rules have a new `ports` setting (`"ssh"` = the
+  ports in sshd_config); the bundled rules list theirs. Permanent bans,
+  rules without ports and bans added by hand still block every port.
+  `mdshield bans`, the Temporary page, the rules page and the panel show
+  the ports
+- Allow by host name (`[dyndns]`, `dyndns.list`, CSF `DYNDNS`): for a home
+  connection with a dynamic DNS name. The names are looked up every 10
+  minutes and the firewall follows the new address; a failed lookup keeps
+  the previous one. `mdshield dyndns add|remove|refresh`, and a "Host
+  names" section on the Allowed page. `ignore = true` only protects the
+  address from bans instead of allowing it
+
 ## 0.5.18 (2026-12-17)
 
 ### New

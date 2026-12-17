@@ -15,6 +15,7 @@ patterns    = [
 threshold   = 5
 window      = "10m"
 ban         = "1h"
+ports       = ["2082", "2083", "2086", "2087", "2095", "2096"]
 
 [[rule]]
 name        = "directadmin-login"
@@ -27,6 +28,7 @@ patterns    = [
 threshold   = 5
 window      = "10m"
 ban         = "1h"
+ports       = ["2222"]
 
 [[rule]]
 name        = "plesk-login"
@@ -39,6 +41,7 @@ patterns    = [
 threshold   = 5
 window      = "10m"
 ban         = "1h"
+ports       = ["8443", "8880"]
 
 [[rule]]
 name        = "webmin"
@@ -52,3 +55,4 @@ patterns    = [
 threshold   = 5
 window      = "10m"
 ban         = "1h"
+ports       = ["10000", "20000"]

@@ -17,6 +17,10 @@
 #   threshold   number of matches ...
 #   window      ... within this time window triggers a ban
 #   ban         ban duration ("30m", "1h", "7d") or "perm"
+#   ports       the service's ports ("993", "2082-2083", or "ssh" for the
+#               ports in sshd_config). With port_only = true in [ban] of
+#               mdshield.toml a temporary ban blocks the address only on
+#               these; without ports it blocks every port.
 #
 # Try a rule against a real log before enabling it:
 #   mdshield test-rule sshd /var/log/secure
@@ -43,6 +47,7 @@ patterns    = [
 threshold   = 5
 window      = "10m"
 ban         = "1h"
+ports       = ["ssh"]
 
 [[rule]]
 name        = "sshd-preauth"
@@ -59,3 +64,4 @@ patterns    = [
 threshold   = 10
 window      = "10m"
 ban         = "1h"
+ports       = ["ssh"]

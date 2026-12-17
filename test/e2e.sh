@@ -39,6 +39,7 @@ deny_list = "$T/deny.list"
 ignore_list = "$T/ignore.list"
 state_dir = "$T/state"
 blocklists = "$T/blocklists.toml"
+dyndns_list = "$T/dyndns.list"
 socket = "$T/run/api.sock"
 CFG
 cat > $T/rules.d/test.toml <<RULE
@@ -92,6 +93,12 @@ c unignore 192.0.2.77
 check "unignore removes it" "! grep -q '^192.0.2.77' $T/ignore.list"
 check "security check runs" "$S -c $T/mdshield.toml audit | grep -q 'to fix,'"
 check "blacklist check without a public address" "$S -c $T/mdshield.toml rbl | grep -q 'No public IPv4 address'"
+# no DNS in the test namespace: the name is kept, with no address yet
+check "dyndns add keeps a name it cannot look up" "$S -c $T/mdshield.toml dyndns add Home.Example.net 'my home' | grep -q 'no public address right now' && grep -q '^home.example.net # my home' $T/dyndns.list"
+check "dyndns list shows the failed lookup" "$S -c $T/mdshield.toml dyndns | grep -q 'home.example.net .*last lookup'"
+check "dyndns refuses an address" "! $S -c $T/mdshield.toml dyndns add 203.0.113.9 2>/dev/null"
+check "status counts host names" "$S -c $T/mdshield.toml status | grep -q 'DynDNS:    1 host name (allowed)'"
+check "dyndns remove" "$S -c $T/mdshield.toml dyndns remove home.example.net | grep -q Removed && ! grep -q '^home.example.net' $T/dyndns.list"
 echo "=== SSH self-protection"
 SSH_CLIENT="203.0.113.200 5555 22" $S -c $T/mdshield.toml deny 203.0.113.0/24; echo "  [exit $?]"
 check "own ssh ip not denied" "! grep -q 203.0.113.0 $T/deny.list"
@@ -156,6 +163,22 @@ sleep 2.5
 check "ban after rotation" "nft get element inet mdshield tempdeny4 { 198.18.0.44 } >/dev/null 2>&1"
 kill $DP; wait $DP 2>/dev/null
 echo "--- daemon log:"; sed 's/^/  /' $T/daemon.log
+
+echo "=== port-only bans (ban.port_only)"
+sed -i 's/^perm_after = 2$/perm_after = 2\nport_only = true/' $T/mdshield.toml
+sed -i '0,/^ban = "3s"$/s//ban = "3s"\nports = ["22", "2222"]/' $T/rules.d/test.toml
+c restart >/dev/null
+check "port-only sets loaded" "nft list set inet mdshield tempport4 >/dev/null 2>&1"
+$S -c $T/mdshield.toml daemon > $T/daemon-p.log 2>&1 &
+DP=$!
+sleep 1.5
+for i in 1 2 3; do echo "Dec  1 10:02:0$i web1 sshd[77]: Failed password for root from 198.18.0.77 port 4000 ssh2" >> $T/secure; done
+for i in $(seq 1 10); do nft list set inet mdshield tempport4 | grep -q '198.18.0.77 . 2222' && break; sleep 0.3; done
+check "banned only on the rule's ports" "nft list set inet mdshield tempport4 | grep -q '198.18.0.77 . 22 ' && nft list set inet mdshield tempport4 | grep -q '198.18.0.77 . 2222'"
+check "not banned on every port"        "! nft get element inet mdshield tempdeny4 { 198.18.0.77 } >/dev/null 2>&1"
+check "bans lists the ports"            "$S -c $T/mdshield.toml bans | grep -q '198.18.0.77 *ports 22, 2222'"
+check "daemon log names the ports"      "grep -q 'blocked_on=\"ports 22, 2222\"' $T/daemon-p.log"
+kill $DP; wait $DP 2>/dev/null
 
 echo "=== docker / podman forwarding rules"
 check "no forward chain without docker" "! nft list chain inet mdshield forward >/dev/null 2>&1"

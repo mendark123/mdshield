@@ -62,6 +62,7 @@ Addresses (IP or CIDR, or a CSF-style filter such as tcp|in|d=22|s=1.2.3.4):
   remove <ip>                    remove from allow, deny and temporary lists
   ignore <ip> [comment]          never ban this address; opens no port (reverse proxies)
   unignore <ip>                  remove from the ignore list
+  dyndns [add|remove|refresh]    allow by host name, for dynamic IPs (home.ddns.net)
   grep <ip>                      show every place an address appears
   bans                           list temporary bans
 
@@ -283,6 +284,8 @@ func run(cfgPath, cmd string, args []string) error {
 			fmt.Printf("Removed %s from the ignore list.\n", lists.FormatPrefix(p))
 		}
 		return nil
+	case "dyndns":
+		return cmdDynDNS(eng, args)
 	case "deny":
 		return cmdDeny(eng, args)
 	case "tempdeny", "tempallow":
@@ -447,6 +450,20 @@ func cmdStatus(eng *engine.Engine) error {
 		}
 		fmt.Printf("%s (%s)\n", line, l.path)
 	}
+	if hs, err := eng.DynHosts(); err == nil && len(hs) > 0 {
+		how := "allowed"
+		if c.DynDNS.Ignore {
+			how = "never banned"
+		}
+		if c.DynDNS.Interval.Duration == 0 {
+			fmt.Printf("DynDNS:    %d %s, not used (dyndns.interval = \"0\")\n", len(hs), plural(len(hs), "host name", "host names"))
+		} else {
+			fmt.Printf("DynDNS:    %d %s (%s), looked up every %s\n", len(hs), plural(len(hs), "host name", "host names"), how, c.DynDNS.Interval)
+		}
+	}
+	if c.Ban.PortOnly {
+		fmt.Println("Bans:      temporary bans block only the attacked service's ports (ban.port_only)")
+	}
 	fmt.Printf("Panel:     %s\n", orNone(panel.Detect(c.General.Panel)))
 	dockerOn, why := hostenv.Docker(c)
 	if dockerOn {
@@ -594,6 +611,102 @@ func cmdAllow(eng *engine.Engine, args []string) error {
 		fmt.Printf("%s is already in the allow list.\n", lists.FormatPrefix(p))
 	}
 	return nil
+}
+
+func cmdDynDNS(eng *engine.Engine, args []string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	c := eng.Cfg
+	sub := "list"
+	if len(args) > 0 {
+		sub, args = args[0], args[1:]
+	}
+	off := func() {
+		if c.DynDNS.Interval.Duration == 0 {
+			fmt.Println("Note: dyndns.interval is \"0\" in mdshield.toml, so these names are not used.")
+		}
+	}
+	switch sub {
+	case "list":
+		hs, err := eng.DynHosts()
+		if err != nil {
+			return err
+		}
+		if len(hs) == 0 {
+			fmt.Println("No host names. Add one with: mdshield dyndns add home.ddns.net \"my home\"")
+			return nil
+		}
+		w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
+		fmt.Fprintln(w, "HOST NAME\tADDRESSES\tCHECKED\tCOMMENT")
+		for _, h := range hs {
+			addrs := strings.Join(h.Addrs, ", ")
+			if addrs == "" {
+				addrs = "-"
+			}
+			if h.Error != "" {
+				addrs += " (last lookup: " + h.Error + ")"
+			}
+			checked := "never"
+			if !h.Checked.IsZero() {
+				checked = time.Since(h.Checked).Round(time.Second).String() + " ago"
+			}
+			fmt.Fprintf(w, "%s\t%s\t%s\t%s\n", h.Name, addrs, checked, h.Comment)
+		}
+		w.Flush()
+		off()
+		return nil
+	case "add":
+		if err := need(args, 1, "dyndns add <host name> [comment]"); err != nil {
+			return err
+		}
+		h, added, err := eng.DynAdd(ctx, args[0], comment(args[1:]))
+		if err != nil {
+			return err
+		}
+		if !added {
+			fmt.Printf("%s is already in %s.\n", h.Name, c.Paths.DynDNSList)
+		} else {
+			fmt.Printf("Added %s.\n", h.Name)
+		}
+		switch {
+		case len(h.Addrs) > 0 && c.DynDNS.Ignore:
+			fmt.Printf("Its address %s is never banned; looked up again every %s.\n", strings.Join(h.Addrs, ", "), c.DynDNS.Interval)
+		case len(h.Addrs) > 0:
+			fmt.Printf("Its address %s is allowed; looked up again every %s.\n", strings.Join(h.Addrs, ", "), c.DynDNS.Interval)
+		default:
+			fmt.Printf("It has no public address right now (%s); it is looked up again every %s.\n", orNone(h.Error), c.DynDNS.Interval)
+		}
+		off()
+		return nil
+	case "remove":
+		if err := need(args, 1, "dyndns remove <host name>"); err != nil {
+			return err
+		}
+		n, err := eng.DynRemove(args[0])
+		if err != nil {
+			return err
+		}
+		if n == 0 {
+			fmt.Printf("%s is not in %s.\n", args[0], c.Paths.DynDNSList)
+		} else {
+			fmt.Printf("Removed %s; its address is no longer allowed.\n", args[0])
+		}
+		return nil
+	case "refresh":
+		changes, err := eng.DynRefresh(ctx)
+		if err != nil {
+			return err
+		}
+		if len(changes) == 0 {
+			fmt.Println("No address changed.")
+		}
+		for _, ch := range changes {
+			fmt.Printf("%s: %s -> %s\n", ch.Name, orNone(strings.Join(ch.Old, ", ")), orNone(strings.Join(ch.New, ", ")))
+		}
+		off()
+		return nil
+	}
+	return fmt.Errorf("usage: mdshield dyndns [list | add <host name> [comment] | remove <host name> | refresh]")
 }
 
 // countText says "3 addresses, 2 filters" for a list.
@@ -769,9 +882,9 @@ func cmdBans(eng *engine.Engine) error {
 		return nil
 	}
 	w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(w, "  ADDRESS\tEXPIRES IN\tRULE\tREASON")
+	fmt.Fprintln(w, "  ADDRESS\tBLOCKED ON\tEXPIRES IN\tRULE\tREASON")
 	for _, t := range active {
-		fmt.Fprintf(w, "  %s\t%s\t%s\t%s\n", t.IP, t.Until.Sub(now).Round(time.Second), t.Rule, t.Reason)
+		fmt.Fprintf(w, "  %s\t%s\t%s\t%s\t%s\n", t.IP, t.PortsText(), t.Until.Sub(now).Round(time.Second), t.Rule, t.Reason)
 	}
 	return w.Flush()
 }

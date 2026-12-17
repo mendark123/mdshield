@@ -15,7 +15,7 @@
   <table id="bans-active">
     <thead><tr><th>Address</th><th>Server</th><th class="hide-sm">Why</th><th>Ends in</th><th><span class="sr">Actions</span></th></tr></thead>
     <tbody>{{range .Data.Active}}
-      <tr data-group="{{index $.Data.GroupOf .NodeID}}"><td class="mono">{{.IP}}</td><td><a href="/server/{{.NodeID}}">{{.Node}}</a></td><td class="hide-sm">{{.Rule}}{{if .Reason}}: {{.Reason}}{{end}}</td><td>{{until .Until}}</td>
+      <tr data-group="{{index $.Data.GroupOf .NodeID}}"><td class="mono">{{.IP}}</td><td><a href="/server/{{.NodeID}}">{{.Node}}</a></td><td class="hide-sm">{{.Rule}}{{if .Reason}}: {{.Reason}}{{end}}{{if .On}}<br><span class="muted">only on {{.On}}</span>{{end}}</td><td>{{until .Until}}</td>
       <td class="act"><form method="post" action="/server/{{.NodeID}}/unlist"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="list" value="temp"><input type="hidden" name="ip" value="{{.IP}}"><input type="hidden" name="back" value="/bans"><button class="link">Unblock</button></form></td></tr>
     {{end}}</tbody>
   </table>

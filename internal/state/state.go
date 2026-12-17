@@ -8,6 +8,8 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"syscall"
 	"time"
 
@@ -20,6 +22,24 @@ type Temp struct {
 	Created time.Time `json:"created"`
 	Rule    string    `json:"rule,omitempty"`
 	Reason  string    `json:"reason,omitempty"`
+	// Ports limits a ban to these ports (ban.port_only); empty blocks all.
+	Ports []int `json:"ports,omitempty"`
+}
+
+// PortsText says which ports the ban blocks: "all ports" or
+// "ports 143, 993".
+func (t Temp) PortsText() string {
+	if len(t.Ports) == 0 {
+		return "all ports"
+	}
+	parts := make([]string, len(t.Ports))
+	for i, p := range t.Ports {
+		parts[i] = strconv.Itoa(p)
+	}
+	if len(parts) == 1 {
+		return "port " + parts[0]
+	}
+	return "ports " + strings.Join(parts, ", ")
 }
 
 func (t Temp) Prefix() (netip.Prefix, error) { return lists.ParseIP(t.IP) }
@@ -110,15 +130,40 @@ func (s *State) Prune(now time.Time, keep time.Duration) {
 
 func find(list []Temp, ip string, now time.Time) int {
 	for i, t := range list {
-		if t.IP == ip && t.Until.After(now) {
+		if t.IP == ip && len(t.Ports) == 0 && t.Until.After(now) {
 			return i
 		}
 	}
 	return -1
 }
 
-// IsTempDenied reports whether ip has an active temporary ban.
+// IsTempDenied reports whether ip has an active temporary ban on every port.
 func (s *State) IsTempDenied(ip string, now time.Time) bool { return find(s.TempDeny, ip, now) >= 0 }
+
+// IsTempDeniedOn reports whether ip is already blocked on ports: by a ban
+// on every port, or by a port-only ban covering all of them.
+func (s *State) IsTempDeniedOn(ip string, ports []int, now time.Time) bool {
+	if s.IsTempDenied(ip, now) {
+		return true
+	}
+	if len(ports) == 0 {
+		return false
+	}
+	have := map[int]bool{}
+	for _, t := range s.TempDeny {
+		if t.IP == ip && t.Until.After(now) {
+			for _, p := range t.Ports {
+				have[p] = true
+			}
+		}
+	}
+	for _, p := range ports {
+		if !have[p] {
+			return false
+		}
+	}
+	return true
+}
 
 // AddTempDeny adds or extends a temporary ban.
 func (s *State) AddTempDeny(t Temp) { s.TempDeny = upsert(s.TempDeny, t) }
@@ -126,9 +171,21 @@ func (s *State) AddTempDeny(t Temp) { s.TempDeny = upsert(s.TempDeny, t) }
 // AddTempAllow adds or extends a temporary allow.
 func (s *State) AddTempAllow(t Temp) { s.TempAllow = upsert(s.TempAllow, t) }
 
+func samePorts(a, b []int) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
+
 func upsert(list []Temp, t Temp) []Temp {
 	for i := range list {
-		if list[i].IP == t.IP {
+		if list[i].IP == t.IP && samePorts(list[i].Ports, t.Ports) {
 			if t.Until.After(list[i].Until) {
 				list[i] = t
 			}

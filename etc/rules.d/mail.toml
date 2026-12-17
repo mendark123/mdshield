@@ -13,6 +13,7 @@ patterns    = [
 threshold   = 5
 window      = "10m"
 ban         = "1h"
+ports       = ["25", "465", "587"]
 
 [[rule]]
 name        = "dovecot"
@@ -28,6 +29,7 @@ patterns    = [
 threshold   = 5
 window      = "10m"
 ban         = "1h"
+ports       = ["110", "143", "993", "995", "4190"]
 
 [[rule]]
 name        = "exim-auth"
@@ -42,6 +44,7 @@ patterns    = [
 threshold   = 5
 window      = "10m"
 ban         = "1h"
+ports       = ["25", "465", "587"]
 
 [[rule]]
 name        = "axigen"
@@ -58,3 +61,4 @@ patterns    = [
 threshold   = 5
 window      = "1h"
 ban         = "1h"
+ports       = ["25", "110", "143", "465", "587", "993", "995", "80", "443", "8000", "8443", "9000", "9443"]
