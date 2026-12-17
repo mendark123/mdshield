@@ -178,6 +178,10 @@ fi
 %config(noreplace) %attr(0640,root,mdshield-central) %{_sysconfdir}/mdshield-central/central.toml
 
 %changelog
+* Thu Dec 17 2026 mdshield maintainers - 0.5.17-1
+- Update report: when the update happened, why no restart is needed
+- SELinux module: rules seen on AlmaLinux 10 (still permissive)
+
 * Wed Dec 16 2026 mdshield maintainers - 0.5.16-1
 - Check for updates works with SELinux enforcing (no systemd-run --pipe)
 - mdshield-web no longer restarts forever when [web] is disabled

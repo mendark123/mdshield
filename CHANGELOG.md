@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.17 (2026-12-17)
 
 ### System integrity
 - update report: says when the update happened, and why no restart is
