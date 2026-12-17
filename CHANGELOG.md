@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.18 (2026-12-17)
 
 ### New
 - High load alert (`[load]`, CSF `PT_LOAD`): an e-mail with the load, free

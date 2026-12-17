@@ -178,6 +178,10 @@ fi
 %config(noreplace) %attr(0640,root,mdshield-central) %{_sysconfdir}/mdshield-central/central.toml
 
 %changelog
+* Thu Dec 17 2026 mdshield maintainers - 0.5.18-1
+- High load alert ([load]), blacklist check ([rbl], off by default,
+  mdshield rbl), security check (mdshield audit, Security check page)
+
 * Thu Dec 17 2026 mdshield maintainers - 0.5.17-1
 - Update report: when the update happened, why no restart is needed
 - SELinux module: rules seen on AlmaLinux 10 (still permissive)
