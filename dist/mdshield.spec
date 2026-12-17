@@ -179,6 +179,10 @@ fi
 %config(noreplace) %attr(0640,root,mdshield-central) %{_sysconfdir}/mdshield-central/central.toml
 
 %changelog
+* Thu Dec 17 2026 mdshield maintainers - 0.5.20-1
+- Configuration: the [dyndns] explanation is back above [dyndns]
+  (config-update fixes files updated by 0.5.19)
+
 * Thu Dec 17 2026 mdshield maintainers - 0.5.19-1
 - Bans on the attacked service's ports only ([ban] port_only, ports in rules)
 - Allow by host name for dynamic IPs ([dyndns], dyndns.list, mdshield dyndns)

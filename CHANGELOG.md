@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.20 (2026-12-17)
 
 ### Fixes
 - Configuration: the explanation of `[dyndns]` was written above
