@@ -300,17 +300,11 @@ lists     = ["zen.spamhaus.org", "b.barracudacentral.org", "bl.spamcop.net",
              "psbl.surriel.com", "bl.mailspike.net", "dnsbl-1.uceprotect.net",
              "ix.dnsbl.manitu.net", "dnsbl.dronebl.org", "all.s5h.net"]
 
-# Allow by host name (CSF DYNDNS), for connections whose address changes:
-# a home line with a dynamic DNS name such as home.ddns.net. The names live
-# in paths.dyndns_list, one per line; add them with
-#   mdshield dyndns add home.ddns.net "my home"
-# or on the Allowed page of the web interface. Every interval the names are
-# looked up again and the firewall follows the new address. If a lookup
-# fails, the previous address stays allowed. "0" turns this off.
 [distributed]
 # Attacks on accounts rather than from one address (CSF LF_DISTATTACK,
 # LF_DISTSMTP, LF_DISTFTP). The detection rules tell the account of each
-# line (SSH, Dovecot, Postfix, Exim, the FTP servers, Plesk, Webmin).
+# line (SSH, Dovecot, Postfix, Exim, Axigen, the FTP servers, cPanel,
+# DirectAdmin, Webmin).
 #
 # failures: one account fails from many addresses, each staying under its
 # rule's threshold (a botnet guessing slowly): all of them are banned, and
@@ -333,6 +327,13 @@ ignore_users = []
 # E-mail each attack or compromised account once (needs [alerts] email).
 alert     = true
 
+# Allow by host name (CSF DYNDNS), for connections whose address changes:
+# a home line with a dynamic DNS name such as home.ddns.net. The names live
+# in paths.dyndns_list, one per line; add them with
+#   mdshield dyndns add home.ddns.net "my home"
+# or on the Allowed page of the web interface. Every interval the names are
+# looked up again and the firewall follows the new address. If a lookup
+# fails, the previous address stays allowed. "0" turns this off.
 [dyndns]
 interval = "10m"
 # true: the addresses are only never banned (like the ignore list), with no

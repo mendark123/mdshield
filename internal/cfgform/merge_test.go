@@ -47,7 +47,7 @@ func TestMergeFromV010(t *testing.T) {
 		}
 	}
 	// only lines were added
-	if strings.Count(out, "\n")-strings.Count(user, "\n") != 93 { // lists_new_only, perm_expire, port_only, report_updates, [load], [rbl], [distributed], [dyndns], dyndns_list, with their comments
+	if strings.Count(out, "\n")-strings.Count(user, "\n") != 94 { // lists_new_only, perm_expire, port_only, report_updates, [load], [rbl], [distributed], [dyndns], dyndns_list, with their comments
 		t.Errorf("added %d lines", strings.Count(out, "\n")-strings.Count(user, "\n"))
 	}
 	c := config.Default()

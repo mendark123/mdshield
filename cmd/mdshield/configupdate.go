@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"syscall"
 
 	"github.com/mendark123/mdshield/etc"
@@ -69,11 +70,12 @@ func mergeFile(path, defaults string, dry, quiet bool, check func(string) error,
 		return 0, err
 	}
 	cur := string(b)
-	out, added, err := cfgform.Merge(cur, defaults)
+	fixed, fixes := cfgform.FixComments(cur)
+	out, added, err := cfgform.Merge(fixed, defaults)
 	if err != nil {
 		return 0, fmt.Errorf("%s: %w", path, err)
 	}
-	if len(added) == 0 {
+	if len(added) == 0 && len(fixes) == 0 {
 		return 0, nil
 	}
 	if err := check(out); err != nil {
@@ -83,12 +85,21 @@ func mergeFile(path, defaults string, dry, quiet bool, check func(string) error,
 	if dry {
 		verb = "would add"
 	}
-	fmt.Printf("%s: %s %d new %s (with the default value, so nothing behaves differently):\n", path, verb, len(added), plural(len(added), "setting", "settings"))
-	for _, a := range added {
-		fmt.Println("  " + a)
+	if len(added) > 0 {
+		fmt.Printf("%s: %s %d new %s (with the default value, so nothing behaves differently):\n", path, verb, len(added), plural(len(added), "setting", "settings"))
+		for _, a := range added {
+			fmt.Println("  " + a)
+		}
+	}
+	if len(fixes) > 0 {
+		verb = "comments fixed"
+		if dry {
+			verb = "comments to fix"
+		}
+		fmt.Printf("%s: %s: %s\n", path, verb, strings.Join(fixes, "; "))
 	}
 	if dry {
-		return len(added), nil
+		return len(added) + len(fixes), nil
 	}
 	if err := writeLike(path, out); err != nil {
 		return 0, err
@@ -96,10 +107,10 @@ func mergeFile(path, defaults string, dry, quiet bool, check func(string) error,
 	if store != nil && key != "" {
 		if st := store(path); st != nil {
 			st.Record(key, cur, "server", "before the update of the configuration")
-			st.Record(key, out, "mdshield", "new settings added after an upgrade")
+			st.Record(key, out, "mdshield", "new settings added or comments fixed after an upgrade")
 		}
 	}
-	return len(added), nil
+	return len(added) + len(fixes), nil
 }
 
 // writeLike replaces path with text, keeping its mode and owner.

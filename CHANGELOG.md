@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Fixes
+- Configuration: the explanation of `[dyndns]` was written above
+  `[distributed]`, so the Configuration page showed it under "Distributed
+  attacks", and the list of services named Plesk. `mdshield config-update`
+  (run by the RPM) moves it back in files updated by 0.5.19
+
 ## 0.5.19 (2026-12-17)
 
 ### New
