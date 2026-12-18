@@ -47,8 +47,10 @@ jobs:
               < "$rpm" > "$bin"
             test -s "$bin"
             built=$(go version "$bin" | awk '{print $2}' | sed 's/^go//')
+            # the newest golang in AlmaLinux's repositories ("Version : 1.27.5")
             avail=$(docker run --rm almalinux:$el \
-              sh -c "dnf -q --setopt=timeout=30 --setopt=retries=5 repoquery --latest-limit 1 --qf '%{version}\n' golang 2>/dev/null | tail -1")
+              sh -c "dnf --setopt=timeout=30 --setopt=retries=5 info --available golang 2>&1" \
+              | awk '/^Version/ {v=$3} END {print v}')
             echo "EL$el: built with Go $built, AlmaLinux $el has Go ${avail:-unknown}" | tee -a ../report.md
             if [ -n "$avail" ] && [ "$avail" != "$built" ] && \
                [ "$(printf '%s\n%s\n' "$built" "$avail" | sort -V | tail -1)" = "$avail" ]; then
