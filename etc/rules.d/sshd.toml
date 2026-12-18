@@ -9,6 +9,8 @@
 #   requires    only run if one of these paths exists (the program the rule
 #               protects). Use it for rules on shared logs like /var/log/messages.
 #   files       log files to follow (globs allowed). Every existing file is used.
+#               "%WEBLOGS%" stands for the websites' access logs of the
+#               panel (mdshield weblogs).
 #   journal     systemd units to follow when none of the files exist
 #               ("kernel" follows the kernel log).
 #   patterns    RE2 regular expressions; %IP% captures the offending address.

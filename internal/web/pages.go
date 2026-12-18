@@ -71,7 +71,8 @@ var funcs = template.FuncMap{
 	},
 	"panelName": func(p string) string {
 		names := map[string]string{"cpanel": "cPanel", "directadmin": "DirectAdmin", "plesk": "Plesk",
-			"cyberpanel": "CyberPanel", "cwp": "CWP", "interworx": "InterWorx", "hestia": "Hestia", "webuzo": "Webuzo"}
+			"cyberpanel": "CyberPanel", "cwp": "CWP", "interworx": "InterWorx", "hestia": "Hestia", "webuzo": "Webuzo",
+			"aapanel": "aaPanel", "ispconfig": "ISPConfig", "cloudpanel": "CloudPanel"}
 		if n, ok := names[p]; ok {
 			return n
 		}

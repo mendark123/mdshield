@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"syscall"
@@ -244,7 +245,7 @@ func (d *Daemon) start(ctx context.Context, lines chan tail.Line) (int, error) {
 	for _, w := range hostenv.Conflicts() {
 		slog.Warn("another firewall is active", "detail", w)
 	}
-	srcs, skipped := rules.Plan(rs, pn)
+	srcs, skipped := rules.Plan(rs, pn, d.Engine().WebLogs().Files)
 	warned := map[string]bool{}
 	for name, why := range skipped {
 		slog.Debug("rule inactive", "rule", name, "reason", why)
@@ -281,7 +282,56 @@ func (d *Daemon) start(ctx context.Context, lines chan tail.Line) (int, error) {
 	d.mu.Lock()
 	d.bySource, d.maxWindow = by, maxW
 	d.mu.Unlock()
+	go d.rescanLoop(ctx, rs, pn, lines)
 	return len(srcs), nil
+}
+
+// RescanInterval is how often the daemon looks for new log files (a site
+// added on a hosting panel gets its own access log).
+var RescanInterval = 5 * time.Minute
+
+func init() {
+	// for the end-to-end test only
+	if d, err := time.ParseDuration(os.Getenv("MDSHIELD_RESCAN_INTERVAL")); err == nil && d > 0 {
+		RescanInterval = d
+	}
+}
+
+// rescanLoop follows the log files that appeared since the start or the
+// last reload; rules and settings stay those of the start.
+func (d *Daemon) rescanLoop(ctx context.Context, rs []*rules.Rule, pn string, lines chan tail.Line) {
+	t := time.NewTicker(RescanInterval)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+		srcs, _ := rules.Plan(rs, pn, d.Engine().WebLogs().Files)
+		var added []string
+		d.mu.Lock()
+		for _, s := range srcs {
+			if s.File == "" {
+				continue
+			}
+			if _, ok := d.bySource[s.Key]; ok {
+				continue
+			}
+			d.bySource[s.Key] = s.Rules
+			added = append(added, s.File)
+			go tail.NewFile(ctx, s.File, lines)
+		}
+		d.mu.Unlock()
+		if len(added) > 0 {
+			sort.Strings(added)
+			show := added
+			if len(show) > 5 {
+				show = show[:5]
+			}
+			slog.Info("watching new log files", "count", len(added), "files", strings.Join(show, ","))
+		}
+	}
 }
 
 func orNone(s string) string {

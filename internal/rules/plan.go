@@ -4,6 +4,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/mendark123/mdshield/internal/weblogs"
 )
 
 // UnitDirs are searched for systemd unit files.
@@ -42,8 +44,9 @@ type Source struct {
 
 // Plan resolves which sources to follow for the detected panel. A rule uses
 // every listed file that exists; only when none exist does it fall back to
-// its journal units. Rules sharing a source share one follower.
-func Plan(rs []*Rule, panelName string) (srcs []*Source, skipped map[string]string) {
+// its journal units. Rules sharing a source share one follower. web are the
+// websites' access logs, for rules with files = ["%WEBLOGS%"].
+func Plan(rs []*Rule, panelName string, web []string) (srcs []*Source, skipped map[string]string) {
 	skipped = map[string]string{}
 	byKey := map[string]*Source{}
 	get := func(key string, mk func() *Source) *Source {
@@ -67,7 +70,7 @@ func Plan(rs []*Rule, panelName string) (srcs []*Source, skipped map[string]stri
 			skipped[r.Name] = "not installed (" + strings.Join(r.Requires, ", ") + ")"
 			continue
 		}
-		files := r.ExistingFiles()
+		files := r.ExistingFiles(web)
 		if len(files) > 0 {
 			for _, f := range files {
 				s := get("file:"+f, func() *Source { return &Source{Key: "file:" + f, File: f} })
@@ -82,6 +85,9 @@ func Plan(rs []*Rule, panelName string) (srcs []*Source, skipped map[string]stri
 			continue
 		}
 		why := "no log file found: " + strings.Join(r.Files, ", ")
+		if len(r.Files) == 1 && r.Files[0] == weblogs.Macro {
+			why = "no website access logs found (mdshield weblogs)"
+		}
 		if len(r.Journal) > 0 {
 			why = "service not installed (" + strings.Join(r.Journal, ", ") + ") and " + why
 		}

@@ -300,6 +300,15 @@ lists     = ["zen.spamhaus.org", "b.barracudacentral.org", "bl.spamcop.net",
              "psbl.surriel.com", "bl.mailspike.net", "dnsbl-1.uceprotect.net",
              "ix.dnsbl.manitu.net", "dnsbl.dronebl.org", "all.s5h.net"]
 
+[weblogs]
+# The websites' access logs, read by the web rules (WordPress logins and
+# others). Empty: chosen for the detected panel, one log per site. When nginx
+# is in front of Apache, only the logs of the server that talks to the
+# visitor are read, so no request is counted twice. "mdshield weblogs" shows
+# what is used. List paths or patterns here to choose them yourself, e.g.
+#   files = ["/var/log/nginx/*access.log"]
+files = []
+
 [distributed]
 # Attacks on accounts rather than from one address (CSF LF_DISTATTACK,
 # LF_DISTSMTP, LF_DISTFTP). The detection rules tell the account of each

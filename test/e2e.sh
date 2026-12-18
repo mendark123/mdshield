@@ -23,6 +23,8 @@ mode = "off"
 [ban]
 perm_after = 2
 perm_window = "1h"
+[weblogs]
+files = ["$T/www/*.log"]
 [distributed]
 addresses = 3
 [alerts]
@@ -61,7 +63,17 @@ description = "SSH login"
 action = "alert"
 files = ["$T/secure"]
 patterns = ['sshd\[\d+\]: Accepted (?:password|publickey) for (?P<user>\S+) from %IP% port \d+']
+
+[[rule]]
+name = "test-web"
+description = "login form in the websites' logs"
+files = ["%WEBLOGS%"]
+patterns = ['^%IP% \S+ \S+ \[[^\]]+\] "POST /wp-login\.php[^"]*" 200 ']
+threshold = 2
+window = "1m"
+ban = "3s"
 RULE
+mkdir -p $T/www && touch $T/www/first.log $T/www/first.error.log
 printf '#!/bin/sh\ncat >> %s/mail.out\n' "$T" > $T/sendmail; chmod +x $T/sendmail
 touch $T/secure
 c() { echo "\$ mdshield $*"; $S -c $T/mdshield.toml "$@"; echo "  [exit $?]"; }
@@ -173,7 +185,7 @@ sed -i 's/^perm_after = 2$/perm_after = 2\nport_only = true/' $T/mdshield.toml
 sed -i '0,/^ban = "3s"$/s//ban = "3s"\nports = ["22", "2222"]/' $T/rules.d/test.toml
 c restart >/dev/null
 check "port-only sets loaded" "nft list set inet mdshield tempport4 >/dev/null 2>&1"
-$S -c $T/mdshield.toml daemon > $T/daemon-p.log 2>&1 &
+MDSHIELD_RESCAN_INTERVAL=1s $S -c $T/mdshield.toml daemon > $T/daemon-p.log 2>&1 &
 DP=$!
 sleep 1.5
 for i in 1 2 3; do echo "Dec  1 10:02:0$i web1 sshd[77]: Failed password for root from 198.18.0.77 port 4000 ssh2" >> $T/secure; done
@@ -195,6 +207,15 @@ for i in $(seq 1 40); do grep -q 'msg="compromised account"' $T/daemon-p.log && 
 check "logins from 3 addresses: compromised" "grep -q 'msg=\"compromised account\" rule=sshd user=dave addresses=3' $T/daemon-p.log && nft list set inet mdshield tempport4 | grep -q '198.18.2.3 . 22 '"
 for i in 1 2 3 4 5; do grep -q 'password probably stolen' $T/mail.out && break; sleep 1; done
 check "compromised account e-mailed"    "grep -q 'Subject: \[mdshield .*\] Account dave (sshd) logged in from 3 addresses' $T/mail.out"
+echo "=== website logs (%WEBLOGS%) and sites added later"
+check "weblogs lists the access logs" "$S -c $T/mdshield.toml weblogs | grep -q '$T/www/first.log' && ! $S -c $T/mdshield.toml weblogs | grep -q error.log"
+check "web rule follows the access logs" "grep -q 'source=file:$T/www/first.log rules=test-web' $T/daemon-p.log"
+echo '198.18.4.1 - - [01/Dec/2026:10:00:00 +0000] "GET / HTTP/1.1" 200 5' > $T/www/newsite.log
+for i in $(seq 1 20); do grep -q 'watching new log files' $T/daemon-p.log && break; sleep 0.25; done
+check "a new site's log is picked up" "grep -q 'msg=\"watching new log files\" count=1 files=$T/www/newsite.log' $T/daemon-p.log"
+for i in 1 2; do echo "198.18.4.2 - - [01/Dec/2026:10:00:0$i +0000] \"POST /wp-login.php HTTP/1.1\" 200 4000" >> $T/www/newsite.log; done
+for i in $(seq 1 20); do nft get element inet mdshield tempdeny4 { 198.18.4.2 } >/dev/null 2>&1 && break; sleep 0.25; done
+check "and its attacks are banned"      "nft get element inet mdshield tempdeny4 { 198.18.4.2 } >/dev/null 2>&1"
 check "test-rule counts accounts"       "$S -c $T/mdshield.toml test-rule sshd $T/secure | grep -q 'carol .*4 addresses  <- from enough'"
 kill $DP; wait $DP 2>/dev/null
 

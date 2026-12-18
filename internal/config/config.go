@@ -113,6 +113,7 @@ type Config struct {
 	RBL         RBL         `toml:"rbl"`
 	DynDNS      DynDNS      `toml:"dyndns"`
 	Distributed Distributed `toml:"distributed"`
+	WebLogs     WebLogs     `toml:"weblogs"`
 	Knock       []Knock     `toml:"port_knocking"`
 	Paths       Paths       `toml:"paths"`
 	Web         Web         `toml:"web"`
@@ -236,6 +237,14 @@ type LoadAlert struct {
 	Level    int      `toml:"level"`    // 0 = twice the number of CPUs
 	Interval Duration `toml:"interval"` // how often to look
 	Skip     Duration `toml:"skip"`     // no new alert for this long
+}
+
+// WebLogs chooses the websites' access logs that the web rules read
+// (files = ["%WEBLOGS%"] in a rule).
+type WebLogs struct {
+	// Files replaces the automatic choice (per panel) with these paths or
+	// glob patterns.
+	Files []string `toml:"files"`
 }
 
 // Distributed watches accounts rather than addresses: one account tried
@@ -504,7 +513,8 @@ func Default() *Config {
 		Load:     LoadAlert{Enabled: true, Average: 5, Interval: Duration{30 * time.Second}, Skip: Duration{time.Hour}},
 		RBL: RBL{Enabled: false, Interval: Duration{12 * time.Hour}, Addresses: []string{},
 			Lists: append([]string(nil), DefaultRBLs...)},
-		DynDNS: DynDNS{Interval: Duration{10 * time.Minute}},
+		DynDNS:  DynDNS{Interval: Duration{10 * time.Minute}},
+		WebLogs: WebLogs{Files: []string{}},
 		Distributed: Distributed{Failures: true, Logins: true, Addresses: 10, Window: Duration{time.Hour},
 			Ban: Duration{time.Hour}, IgnoreUsers: []string{}, Alert: true},
 		Paths: Paths{

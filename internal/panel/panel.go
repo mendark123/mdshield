@@ -18,6 +18,9 @@ var markers = []struct {
 	{"interworx", []string{"/usr/local/interworx/iworx.ini"}},
 	{"hestia", []string{"/usr/local/hestia/bin"}},
 	{"webuzo", []string{"/usr/local/webuzo/universal.php", "/usr/local/webuzo/cli.php"}},
+	{"aapanel", []string{"/www/server/panel/class/common.py", "/www/server/panel/BT-Panel"}},
+	{"ispconfig", []string{"/usr/local/ispconfig/server/server.php"}},
+	{"cloudpanel", []string{"/usr/local/bin/clpctl", "/home/clp/htdocs/app"}},
 }
 
 // Root allows tests to point detection at a fake filesystem.

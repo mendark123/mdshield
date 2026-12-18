@@ -39,6 +39,7 @@ import (
 	"github.com/mendark123/mdshield/internal/config"
 	"github.com/mendark123/mdshield/internal/lists"
 	"github.com/mendark123/mdshield/internal/toml"
+	"github.com/mendark123/mdshield/internal/weblogs"
 )
 
 // IPMacro expands to a capture group matching IPv4 and IPv6 addresses.
@@ -123,6 +124,9 @@ func (r *Rule) Compile() error {
 		add("needs at least one entry in files or journal")
 	}
 	for _, f := range r.Files {
+		if f == weblogs.Macro {
+			continue
+		}
 		if !filepath.IsAbs(f) {
 			add("file %q must be an absolute path", f)
 		} else if _, err := filepath.Match(f, ""); err != nil {
@@ -464,13 +468,17 @@ const MaxGlobFiles = 2000
 
 // ExistingFiles returns the rule's files that exist on this system. Entries
 // may be glob patterns (e.g. "/usr/local/apache/domlogs/*-ssl_log"),
-// expanded when the daemon starts or reloads.
-func (r *Rule) ExistingFiles() []string {
+// expanded when the daemon starts or reloads (and every few minutes, for
+// new sites). The entry "%WEBLOGS%" stands for web, the websites' access
+// logs chosen for the panel (package weblogs).
+func (r *Rule) ExistingFiles(web []string) []string {
 	var out []string
 	seen := map[string]bool{}
 	for _, f := range r.Files {
 		matches := []string{f}
-		if strings.ContainsAny(f, "*?[") {
+		if f == weblogs.Macro {
+			matches = web
+		} else if strings.ContainsAny(f, "*?[") {
 			matches, _ = filepath.Glob(f)
 			if len(matches) > MaxGlobFiles {
 				matches = matches[:MaxGlobFiles]

@@ -86,7 +86,7 @@ var titles = map[string]string{
 	"process_tracking": "Processes", "dir_watch": "Directory watch",
 	"connection_tracking": "Connections", "integrity": "Integrity",
 	"accounts": "Accounts", "load": "High load", "rbl": "Blacklists",
-	"dyndns": "Host names (dynamic IP)", "distributed": "Distributed attacks",
+	"dyndns": "Host names (dynamic IP)", "distributed": "Distributed attacks", "weblogs": "Website logs",
 	"paths": "Paths", "web": "Web interface", "central": "Central panel",
 }
 
@@ -101,7 +101,7 @@ var lineLists = map[string]bool{
 	"process_tracking.ignore_exe": true, "process_tracking.ignore_cmd": true,
 	"dir_watch.paths": true, "dir_watch.ignore": true,
 	"integrity.paths": true, "integrity.ignore": true,
-	"rbl.addresses": true, "rbl.lists": true, "distributed.ignore_users": true,
+	"rbl.addresses": true, "rbl.lists": true, "distributed.ignore_users": true, "weblogs.files": true,
 }
 
 // tables lists the settings that are lists of tables, edited only in the text.

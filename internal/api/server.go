@@ -660,7 +660,7 @@ func (s *Server) rules(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusUnprocessableEntity, err)
 		return
 	}
-	srcs, skipped := rules.Plan(rs, panel.Detect(e.Cfg.General.Panel))
+	srcs, skipped := rules.Plan(rs, panel.Detect(e.Cfg.General.Panel), e.WebLogs().Files)
 	active := map[string][]string{}
 	for _, src := range srcs {
 		for _, x := range src.Rules {

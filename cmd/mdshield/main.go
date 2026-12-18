@@ -33,6 +33,7 @@ import (
 	"github.com/mendark123/mdshield/internal/rules"
 	"github.com/mendark123/mdshield/internal/state"
 	"github.com/mendark123/mdshield/internal/systrack"
+	"github.com/mendark123/mdshield/internal/weblogs"
 )
 
 var version = "0.1.0-dev"
@@ -63,6 +64,7 @@ Addresses (IP or CIDR, or a CSF-style filter such as tcp|in|d=22|s=1.2.3.4):
   ignore <ip> [comment]          never ban this address; opens no port (reverse proxies)
   unignore <ip>                  remove from the ignore list
   dyndns [add|remove|refresh]    allow by host name, for dynamic IPs (home.ddns.net)
+  weblogs                        the websites' access logs the web rules read
   grep <ip>                      show every place an address appears
   bans                           list temporary bans
 
@@ -286,6 +288,8 @@ func run(cfgPath, cmd string, args []string) error {
 		return nil
 	case "dyndns":
 		return cmdDynDNS(eng, args)
+	case "weblogs":
+		return cmdWebLogs(eng, args)
 	case "deny":
 		return cmdDeny(eng, args)
 	case "tempdeny", "tempallow":
@@ -613,6 +617,33 @@ func cmdAllow(eng *engine.Engine, args []string) error {
 	return nil
 }
 
+func cmdWebLogs(eng *engine.Engine, args []string) error {
+	all := len(args) > 0 && (args[0] == "--all" || args[0] == "-a")
+	c := eng.WebLogs()
+	fmt.Printf("Panel:   %s\n", orNone(c.Panel))
+	fmt.Printf("Written by: %s\n", c.Server)
+	fmt.Printf("Searched: %s\n", strings.Join(c.Globs, " "))
+	if len(c.Files) == 0 {
+		fmt.Println("No access logs found. If the sites log somewhere else, set weblogs.files in mdshield.toml.")
+		return nil
+	}
+	fmt.Printf("Logs:    %d (one per site and protocol; new sites are picked up within %s)\n", len(c.Files), daemon.RescanInterval)
+	show := c.Files
+	if !all && len(show) > 20 {
+		show = show[:20]
+	}
+	for _, f := range show {
+		fmt.Println("  " + f)
+	}
+	if len(show) < len(c.Files) {
+		fmt.Printf("  ... and %d more (mdshield weblogs --all)\n", len(c.Files)-len(show))
+	}
+	if len(c.Files) >= weblogs.MaxFiles {
+		fmt.Printf("Only the first %d logs are read.\n", weblogs.MaxFiles)
+	}
+	return nil
+}
+
 func cmdDynDNS(eng *engine.Engine, args []string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -896,7 +927,7 @@ func cmdDetect(eng *engine.Engine) error {
 	if err != nil {
 		return err
 	}
-	srcs, skipped := rules.Plan(rs, pn)
+	srcs, skipped := rules.Plan(rs, pn, eng.WebLogs().Files)
 	w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
 	fmt.Fprintln(w, "RULE\tSTATUS\tSOURCE")
 	active := map[string][]string{}

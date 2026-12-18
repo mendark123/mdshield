@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+### New
+- Websites' access logs per panel (`files = ["%WEBLOGS%"]` in a rule, used
+  by the WordPress rule): the right logs for cPanel, DirectAdmin, Plesk,
+  Webuzo, CyberPanel, CWP, HestiaCP, aaPanel, ISPConfig, InterWorx and
+  CloudPanel. Where nginx is in front of Apache only one of the two logs is
+  read, so a request is not counted twice; error logs, byte counters and
+  rotated copies are left out. `mdshield weblogs` shows the choice,
+  `[weblogs] files` replaces it
+- New log files (a site added on the panel) are followed within 5 minutes,
+  without a reload
+- aaPanel, ISPConfig and CloudPanel are detected
+
 ### Build
 - Tests run with the two Go versions that get security fixes (instead of
   Go 1.22); building needs Go 1.24 or newer

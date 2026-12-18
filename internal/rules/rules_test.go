@@ -143,7 +143,7 @@ func TestRequires(t *testing.T) {
 		}
 		return r
 	}
-	srcs, skipped := Plan([]*Rule{mk("installed", present), mk("missing", filepath.Join(dir, "nope"))}, "")
+	srcs, skipped := Plan([]*Rule{mk("installed", present), mk("missing", filepath.Join(dir, "nope"))}, "", nil)
 	if len(srcs) != 1 || len(srcs[0].Rules) != 1 || srcs[0].Rules[0].Name != "installed" {
 		t.Fatalf("wrong plan: %+v", srcs)
 	}

@@ -8,7 +8,8 @@ Oracle Linux), modeled on ConfigServer Security & Firewall (CSF/LFD). CSF was
 discontinued in August 2025.
 
 It runs on plain servers and on hosting control panels (cPanel, DirectAdmin,
-Plesk, CyberPanel, CWP, InterWorx, Hestia, Webuzo), with Docker and Podman,
+Plesk, CyberPanel, CWP, InterWorx, Hestia, Webuzo, aaPanel, ISPConfig,
+CloudPanel), with Docker and Podman,
 and an optional central panel manages several servers from one place.
 
 > Status: stable (0.5.20). It replaces CSF, APF and BFD on
@@ -233,6 +234,7 @@ mdshield config-update --dry-run      settings a new version would add
 mdshield render                       show the generated nftables ruleset
 mdshield ignore 192.0.2.40 proxy      never ban this address (opens no port)
 mdshield unignore 192.0.2.40          remove it from the ignore list
+mdshield weblogs                     the websites' access logs the web rules read
 mdshield dyndns add home.ddns.net     allow a dynamic DNS name (follows its address)
 ```
 
@@ -331,6 +333,31 @@ ssh-login, console-login, su-root, sudo-root and web-login. The web and mail rul
 of the common panels, Webuzo's per-domain Apache logs included. A rule whose
 log file is missing falls back to the journal only if that service is
 installed; otherwise it stays inactive.
+
+**Websites' access logs.** A rule with `files = ["%WEBLOGS%"]` (the
+WordPress rule, for example) reads the access log of every site, wherever
+the panel keeps them:
+
+| Panel | Logs read |
+|---|---|
+| cPanel | `/usr/local/apache/domlogs/` (Apache has the visitor's address also behind ea-nginx) |
+| DirectAdmin | `/var/log/nginx/domains/` with CustomBuild `webserver=nginx` or `nginx_apache`, otherwise `/var/log/httpd/domains/` |
+| Plesk | per site `proxy_access*_log` (nginx in front), or `access*_log` where nginx is off |
+| Webuzo | `/usr/local/apps/apache2/logs/`, otherwise the nginx, OpenResty, lighttpd or LiteSpeed logs |
+| CyberPanel | `/home/<site>/logs/<site>.access_log` |
+| CWP | `/usr/local/apache/domlogs/*.log` |
+| HestiaCP | `/var/log/nginx/domains/`, otherwise `/var/log/httpd/domains/` |
+| aaPanel | `/www/wwwlogs/` |
+| ISPConfig | `/var/log/ispconfig/httpd/<site>/access.log` |
+| InterWorx | `/home/<user>/var/<site>/logs/transfer.log` |
+| CloudPanel | `/home/<user>/logs/nginx/access.log` |
+| none | `/var/log/nginx/`, otherwise `/var/log/httpd/` or `/var/log/apache2/` |
+
+When nginx is in front of Apache every request is written twice; only one
+of the two logs is read, so an attempt is never counted twice. Error logs,
+byte counters, FTP logs and rotated copies are left out. A site added later
+is picked up within 5 minutes, without a reload. `mdshield weblogs` shows
+what is read; `[weblogs] files` in `mdshield.toml` replaces the choice.
 
 Reload rules without touching the firewall: `systemctl reload mdshield-daemon`.
 
@@ -841,6 +868,7 @@ internal/panel      control panel detection
 internal/hostenv    Docker/Podman and SELinux detection
 internal/feeds      blocklists and country data (download, parse, cache)
 internal/dyndns     host names allowed by their current address
+internal/weblogs    the websites' access logs of each panel
 internal/rbl        DNS blacklist check of the server's addresses
 internal/audit      security check (mdshield audit)
 internal/qr         QR code generator for 2FA setup

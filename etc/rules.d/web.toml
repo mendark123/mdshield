@@ -7,18 +7,8 @@
 [[rule]]
 name        = "wordpress-login"
 description = "WordPress wp-login.php / xmlrpc.php brute force"
-files       = [
-  "/var/log/httpd/*access_log",
-  "/var/log/nginx/*access.log",
-  "/usr/local/apache/domlogs/*",        # cPanel (EA4)
-  "/var/log/httpd/domains/*.log",       # DirectAdmin
-  "/var/www/vhosts/system/*/logs/access*_log",  # Plesk
-  "/usr/local/apps/apache2/logs/*.log",          # Webuzo (one <domain>.log per site)
-  "/usr/local/apps/nginx/var/logs/*access*",     # Webuzo nginx
-  "/usr/local/apps/openresty/var/logs/*access*", # Webuzo OpenResty
-  "/usr/local/apps/lighttpd/var/logs/*access*",  # Webuzo lighttpd
-  "/usr/local/lsws/logs/access.log",             # LiteSpeed / OpenLiteSpeed
-]
+# the websites' access logs, chosen for the panel (mdshield weblogs)
+files       = ["%WEBLOGS%"]
 patterns    = [
   # A failed login returns 200; a successful one redirects (302).
   '^%IP% \S+ \S+ \[[^\]]+\] "POST /[^" ]*(?:wp-login|xmlrpc)\.php[^"]*" 200 ',

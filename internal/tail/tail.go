@@ -35,7 +35,17 @@ func inode(fi os.FileInfo) uint64 {
 
 // File follows path starting at its current end. When the file is rotated
 // (inode changes) or truncated, it reopens and reads from the beginning.
-func File(ctx context.Context, path string, out chan<- Line) {
+func File(ctx context.Context, path string, out chan<- Line) { follow(ctx, path, out, false) }
+
+// NewFileLimit is how much of a newly found log NewFile reads from the start.
+const NewFileLimit = 1 << 20
+
+// NewFile follows a log found after the daemon started (a new website):
+// it is read from the start when it is small, so the lines written since
+// it appeared are not missed.
+func NewFile(ctx context.Context, path string, out chan<- Line) { follow(ctx, path, out, true) }
+
+func follow(ctx context.Context, path string, out chan<- Line, isNew bool) {
 	src := "file:" + path
 	var f *os.File
 	var ino uint64
@@ -75,7 +85,13 @@ func File(ctx context.Context, path string, out chan<- Line) {
 		}
 	}()
 
-	open(false)
+	fromStart := false
+	if isNew {
+		if fi, err := os.Stat(path); err == nil && fi.Size() <= NewFileLimit {
+			fromStart = true
+		}
+	}
+	open(fromStart)
 	ticker := time.NewTicker(PollInterval)
 	defer ticker.Stop()
 	for {
