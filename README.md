@@ -200,6 +200,15 @@ systemctl enable --now mdshield mdshield-daemon
 On a control panel, add the panel ports first (the config file lists them
 per panel).
 
+**Go version.** Building needs Go 1.24 or newer; there are no other
+dependencies to download. The release RPMs are built with AlmaLinux's own
+`golang` package, so each release picks up the Go security fixes that
+AlmaLinux ships. The tests run with the two Go versions that still get
+security fixes. Once a month a check compares the latest release with the
+newest Go of AlmaLinux 9 and 10 and runs `govulncheck` on the released
+binaries; if the release is behind or affected, it opens an issue asking
+for a patch release (a rebuild is enough).
+
 ## Usage
 
 As with CSF: edit any file in `/etc/mdshield`, then reload everything

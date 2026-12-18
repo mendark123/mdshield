@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### Build
+- Tests run with the two Go versions that get security fixes (instead of
+  Go 1.22); building needs Go 1.24 or newer
+- A monthly check compares the latest release with AlmaLinux's newest Go
+  and runs govulncheck on the released binaries; it opens an issue asking
+  for a patch release when a rebuild would pick up a fix
+
 ## 0.5.20 (2026-12-17)
 
 ### Fixes

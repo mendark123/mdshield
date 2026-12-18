@@ -15,7 +15,7 @@ License:        GPL-3.0-or-later
 URL:            https://github.com/mendark123/mdshield
 Source0:        %{name}-%{version}.tar.gz
 
-BuildRequires:  golang >= 1.22
+BuildRequires:  golang >= 1.24
 BuildRequires:  systemd-rpm-macros
 Requires:       nftables
 Requires:       systemd

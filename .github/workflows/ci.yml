@@ -17,15 +17,23 @@ permissions:
   contents: read
 
 jobs:
+  # Tests with the two Go versions that get security fixes ("oldstable"
+  # and "stable" follow each Go release by themselves). The RPMs are built
+  # with the golang package of AlmaLinux (see rpm below).
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        go: ["oldstable", "stable"]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
         with:
-          go-version: "1.22"
+          go-version: ${{ matrix.go }}
           cache: false  # no external dependencies, nothing to cache
+      - run: go version
       - run: sudo apt-get update && sudo apt-get install -y nftables
       - run: make vet test build
       - name: kernel tests and end-to-end test (private network namespace)
@@ -35,11 +43,13 @@ jobs:
       # A throwaway key so every build tests signing and the dnf repository.
       # It is never used for releases and never trusted anywhere.
       - name: create CI test signing key
+        if: matrix.go == 'stable'
         run: |
           export GNUPGHOME=$(mktemp -d)
           gpg --batch --passphrase '' --quick-gen-key "MDShield CI test key (untrusted)" rsa3072 sign 1d
           mkdir -p ci-key && gpg --batch --armor --export-secret-keys > ci-key/key.asc
       - uses: actions/upload-artifact@v7
+        if: matrix.go == 'stable'
         with:
           name: ci-test-key
           path: ci-key/key.asc
@@ -55,7 +65,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
         with:
-          go-version: "1.22"
+          go-version: stable
           cache: false
       - run: MDSHIELD_LIVE_FEEDS=1 go test -count=1 -run Live -v ./internal/feeds/
 

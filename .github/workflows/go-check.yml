@@ -1,0 +1,88 @@
+name: Go check
+
+# Once a month: is the latest release still built with the newest Go that
+# AlmaLinux ships, and does govulncheck know of a vulnerability in the
+# released binaries? If either is true it opens an issue saying to make a
+# patch release (a rebuild picks up the fixed Go). It never releases by itself.
+on:
+  schedule:
+    - cron: "23 5 3 * *"  # the 3rd of each month, 05:23 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/setup-go@v7
+        with:
+          go-version: stable
+          cache: false
+      - name: compare the release with AlmaLinux's Go
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -eu
+          tag=$(gh release view --repo "$REPO" --json tagName -q .tagName)
+          mkdir rel && cd rel
+          gh release download "$tag" --repo "$REPO" --pattern 'mdshield-[0-9]*.x86_64.rpm'
+          go install golang.org/x/vuln/cmd/govulncheck@latest
+          stale=0; vuln=0
+          {
+            echo "Release: $tag"
+            echo
+          } > ../report.md
+          for el in 9 10; do
+            rpm=$(ls mdshield-[0-9]*.el$el.x86_64.rpm)
+            # the binary is /usr/sbin/mdshield on EL9, /usr/bin/mdshield on EL10;
+            # extracted in the container (rpm2cpio, cpio) and written out here
+            bin=mdshield-el$el
+            docker run --rm -i almalinux:$el sh -c \
+              "dnf -y -q --setopt=timeout=30 --setopt=retries=5 install cpio >/dev/null 2>&1; rpm2cpio | cpio -i --quiet --to-stdout './usr/*bin/mdshield'" \
+              < "$rpm" > "$bin"
+            test -s "$bin"
+            built=$(go version "$bin" | awk '{print $2}' | sed 's/^go//')
+            avail=$(docker run --rm almalinux:$el \
+              sh -c "dnf -q --setopt=timeout=30 --setopt=retries=5 repoquery --latest-limit 1 --qf '%{version}\n' golang 2>/dev/null | tail -1")
+            echo "EL$el: built with Go $built, AlmaLinux $el has Go ${avail:-unknown}" | tee -a ../report.md
+            if [ -n "$avail" ] && [ "$avail" != "$built" ] && \
+               [ "$(printf '%s\n%s\n' "$built" "$avail" | sort -V | tail -1)" = "$avail" ]; then
+              stale=1
+            fi
+            set +e
+            out=$("$(go env GOPATH)/bin/govulncheck" -mode binary "$bin" 2>&1)
+            rc=$?
+            set -e
+            if [ $rc -eq 3 ]; then
+              vuln=1
+              { echo; echo "govulncheck, EL$el:"; echo '```'; echo "$out" | head -80; echo '```'; } >> ../report.md
+            elif [ $rc -ne 0 ]; then
+              echo "govulncheck failed on EL$el (exit $rc): $out" | head -20
+            fi
+          done
+          cd ..
+          cat report.md
+          if [ $stale -eq 0 ] && [ $vuln -eq 0 ]; then
+            echo "Up to date, nothing to do."
+            exit 0
+          fi
+          why="AlmaLinux has a newer Go"
+          [ $vuln -eq 1 ] && why="govulncheck reports vulnerabilities"
+          [ $vuln -eq 1 ] && [ $stale -eq 1 ] && why="newer Go and govulncheck findings"
+          {
+            echo
+            echo "To fix: make a patch release (Actions > Build and release > Run workflow with the next version)."
+            echo "The RPMs are built with AlmaLinux's golang package, so the rebuild picks up the newer Go."
+            echo "If govulncheck still reports something after that, AlmaLinux has not shipped the fixed Go yet."
+          } >> report.md
+          title="Go update: rebuild $tag ($why)"
+          if gh issue list --repo "$REPO" --state open --search "\"Go update: rebuild $tag\" in:title" --json number -q '.[].number' | grep -q .; then
+            echo "An issue for $tag is already open."
+          else
+            gh issue create --repo "$REPO" --title "$title" --body-file report.md
+          fi
