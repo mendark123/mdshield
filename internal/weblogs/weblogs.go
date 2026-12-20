@@ -47,6 +47,17 @@ type group struct {
 
 func exists(p string) bool { _, err := os.Stat(Root + p); return err == nil }
 
+// Running reports whether a process with this name runs (from /proc).
+var Running = func(name string) bool {
+	dirs, _ := filepath.Glob("/proc/[0-9]*/comm")
+	for _, d := range dirs {
+		if b, err := os.ReadFile(d); err == nil && strings.TrimSpace(string(b)) == name {
+			return true
+		}
+	}
+	return false
+}
+
 func expand(globs []string) []string {
 	var out []string
 	seen := map[string]bool{}
@@ -137,13 +148,21 @@ func Find(panel string, override []string) Choice {
 	case "hestia":
 		gs = []group{{"nginx (in front of Apache, or alone)", nginxDomains.globs}, httpdDomains}
 	case "webuzo":
-		gs = []group{
-			{"Apache", []string{"/usr/local/apps/apache2/logs/*.log"}},
-			{"nginx", []string{"/usr/local/apps/nginx/var/logs/*access*"}},
-			{"OpenResty", []string{"/usr/local/apps/openresty/var/logs/*access*"}},
-			{"lighttpd", []string{"/usr/local/apps/lighttpd/var/logs/*access*"}},
-			{"LiteSpeed", []string{"/usr/local/lsws/logs/access.log"}},
+		// With nginx (or OpenResty) in front, Apache sees only 127.0.0.1:
+		// the front's per-domain logs are the ones with the visitor.
+		nginx := group{"nginx (in front of Apache, or alone)", []string{"/usr/local/apps/nginx/var/log/*.log", "/usr/local/apps/nginx/var/logs/*access*"}}
+		openresty := group{"OpenResty (in front of Apache, or alone)", []string{"/usr/local/apps/openresty/var/log/*.log", "/usr/local/apps/openresty/var/logs/*access*"}}
+		if Running("nginx") {
+			gs = append(gs, nginx)
 		}
+		if Running("openresty") {
+			gs = append(gs, openresty)
+		}
+		gs = append(gs,
+			group{"Apache", []string{"/usr/local/apps/apache2/logs/*.log"}},
+			group{"lighttpd", []string{"/usr/local/apps/lighttpd/var/logs/*access*", "/usr/local/apps/lighttpd/var/log/*.log"}},
+			group{"LiteSpeed", []string{"/usr/local/lsws/logs/access.log"}},
+		)
 	case "aapanel":
 		gs = []group{{"nginx or Apache", []string{"/www/wwwlogs/*.log"}}}
 	case "ispconfig":

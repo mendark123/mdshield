@@ -99,10 +99,13 @@ func TestHestiaPrefersNginx(t *testing.T) {
 }
 
 func TestOtherPanels(t *testing.T) {
+	old := Running
+	defer func() { Running = old }()
+	Running = func(string) bool { return false }
 	for _, tc := range []struct{ panel, file string }{
 		{"cyberpanel", "/home/a.ro/logs/a.ro.access_log"},
 		{"interworx", "/home/bob/var/a.ro/logs/transfer.log"},
-		{"webuzo", "/usr/local/apps/apache2/logs/a.ro.log"},
+		{"webuzo", "/usr/local/apps/apache2/logs/a.ro.log"}, // nginx not running
 		{"aapanel", "/www/wwwlogs/a.ro.log"},
 		{"ispconfig", "/var/log/ispconfig/httpd/a.ro/access.log"},
 		{"cloudpanel", "/home/bob/logs/nginx/access.log"},
@@ -125,5 +128,27 @@ func TestOverride(t *testing.T) {
 	c := find(t, "cpanel", []string{"/srv/logs/*.log"}, "/srv/logs/x.log", "/usr/local/apache/domlogs/a.ro")
 	if !c.Custom || names(c) != "/srv/logs/x.log" {
 		t.Fatalf("override: %+v", c)
+	}
+}
+
+func TestWebuzoNginxInFront(t *testing.T) {
+	files := []string{
+		"/usr/local/apps/apache2/logs/a.ro.log", "/usr/local/apps/apache2/logs/a.ro.err",
+		"/usr/local/apps/nginx/var/log/a.ro.log", "/usr/local/apps/nginx/var/log/b.ro.log",
+		"/usr/local/apps/nginx/var/log/error.log",
+		"/usr/local/apps/nginx/var/log/a.ro.log-backup-2026-12-20-1797719598",
+	}
+	old := Running
+	defer func() { Running = old }()
+	Running = func(n string) bool { return n == "nginx" }
+	c := find(t, "webuzo", nil, files...)
+	if names(c) != "/usr/local/apps/nginx/var/log/a.ro.log /usr/local/apps/nginx/var/log/b.ro.log" || !strings.HasPrefix(c.Server, "nginx") {
+		t.Fatalf("nginx in front: %s (%s)", names(c), c.Server)
+	}
+	// nginx stopped (old logs left behind): Apache alone
+	Running = func(string) bool { return false }
+	c = find(t, "webuzo", nil, files...)
+	if names(c) != "/usr/local/apps/apache2/logs/a.ro.log" {
+		t.Fatalf("apache alone: %s", names(c))
 	}
 }

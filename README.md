@@ -343,7 +343,7 @@ the panel keeps them:
 | cPanel | `/usr/local/apache/domlogs/` (Apache has the visitor's address also behind ea-nginx) |
 | DirectAdmin | `/var/log/nginx/domains/` with CustomBuild `webserver=nginx` or `nginx_apache`, otherwise `/var/log/httpd/domains/` |
 | Plesk | per site `proxy_access*_log` (nginx in front), or `access*_log` where nginx is off |
-| Webuzo | `/usr/local/apps/apache2/logs/`, otherwise the nginx, OpenResty, lighttpd or LiteSpeed logs |
+| Webuzo | `/usr/local/apps/nginx/var/log/` (or OpenResty) when nginx runs in front, as Apache then sees only 127.0.0.1; otherwise `/usr/local/apps/apache2/logs/` |
 | CyberPanel | `/home/<site>/logs/<site>.access_log` |
 | CWP | `/usr/local/apache/domlogs/*.log` |
 | HestiaCP | `/var/log/nginx/domains/`, otherwise `/var/log/httpd/domains/` |
