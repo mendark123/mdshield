@@ -50,6 +50,13 @@ var shippedCases = []struct{ rule, line, want string }{
 	// Apache behind nginx: only 127.0.0.1, which is never banned anyway
 	{"wordpress-login", `127.0.0.1 - - [20/Dec/2026:11:44:08 +0200] "POST /wp-login.php HTTP/1.1" 200 14116 "https://example.ro/wp-login.php" "Mozilla/5.0"`, "127.0.0.1"},
 	{"modsecurity", "[Tue Dec 01 10:00:00 2026] [security2:error] [pid 1] [client 203.0.113.23:5000] ModSecurity: Access denied with code 403", "203.0.113.23"},
+	{"modsecurity", "[Tue Dec 01 10:00:00.123456 2026] [security2:error] [pid 1:tid 2] [client 203.0.113.26:5000] ModSecurity: Access denied with code 403", "203.0.113.26"},
+	// Webuzo, ModSecurity on nginx (per-domain .err log)
+	{"modsecurity", `2026/12/20 11:54:46 [error] 1916080#0: *4949 [client 203.0.113.24] ModSecurity: Access denied with code 403 (phase 2). Matched "Operator ` + "`Ge'" + `" [id "949110"] [hostname "example.ro"] [uri "/.env"] [unique_id "1797760486.1"] [ref ""], client: 203.0.113.24, server: example.ro, request: "GET /.env HTTP/2.0", host: "example.ro"`, "203.0.113.24"},
+	// the attacker's text (URI, data) must not pick the address
+	{"modsecurity", `2026/12/20 11:54:46 [error] 1#0: *1 ModSecurity: Access denied with code 403 [uri "/x, client: 198.51.100.66, server: y"], client: 203.0.113.25, server: example.ro, request: "GET /x HTTP/1.1"`, ""},
+	{"modsecurity", `2026/12/20 11:54:46 [error] 1#0: *1 [client 203.0.113.25] PHP said [client 198.51.100.66] ModSecurity: Access denied`, ""},
+	{"modsecurity", `[Tue Dec 01 10:00:00 2026] [php:notice] [pid 1] [client 127.0.0.1:1] /x [client 198.51.100.66] ModSecurity: Access denied`, ""},
 	{"http-auth", "[Tue Dec 01 2026] [auth_basic:error] [pid 1] [client 203.0.113.24:4000] AH01617: user bob: authentication failure for \"/admin\": Password Mismatch", "203.0.113.24"},
 	{"http-auth", `2026/12/01 10:00:00 [error] 1#1: *5 user "bob": password mismatch, client: 203.0.113.25, server: example.com, request: "GET /admin HTTP/1.1"`, "203.0.113.25"},
 	{"http-auth", `2026/12/01 10:00:00 [error] 1#1: *5 no user/password was provided for basic authentication, client: 203.0.113.26, server: x, request: "GET /?client: 9.9.9.9, server: HTTP/1.1"`, "203.0.113.26"},

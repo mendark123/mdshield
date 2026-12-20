@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+### Fixes
+- ModSecurity rule: Webuzo with ModSecurity on nginx writes the blocks to
+  one error log per domain (`/usr/local/apps/nginx/var/log/*.err`), with
+  the visitor's address; these are read now
+- ModSecurity rule: the patterns are anchored at the start of the line.
+  The nginx form took the first ", client: <address>" of the line, and the
+  URI written before it could hold one chosen by the attacker, so another
+  address could be banned
+
 ## 0.5.21 (2026-12-20)
 
 ### New

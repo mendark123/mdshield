@@ -26,11 +26,17 @@ files       = [
   "/usr/local/apps/apache2/logs/error_log", "/usr/local/apps/apache2/logs/*.err",  # Webuzo
   "/usr/local/apps/nginx/var/logs/error.log", "/usr/local/apps/openresty/var/logs/error.log",
   "/usr/local/apps/nginx/var/log/error.log", "/usr/local/apps/openresty/var/log/error.log",
+  # Webuzo with ModSecurity on nginx: one error log per domain
+  "/usr/local/apps/nginx/var/log/*.err", "/usr/local/apps/openresty/var/log/*.err",
   "/usr/local/lsws/logs/error.log",
 ]
+# Anchored at the start of the line, written by the server: the rest of the
+# line repeats the request (URI, data), which the attacker chooses.
 patterns    = [
-  '\[client %IP%(?::\d+)?\] ModSecurity: Access denied',
-  'ModSecurity: Access denied .*?, client: %IP%, server: ',
+  # Apache: [date] [security2:error] [pid 1:tid 2] [client 1.2.3.4:5000] ModSecurity: Access denied
+  '^\[[^\]]+\] \[[\w:]+\] \[pid \d+(?::tid \d+)?\] \[client %IP%(?::\d+)?\] ModSecurity: Access denied',
+  # nginx (libmodsecurity): 2026/12/20 11:54:46 [error] 1#0: *4949 [client 1.2.3.4] ModSecurity: Access denied
+  '^\d{4}/\d\d/\d\d \d\d:\d\d:\d\d \[\w+\] \d+#\d+: (?:\*\d+ )?\[client %IP%\] ModSecurity: Access denied',
 ]
 threshold   = 5
 window      = "10m"
