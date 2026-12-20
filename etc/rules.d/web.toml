@@ -25,6 +25,7 @@ files       = [
   "/var/log/httpd/error_log", "/usr/local/apache/logs/error_log", "/var/log/nginx/error.log",
   "/usr/local/apps/apache2/logs/error_log", "/usr/local/apps/apache2/logs/*.err",  # Webuzo
   "/usr/local/apps/nginx/var/logs/error.log", "/usr/local/apps/openresty/var/logs/error.log",
+  "/usr/local/apps/nginx/var/log/error.log", "/usr/local/apps/openresty/var/log/error.log",
   "/usr/local/lsws/logs/error.log",
 ]
 patterns    = [
@@ -43,6 +44,7 @@ files       = [
   "/var/log/httpd/error_log", "/usr/local/apache/logs/error_log", "/var/log/nginx/error.log",
   "/usr/local/apps/apache2/logs/error_log", "/usr/local/apps/apache2/logs/*.err",  # Webuzo
   "/usr/local/apps/nginx/var/logs/error.log", "/usr/local/apps/openresty/var/logs/error.log",
+  "/usr/local/apps/nginx/var/log/error.log", "/usr/local/apps/openresty/var/log/error.log",
   "/usr/local/lsws/logs/error.log",
 ]
 patterns    = [
