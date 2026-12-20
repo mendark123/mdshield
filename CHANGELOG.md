@@ -10,6 +10,10 @@
   read, so a request is not counted twice; error logs, byte counters and
   rotated copies are left out. `mdshield weblogs` shows the choice,
   `[weblogs] files` replaces it
+- Webuzo with nginx in front of Apache (Apache then logs only 127.0.0.1):
+  the nginx logs in `/usr/local/apps/nginx/var/log/` are read, so the
+  WordPress rule sees the visitors' addresses there; the ModSecurity and
+  HTTP auth rules also read nginx's error log there
 - New log files (a site added on the panel) are followed within 5 minutes,
   without a reload
 - aaPanel, ISPConfig and CloudPanel are detected
