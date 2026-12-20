@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.21 (2026-12-20)
 
 ### New
 - Websites' access logs per panel (`files = ["%WEBLOGS%"]` in a rule, used

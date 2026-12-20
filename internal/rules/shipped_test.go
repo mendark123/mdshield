@@ -44,6 +44,11 @@ var shippedCases = []struct{ rule, line, want string }{
 	{"wordpress-login", `203.0.113.22 - - [01/Dec/2026:10:00:00 +0200] "POST /wp-login.php HTTP/1.1" 200 4500 "-" "Mozilla"`, "203.0.113.22"},
 	{"wordpress-login", `203.0.113.22 - - [01/Dec/2026:10:00:00 +0200] "POST /blog/xmlrpc.php HTTP/1.1" 200 400 "-" "x"`, "203.0.113.22"},
 	{"wordpress-login", `203.0.113.22 - - [01/Dec/2026:10:00:00 +0200] "POST /wp-login.php HTTP/1.1" 302 0 "-" "Mozilla"`, ""},
+	// Webuzo, nginx in front (format "main", HTTP/2, X-Forwarded-For last)
+	{"wordpress-login", `203.0.113.23 - - [20/Dec/2026:20:09:54 +0200] "POST /wp-login.php HTTP/2.0" 200 4125 "https://example.ro/wp-login.php" "Mozilla/5.0 (Windows NT 10.0; Win64; x64)" "-"`, "203.0.113.23"},
+	{"wordpress-login", `203.0.113.23 - - [20/Dec/2026:20:32:28 +0200] "POST /wp-login.php HTTP/2.0" 307 164 "https://example.ro/wp-login.php" "Mozilla/5.0" "-"`, ""},
+	// Apache behind nginx: only 127.0.0.1, which is never banned anyway
+	{"wordpress-login", `127.0.0.1 - - [20/Dec/2026:11:44:08 +0200] "POST /wp-login.php HTTP/1.1" 200 14116 "https://example.ro/wp-login.php" "Mozilla/5.0"`, "127.0.0.1"},
 	{"modsecurity", "[Tue Dec 01 10:00:00 2026] [security2:error] [pid 1] [client 203.0.113.23:5000] ModSecurity: Access denied with code 403", "203.0.113.23"},
 	{"http-auth", "[Tue Dec 01 2026] [auth_basic:error] [pid 1] [client 203.0.113.24:4000] AH01617: user bob: authentication failure for \"/admin\": Password Mismatch", "203.0.113.24"},
 	{"http-auth", `2026/12/01 10:00:00 [error] 1#1: *5 user "bob": password mismatch, client: 203.0.113.25, server: example.com, request: "GET /admin HTTP/1.1"`, "203.0.113.25"},

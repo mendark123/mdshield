@@ -179,6 +179,13 @@ fi
 %config(noreplace) %attr(0640,root,mdshield-central) %{_sysconfdir}/mdshield-central/central.toml
 
 %changelog
+* Sun Dec 20 2026 mdshield maintainers - 0.5.21-1
+- Websites' access logs chosen per panel (%WEBLOGS%), one log per request
+  when nginx is in front of Apache; Webuzo reads nginx's logs
+- New log files (new sites) followed without a reload
+- aaPanel, ISPConfig and CloudPanel detected
+- CI tests with supported Go versions; monthly Go/govulncheck check
+
 * Thu Dec 17 2026 mdshield maintainers - 0.5.20-1
 - Configuration: the [dyndns] explanation is back above [dyndns]
   (config-update fixes files updated by 0.5.19)
