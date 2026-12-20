@@ -12,7 +12,7 @@ Plesk, CyberPanel, CWP, InterWorx, Hestia, Webuzo, aaPanel, ISPConfig,
 CloudPanel), with Docker and Podman,
 and an optional central panel manages several servers from one place.
 
-> Status: stable (0.5.21). It replaces CSF, APF and BFD on
+> Status: stable (0.5.22). It replaces CSF, APF and BFD on
 > production servers; as with any firewall, use testing mode for the first
 > start and keep console access at hand.
 

@@ -179,6 +179,11 @@ fi
 %config(noreplace) %attr(0640,root,mdshield-central) %{_sysconfdir}/mdshield-central/central.toml
 
 %changelog
+* Sun Dec 20 2026 mdshield maintainers - 0.5.22-1
+- ModSecurity rule reads Webuzo's per-domain nginx error logs
+- ModSecurity rule patterns anchored at the start of the line, so text
+  chosen by the attacker cannot pick the banned address
+
 * Sun Dec 20 2026 mdshield maintainers - 0.5.21-1
 - Websites' access logs chosen per panel (%WEBLOGS%), one log per request
   when nginx is in front of Apache; Webuzo reads nginx's logs

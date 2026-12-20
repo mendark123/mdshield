@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.22 (2026-12-20)
 
 ### Fixes
 - ModSecurity rule: Webuzo with ModSecurity on nginx writes the blocks to
