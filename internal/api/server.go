@@ -158,6 +158,7 @@ func (s *Server) routes() http.Handler {
 	m.HandleFunc("GET /v1/lists/{name}", s.list)
 	m.HandleFunc("POST /v1/lists/{name}", s.add)
 	m.HandleFunc("POST /v1/lists/{name}/remove", s.remove)
+	m.HandleFunc("POST /v1/lists/{name}/edit", s.edit)
 	m.HandleFunc("GET /v1/grep", s.grep)
 	m.HandleFunc("GET /v1/dyndns", s.dyndnsList)
 	m.HandleFunc("POST /v1/dyndns", s.dyndnsAdd)
@@ -496,6 +497,41 @@ func (s *Server) remove(w http.ResponseWriter, r *http.Request) {
 	}
 	audit(r, "address removed from "+r.PathValue("name")+" list", "ip", lists.FormatPrefix(p), "removed", n)
 	reply(w, CountResponse{Count: n})
+}
+
+// edit changes an entry in place. The note is kept as sent (it already
+// says who added the entry and when); the change itself is in the log.
+func (s *Server) edit(w http.ResponseWriter, r *http.Request) {
+	var req EditRequest
+	if !decode(w, r, &req) {
+		return
+	}
+	name := r.PathValue("name")
+	if _, ok := listPath(s.host.Engine().Cfg, name); !ok {
+		fail(w, http.StatusNotFound, errors.New("unknown list"))
+		return
+	}
+	comment := strings.TrimSpace(req.Comment)
+	if comment == "" {
+		comment = stamp("", r.Header.Get(UserHeader))
+	}
+	if rs := []rune(comment); len(rs) > 300 {
+		comment = string(rs[:300])
+	}
+	err := s.host.Engine().EditEntry(name, req.Old, req.IP, comment)
+	switch {
+	case errors.Is(err, engine.ErrAllowed):
+		fail(w, http.StatusConflict, errors.New("this address is in the allow or ignore list; remove it there first"))
+		return
+	case err != nil:
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	audit(r, "entry changed in "+name+" list", "old", req.Old, "new", req.IP)
+	if name != "deny" {
+		s.host.Reload() // refresh the daemon's protected set immediately
+	}
+	reply(w, struct{}{})
 }
 
 func (s *Server) dyndnsList(w http.ResponseWriter, r *http.Request) {

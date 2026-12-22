@@ -1,0 +1,17 @@
+{{define "content"}}
+{{$v := .Data}}
+<header class="head">
+  <h1>Edit entry</h1>
+  <p>{{$v.Label}} addresses: <span class="mono">{{$v.Old}}</span></p>
+</header>
+<section class="panel">
+  <form method="post" action="{{$.Base}}/lists/{{$v.Name}}/edit" class="stack">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <input type="hidden" name="old" value="{{$v.Old}}">
+    <label>IP address, range{{if $v.Filters}} or filter{{end}}<input name="ip" value="{{$v.IP}}" required class="mono" autocapitalize="off" spellcheck="false"></label>
+    {{if $v.Filters}}<p class="field-help">{{if eq $v.Name "allow"}}An address alone reaches every port. To open only some ports, list them in a filter{{else}}An address alone is blocked on every port. To block only some ports, list them in a filter{{end}}: <code>{{$v.Example}}</code>. TCP and UDP need one entry each.</p>{{end}}
+    <label>Note<input name="comment" value="{{$v.Comment}}"></label>
+    <div class="actions"><button class="btn">Save</button> <a href="{{$.Base}}/lists/{{$v.Name}}" class="btn quiet">Cancel</a></div>
+  </form>
+</section>
+{{end}}

@@ -141,6 +141,29 @@ func TestLoginActionsAndProtections(t *testing.T) {
 	if b, _ := os.ReadFile(filepath.Join(dir, "deny.list")); !strings.Contains(string(b), "198.51.100.5 # test - web:admin") {
 		t.Fatalf("deny list not written with audit comment: %s", b)
 	}
+	// edit it in place: several ports, the note kept
+	if _, body = get(c, ts, "/lists/deny"); !strings.Contains(body, `/lists/deny/edit?ip=198.51.100.5"`) {
+		t.Fatal("no Edit link")
+	}
+	if _, body = get(c, ts, "/lists/deny/edit?ip=198.51.100.5"); !strings.Contains(body, `value="test - web:admin`) || !strings.Contains(body, "d=22,443,8000_8010|s=198.51.100.5") {
+		t.Fatalf("edit page: %s", body)
+	}
+	if _, body = post(c, ts, "/lists/deny/edit", url.Values{"csrf": {csrf}, "old": {"198.51.100.5"}, "ip": {"tcp|in|d=99999|s=198.51.100.5"}, "comment": {"mine"}}); !strings.Contains(body, "Not saved") || !strings.Contains(body, `value="mine"`) {
+		t.Fatal("bad filter accepted, or the typed text lost")
+	}
+	post(c, ts, "/lists/deny/edit", url.Values{"csrf": {csrf}, "old": {"198.51.100.5"}, "ip": {"tcp|in|d=443,22|s=198.51.100.5"}, "comment": {"mail only"}})
+	if b, _ := os.ReadFile(filepath.Join(dir, "deny.list")); !strings.Contains(string(b), "tcp|in|d=22,443|s=198.51.100.5 # mail only\n") || strings.Contains(string(b), "\n198.51.100.5") {
+		t.Fatalf("entry not edited: %s", b)
+	}
+	// a filter's own Edit link and page work too (| and = in the address)
+	_, body = get(c, ts, "/lists/deny")
+	m = regexp.MustCompile(`href="(/lists/deny/edit\?ip=tcp[^"]+)"`).FindStringSubmatch(body)
+	if m == nil {
+		t.Fatal("no Edit link for the filter")
+	}
+	if _, body = get(c, ts, strings.ReplaceAll(m[1], "&amp;", "&")); !strings.Contains(body, "Edit entry") {
+		t.Fatal("filter edit page not shown")
+	}
 	// invalid input surfaces the daemon's message
 	if _, body = post(c, ts, "/lists/deny/add", url.Values{"csrf": {csrf}, "ip": {"999.1.1.1"}}); !strings.Contains(body, "invalid address") {
 		t.Fatal("invalid address not reported")

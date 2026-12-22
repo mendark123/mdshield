@@ -86,6 +86,14 @@ type DynDNSResponse struct {
 	Added bool           `json:"added"`
 }
 
+// EditRequest changes the entry Old of a list to IP (an address, range or
+// filter) with Comment, in place.
+type EditRequest struct {
+	Old     string `json:"old"`
+	IP      string `json:"ip"`
+	Comment string `json:"comment"`
+}
+
 type RemoveRequest struct {
 	IP string `json:"ip"`
 }

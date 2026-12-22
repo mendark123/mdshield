@@ -137,6 +137,11 @@ func (c *Client) Remove(list, ip string) (CountResponse, error) {
 	return r, c.do("POST", "/v1/lists/"+url.PathEscape(list)+"/remove", RemoveRequest{IP: ip}, &r)
 }
 
+// EditEntry changes an entry of the allow, deny or ignore list in place.
+func (c *Client) EditEntry(list, old, ip, comment string) error {
+	return c.do("POST", "/v1/lists/"+url.PathEscape(list)+"/edit", EditRequest{Old: old, IP: ip, Comment: comment}, nil)
+}
+
 func (c *Client) DynDNS() ([]engine.DynHost, error) {
 	var r []engine.DynHost
 	return r, c.do("GET", "/v1/dyndns", nil, &r)

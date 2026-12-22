@@ -137,6 +137,8 @@ func (s *Server) pageRoutes(m *http.ServeMux) {
 	m.HandleFunc("GET /lists/{name}", a(s.listPage))
 	m.HandleFunc("POST /lists/{name}/add", a(s.listAdd))
 	m.HandleFunc("POST /lists/{name}/remove", a(s.listRemove))
+	m.HandleFunc("GET /lists/{name}/edit", a(s.listEdit))
+	m.HandleFunc("POST /lists/{name}/edit", a(s.listEditPost))
 	m.HandleFunc("POST /dyndns/add", a(s.dynAdd))
 	m.HandleFunc("POST /dyndns/remove", a(s.dynRemove))
 	m.HandleFunc("GET /search", a(s.searchPage))

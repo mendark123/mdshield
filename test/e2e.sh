@@ -389,6 +389,10 @@ check "shared list reaches nft"            "nft get element inet mdshield allow4
 check "shared entry kept apart"            "grep -q 192.0.2.120 $T/cdir/shared-allow.list && ! grep -q 192.0.2.120 $T/allow.list"
 check "shared entry marked on server page" "curl -sk -b $CJ $CU/server/$SID/ui/lists/allow | grep -A1 '192.0.2.120' | grep -q 'central panel'"
 check "panel shows server up to date"      "curl -sk -b $CJ $CU/shared | grep -q 'The server is up to date with the shared lists'"
+curl -sk -b $CJ -c $CJ -o /dev/null -d "csrf=$(csrf)&ip=192.0.2.130&comment=e2e-edit" $CU/server/$SID/ui/lists/allow/add
+curl -sk -b $CJ -c $CJ -o /dev/null --data-urlencode "csrf=$(csrf)" --data-urlencode "old=192.0.2.130" --data-urlencode "ip=tcp|in|d=22,443,8000_8010|s=192.0.2.130" --data-urlencode "comment=e2e-edited" $CU/server/$SID/ui/lists/allow/edit
+check "edit from the panel: list changed"  "grep -q '^tcp|in|d=22,443,8000_8010|s=192.0.2.130 # e2e-edited$' $T/allow.list && ! grep -q '^192.0.2.130' $T/allow.list"
+check "edit from the panel: ports in nft"  "nft list table inet mdshield | grep '192.0.2.130' | grep -q '22, 443, 8000-8010' && ! nft get element inet mdshield allow4 { 192.0.2.130 } >/dev/null 2>&1"
 SHID=$(curl -sk -b $CJ $CU/shared | grep -o 'name="id" value="[0-9a-f]*"' | head -1 | sed 's/.*value="//; s/"//')
 curl -sk -b $CJ -c $CJ -o /dev/null -d "csrf=$(csrf)&op=remove&id=$SHID" $CU/shared
 for i in $(seq 1 20); do nft get element inet mdshield allow4 { 192.0.2.120 } >/dev/null 2>&1 || break; sleep 0.5; done

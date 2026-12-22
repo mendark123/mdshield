@@ -17,6 +17,7 @@ import (
 	"github.com/mendark123/mdshield/internal/cfgform"
 	"github.com/mendark123/mdshield/internal/config"
 	"github.com/mendark123/mdshield/internal/engine"
+	"github.com/mendark123/mdshield/internal/lists"
 )
 
 // page is the data every template receives.
@@ -125,7 +126,7 @@ func (s *Server) loadTemplates() error {
 	for k, v := range s.extraFuncs {
 		fm[k] = v
 	}
-	names := []string{"login", "dashboard", "lists", "search", "rules", "rulefile", "config", "configform", "activity", "connections", "audit", "feeds", "blocklists", "history"}
+	names := []string{"login", "dashboard", "lists", "listedit", "search", "rules", "rulefile", "config", "configform", "activity", "connections", "audit", "feeds", "blocklists", "history"}
 	for _, n := range names {
 		t := template.New("").Funcs(fm)
 		var err error
@@ -392,6 +393,67 @@ func (s *Server) listRemove(w http.ResponseWriter, r *http.Request, sess *sessio
 	default:
 		s.setFlash(sess, true, "Removed %s.", ip)
 	}
+	s.back(w, r, "/lists/"+name)
+}
+
+type listEditView struct {
+	Name, Label string
+	Old         string // the entry as listed
+	IP, Comment string // the form's values
+	Filters     bool   // the list takes filters
+	Example     string // a filter with several ports for this address
+}
+
+func (s *Server) listEdit(w http.ResponseWriter, r *http.Request, sess *session) {
+	name, old := r.PathValue("name"), r.URL.Query().Get("ip")
+	if _, ok := listInfo[name]; !ok || name == "temp" {
+		http.NotFound(w, r)
+		return
+	}
+	es, err := s.cl(r).List(name)
+	if err != nil {
+		s.setFlash(sess, false, "%s", err.Error())
+		s.back(w, r, "/lists/"+name)
+		return
+	}
+	for _, e := range es {
+		if e.IP == old && !e.Shared {
+			s.listEditView(w, r, sess, name, old, old, e.Comment, "")
+			return
+		}
+	}
+	s.setFlash(sess, false, "%s is no longer on this list.", old)
+	s.back(w, r, "/lists/"+name)
+}
+
+func (s *Server) listEditView(w http.ResponseWriter, r *http.Request, sess *session, name, old, ip, comment, errMsg string) {
+	v := listEditView{Name: name, Label: listInfo[name][0], Old: old, IP: ip, Comment: comment, Filters: name != "ignore"}
+	addr := "203.0.113.7"
+	if !lists.IsFilter(old) {
+		addr = old
+	} else if f, err := lists.ParseFilter(old); err == nil && f.Src.IsValid() {
+		addr = lists.FormatPrefix(f.Src)
+	}
+	v.Example = "tcp|in|d=22,443,8000_8010|s=" + addr
+	s.view(w, r, sess, "listedit", name, "Edit "+old, v, errMsg)
+}
+
+func (s *Server) listEditPost(w http.ResponseWriter, r *http.Request, sess *session) {
+	name, old := r.PathValue("name"), r.PostFormValue("old")
+	ip, comment := strings.TrimSpace(r.PostFormValue("ip")), r.PostFormValue("comment")
+	if _, ok := listInfo[name]; !ok || name == "temp" {
+		http.NotFound(w, r)
+		return
+	}
+	if err := s.api(r, sess).EditEntry(name, old, ip, comment); err != nil {
+		msg := err.Error()
+		if strings.Contains(msg, "404 Not Found") { // from the panel, a server not updated yet
+			msg = "this server runs an older MDShield without editing; update it first."
+		}
+		s.listEditView(w, r, sess, name, old, ip, comment, "Not saved: "+msg) // keep what was typed
+		return
+	}
+	s.setFlash(sess, true, "Saved %s.", ip)
 	s.back(w, r, "/lists/"+name)
 }
 

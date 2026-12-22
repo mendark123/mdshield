@@ -16,7 +16,7 @@
     <label class="grow">Note<input name="comment" placeholder="Optional, e.g. office or spam source"></label>
     <button class="btn {{if or (eq $v.Name "deny") (eq $v.Name "temp")}}danger{{end}}">{{if eq $v.Name "deny"}}Block{{else if eq $v.Name "allow"}}Allow{{else if eq $v.Name "ignore"}}Ignore{{else}}Add{{end}}</button>
   </form>
-  {{if or (eq $v.Name "allow") (eq $v.Name "deny")}}<p class="muted small">Filters limit an entry to a protocol, direction and port, as in CSF: <code>tcp|in|d=22|s=203.0.113.7</code> (SSH only), <code>tcp|out|d=3306|d=10.0.0.5</code>, <code>tcp|out|d=80|u=48</code> (outgoing, one user).</p>{{end}}
+  {{if or (eq $v.Name "allow") (eq $v.Name "deny")}}<p class="muted small">Filters limit an entry to a protocol, direction and port, as in CSF: <code>tcp|in|d=22|s=203.0.113.7</code> (SSH only), <code>tcp|in|d=22,443,8000_8010|s=203.0.113.7</code> (several ports and a range), <code>tcp|out|d=3306|d=10.0.0.5</code>, <code>tcp|out|d=80|u=48</code> (outgoing, one user).</p>{{end}}
 </section>
 
 <section class="panel">
@@ -37,7 +37,7 @@
     <thead><tr><th>Address</th><th>Note</th><th><span class="sr">Actions</span></th></tr></thead>
     <tbody>{{range $v.Entries}}
       <tr><td class="mono">{{.IP}}</td><td>{{.Comment}}{{if .Shared}} <span class="tag">central panel</span>{{end}}</td>
-      <td class="act">{{if .Shared}}<span class="muted small">change it in Shared lists</span>{{else}}<form method="post" action="{{$.Base}}/lists/{{$v.Name}}/remove"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="ip" value="{{.IP}}"><button class="link" data-confirm="Remove {{.IP}} from this list?">Remove</button></form>{{end}}</td></tr>
+      <td class="act">{{if .Shared}}<span class="muted small">change it in Shared lists</span>{{else}}{{if not $.Viewer}}<a href="{{$.Base}}/lists/{{$v.Name}}/edit?ip={{.IP}}" aria-label="Edit {{.IP}}">Edit</a> {{end}}<form method="post" action="{{$.Base}}/lists/{{$v.Name}}/remove"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="ip" value="{{.IP}}"><button class="link" data-confirm="Remove {{.IP}} from this list?">Remove</button></form>{{end}}</td></tr>
     {{end}}</tbody>
   </table>
   <p class="count-note">{{len $v.Entries}} {{if eq (len $v.Entries) 1}}entry{{else}}entries{{end}}</p>

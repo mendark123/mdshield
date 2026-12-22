@@ -415,6 +415,7 @@ details.notfound p { margin: .4rem 0 0; line-height: 1.7; }
 .sh-grp { display: flex; flex-wrap: wrap; gap: .3rem 1.2rem; margin-top: .3rem; }
 .sh-gname { flex-basis: 100%; margin: .4rem 0 0; font-weight: 600; font-size: .9rem; color: var(--muted); }
 td.act .link + .inline-act { margin-left: .6rem; }
+td.act a + form { display: inline-block; margin-left: .8rem; }
 .sh-grp[hidden] { display: none; }
 
 /* security check */

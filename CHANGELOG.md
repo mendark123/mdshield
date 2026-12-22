@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### New
+- Allowed, Blocked and Ignored pages: Edit next to each entry changes its
+  address, ports (filter) or note in place, also from the central panel
+
 ## 0.5.22 (2026-12-20)
 
 ### Fixes

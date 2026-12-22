@@ -646,7 +646,9 @@ tcp|in|d=25|s=198.51.100.0/24    # (in deny.list) block SMTP from a range
 ```
 
 Protocol defaults to `tcp` and direction to `in`. Ports may be lists
-(`22,80`) or ranges (`30000_35000`). Use `mdshield -a`, `-d`, `-ar` and
+(`22,80`), ranges (`30000_35000`) or both (`22,443,8000_8010`); TCP and UDP
+need one filter each. In the web interface, Edit next to an entry changes
+its address, ports or note in place, with a single reload. Use `mdshield -a`, `-d`, `-ar` and
 `-dr` with filters, as with addresses.
 
 ## Login alerts, process tracking, directory watching
