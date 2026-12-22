@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.23 (2026-12-22)
 
 ### New
 - Allowed, Blocked and Ignored pages: Edit next to each entry changes its

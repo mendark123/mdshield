@@ -179,6 +179,10 @@ fi
 %config(noreplace) %attr(0640,root,mdshield-central) %{_sysconfdir}/mdshield-central/central.toml
 
 %changelog
+* Tue Dec 22 2026 mdshield maintainers - 0.5.23-1
+- Web interface: edit entries of the allow, deny and ignore lists in place
+  (address, ports, note), also from the central panel
+
 * Sun Dec 20 2026 mdshield maintainers - 0.5.22-1
 - ModSecurity rule reads Webuzo's per-domain nginx error logs
 - ModSecurity rule patterns anchored at the start of the line, so text
