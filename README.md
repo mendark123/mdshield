@@ -834,6 +834,25 @@ why CSF needed special handling. MDShield:
   ports included**, whatever `restrict_published` says. To give an address
   SSH only, use a filter (see "Allow, ignore or a filter").
 
+**A container that connects to its own host** (Apache Guacamole opening SSH
+to the server it runs on, an app using a MariaDB installed on the host) is
+not local traffic: it arrives from the container's address, such as
+`172.18.0.4`, and passes the same rules as any visitor. If the port is not in
+`tcp_in`, allow it for that Docker network only:
+
+```sh
+docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}/{{.IPPrefixLen}}{{"\n"}}{{end}}' guacd
+mdshield allow 'tcp|in|d=22|s=172.18.0.0/16' "guacamole ssh"
+mdshield ignore 172.18.0.0/16 "guacamole"   # optional: never ban it
+```
+
+Everyone who signs in through such a gateway shares the container's address,
+so without the last line a few wrong passwords ban them all; with it, protect
+the gateway itself (2FA). Docker may pick another network when the stack is
+recreated; to keep it, set the subnet in `docker-compose.yml`
+(`networks: <name>: ipam: config: - subnet: 172.18.0.0/16`). Connections from
+containers to other servers, the internet or their own network need nothing.
+
 To detect attacks on containerized apps, point a rule at the container logs,
 for example `files = ["/var/lib/docker/containers/*/*-json.log"]` or
 `journal = ["docker.service"]` with the journald log driver.
