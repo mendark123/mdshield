@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.24 (2026-12-23)
 
 ### Fixes
 - An alert that could not be e-mailed (a DNS failure, the mail server down)

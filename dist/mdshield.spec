@@ -179,6 +179,12 @@ fi
 %config(noreplace) %attr(0640,root,mdshield-central) %{_sysconfdir}/mdshield-central/central.toml
 
 %changelog
+* Wed Dec 23 2026 mdshield maintainers - 0.5.24-1
+- Alerts that cannot be e-mailed are kept and tried again, also after a
+  restart, on the servers and on the central panel
+- Update report misses no package when a check overlaps an update
+- E-mails say when a ban blocks nothing because the firewall is stopped
+
 * Tue Dec 22 2026 mdshield maintainers - 0.5.23-1
 - Web interface: edit entries of the allow, deny and ignore lists in place
   (address, ports, note), also from the central panel
