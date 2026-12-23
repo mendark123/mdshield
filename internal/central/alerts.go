@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
@@ -35,6 +36,21 @@ func NewMonitorFunc(hub *Hub, get func() Alerts) *Monitor {
 	m := &Monitor{hub: hub, get: get, state: map[string]map[string]bool{}}
 	m.send = func(subject, body string) error { return PanelMailer(m.get()).Send(subject, body) }
 	return m
+}
+
+// QueueIn keeps alerts that cannot be sent in dir and tries them again
+// later (the network being down is often what the alert is about).
+func (m *Monitor) QueueIn(dir string) {
+	direct := m.send
+	q := &alert.Queue{Path: filepath.Join(dir, "mail-queue.json"), Send: func(subject, body string) error {
+		err := direct(subject, body)
+		if err != nil {
+			m.hub.Log("WARN", "alert e-mail failed", map[string]string{"error": err.Error()})
+		}
+		return err
+	}}
+	q.Start()
+	m.send = func(subject, body string) error { q.Add(subject, body); return nil }
 }
 
 // PanelMailer builds the mailer for the panel's alerts.

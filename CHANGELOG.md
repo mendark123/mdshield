@@ -3,6 +3,14 @@
 ## Unreleased
 
 ### Fixes
+- An alert that could not be e-mailed (a DNS failure, the mail server down)
+  was tried once and lost. Alerts are now kept in
+  `/var/lib/mdshield/mail-queue.json` and tried again, after a restart too,
+  for up to 3 days; a late one says when it dates from and why. The central
+  panel does the same with its own alerts
+- Update report (`report_updates`): packages installed while a check was
+  running could be missing from it, and many file alerts at the same time
+  could use up the hourly e-mail limit before it was sent
 - Bans while the firewall is stopped (`mdshield -x`) were logged and
   e-mailed as "blocked", though nothing was blocked. The e-mail now says
   "NOT blocked: the firewall is stopped" and how to start it, and the

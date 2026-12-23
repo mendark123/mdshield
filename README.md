@@ -714,6 +714,12 @@ server needs a restart (a newer kernel than the running one, or what
 `needs-restarting -r` from dnf-utils reports). It arrives within the
 integrity `interval` and needs `on_system` alerts.
 
+**When mail does not work** (a DNS failure, the mail server down), alerts
+are kept and tried again after 1, 2, 5 and 15 minutes, then every 30, for
+up to 3 days and across restarts; a late alert says when it dates from. A
+final refusal by the mail server (a wrong password, say) is not repeated:
+it is logged, and `mdshield test-alert` shows the reason.
+
 **Account tracking** (`[accounts]`, on by default): reports new and removed
 users, a user getting uid 0, a service account getting a login shell,
 password changes, new members of `wheel`/`sudo`/`adm`/`docker`, `sudoers`

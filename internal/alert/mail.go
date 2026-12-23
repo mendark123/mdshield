@@ -190,5 +190,6 @@ func (m Mailer) sendSMTP(msg []byte) error {
 	if err := w.Close(); err != nil {
 		return fmt.Errorf("smtp: message refused: %w", err)
 	}
-	return c.Quit()
+	c.Quit() // accepted: an error here must not send it twice
+	return nil
 }

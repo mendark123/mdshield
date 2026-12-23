@@ -223,6 +223,19 @@ for i in 1 2 3; do echo "Dec  1 10:05:0$i web1 sshd[79]: Failed password for roo
 for i in $(seq 1 24); do grep -q '198.18.5.1 NOT blocked' $T/mail.out && break; sleep 0.25; done
 check "stopped: e-mail says not blocked" "grep -q 'Subject: \[mdshield .*\] 198.18.5.1 NOT blocked: the firewall is stopped (sshd)' $T/mail.out && ! grep -q '198.18.5.1 blocked for' $T/mail.out"
 check "stopped: log says not blocked"   "grep 'ip=198.18.5.1' $T/daemon-p.log | grep -q 'firewall=\"stopped, not blocked\"'"
+echo "=== an alert that cannot be sent is kept"
+mv $T/sendmail $T/sendmail.ok; printf '#!/bin/sh\ncat >/dev/null; echo mail is down; exit 75\n' > $T/sendmail; chmod +x $T/sendmail
+for i in 4 5 6; do echo "Dec  1 10:06:0$i web1 sshd[80]: Failed password for erin from 198.18.5.2 port 4000 ssh2" >> $T/secure; done
+for i in $(seq 1 24); do grep -q 'mail is down' $T/mail-queue.json 2>/dev/null && break; sleep 0.25; done
+QF=$(find $T -name mail-queue.json | head -1)
+check "unsent alert saved, readable by root only" "grep -q '198.18.5.2' $QF && [ \"\$(stat -c %a $QF)\" = 600 ]"
+kill $DP; wait $DP 2>/dev/null
+mv $T/sendmail.ok $T/sendmail
+$S -c $T/mdshield.toml daemon > $T/daemon-q.log 2>&1 &
+DP=$!
+for i in $(seq 1 24); do grep -q 'Subject: .*198.18.5.2' $T/mail.out && [ ! -e $QF ] && break; sleep 0.25; done
+check "sent after the restart, marked late" "grep -A12 'Subject: .*198.18.5.2' $T/mail.out | grep -q 'This alert is late'"
+check "nothing left in the queue" "[ ! -e $QF ]"
 kill $DP; wait $DP 2>/dev/null
 
 echo "=== docker / podman forwarding rules"

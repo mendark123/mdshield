@@ -32,6 +32,9 @@ type integrityDB struct {
 	Files      map[string]fileState `json:"files"`
 	RPMDBMtime int64                `json:"rpmdb_mtime"`
 	Paths      []string             `json:"paths"` // configured paths at the last scan
+	// Packages installed at the last scan, for report_updates. Comparing
+	// them misses nothing, whatever moment of an update a scan falls in.
+	Packages []string `json:"packages,omitempty"`
 }
 
 // under reports whether p is (inside) one of the paths.
@@ -174,14 +177,30 @@ func ScanIntegrity(cfg config.Integrity, dbPath string) (findings []Finding, cre
 			return nil
 		})
 	}
-	rpmChanged := rpmDBMtime() != db.RPMDBMtime
-	if !first && rpmChanged && cfg.ReportUpdates && db.RPMDBMtime > 0 {
-		if f, ok := updateReport(db.RPMDBMtime); ok {
-			defer func() { findings = append(findings, f) }()
+	// Read once, before the packages: a transaction that goes on during
+	// this scan changes it again and is seen by the next one.
+	rpmTime := rpmDBMtime()
+	rpmChanged := rpmTime != db.RPMDBMtime
+	switch {
+	case !cfg.ReportUpdates:
+		db.Packages = nil
+	case first || rpmChanged || db.Packages == nil:
+		pkgs, err := installedPackages()
+		if err != nil {
+			break // asked again when the packages change next
+		}
+		if !first && rpmChanged && db.RPMDBMtime > 0 {
+			if f, ok := updateReport(newPackages(pkgs, db.Packages, db.RPMDBMtime), rpmTime); ok {
+				defer func() { findings = append(findings, f) }()
+			}
+		}
+		db.Packages = make([]string, len(pkgs))
+		for i, p := range pkgs {
+			db.Packages[i] = p.name
 		}
 	}
 	if first {
-		db.Files, db.RPMDBMtime, db.Paths = cur, rpmDBMtime(), cfg.Paths
+		db.Files, db.RPMDBMtime, db.Paths = cur, rpmTime, cfg.Paths
 		saveJSON(dbPath, db)
 		return nil, len(cur)
 	}
@@ -253,7 +272,7 @@ func ScanIntegrity(cfg config.Integrity, dbPath string) (findings []Finding, cre
 		findings = append(findings, Finding{Kind: "integrity", Reason: reason, Path: c.path, UID: uid,
 			User: users.name(uid), Key: "integrity|" + c.path + "|" + cur[c.path].Sum})
 	}
-	db.Files, db.RPMDBMtime, db.Paths = cur, rpmDBMtime(), cfg.Paths
+	db.Files, db.RPMDBMtime, db.Paths = cur, rpmTime, cfg.Paths
 	saveJSON(dbPath, db)
 	return findings, created
 }
@@ -480,29 +499,57 @@ var runningKernel = func() string {
 	return strings.TrimSpace(string(b))
 }
 
-// updateReport describes the packages installed since the RPM database
-// last changed (since: its mtime in nanoseconds) and whether a restart is
-// needed. ok is false when nothing could be found.
-func updateReport(since int64) (Finding, bool) {
+type rpmPackage struct {
+	name string // name-version-release.arch
+	time int64  // when it was installed, in seconds
+}
+
+func installedPackages() ([]rpmPackage, error) {
 	out, err := rpmQuery("%{INSTALLTIME} %{NAME}-%{VERSION}-%{RELEASE}.%{ARCH}\n")
 	if err != nil {
-		return Finding{}, false
+		return nil, err
 	}
-	sinceSec := since / 1e9
-	var pkgs []string
-	var first, last int64 // install times of the update
+	var pkgs []rpmPackage
 	for _, line := range strings.Split(string(out), "\n") {
 		t, name, ok := strings.Cut(strings.TrimSpace(line), " ")
 		if !ok {
 			continue
 		}
-		if n, err := strconv.ParseInt(t, 10, 64); err == nil && n > sinceSec {
-			pkgs = append(pkgs, name)
-			if first == 0 || n < first {
-				first = n
-			}
-			last = max(last, n)
+		if n, err := strconv.ParseInt(t, 10, 64); err == nil {
+			pkgs = append(pkgs, rpmPackage{name, n})
 		}
+	}
+	return pkgs, nil
+}
+
+// newPackages are those not in old; without old (a state file of an
+// earlier version, or report_updates just turned on), those installed after the RPM
+// database last changed (since: its mtime in nanoseconds).
+func newPackages(cur []rpmPackage, old []string, since int64) []rpmPackage {
+	had := map[string]bool{}
+	for _, n := range old {
+		had[n] = true
+	}
+	var out []rpmPackage
+	for _, p := range cur {
+		if old == nil && p.time > since/1e9 || old != nil && !had[p.name] {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// updateReport describes the packages installed or updated and whether a
+// restart is needed. ok is false when there are none.
+func updateReport(updated []rpmPackage, key int64) (Finding, bool) {
+	var pkgs []string
+	var first, last int64 // install times of the update
+	for _, p := range updated {
+		pkgs = append(pkgs, p.name)
+		if first == 0 || p.time < first {
+			first = p.time
+		}
+		last = max(last, p.time)
 	}
 	if len(pkgs) == 0 {
 		return Finding{}, false
@@ -541,7 +588,7 @@ func updateReport(since int64) (Finding, bool) {
 		reason += ", restart needed"
 	}
 	return Finding{Kind: "updates", Reason: reason, UID: 0, User: "root", Detail: b.String(),
-		Key: "updates|" + strconv.FormatInt(since, 10)}, true
+		Key: "updates|" + strconv.FormatInt(key, 10)}, true
 }
 
 // newestKernel is the release of the most recently installed kernel.

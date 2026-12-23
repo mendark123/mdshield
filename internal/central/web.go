@@ -118,7 +118,9 @@ func (s *Server) Serve(ctx context.Context, webLn, agentLn net.Listener) error {
 	}()
 	go s.auth.Janitor(ctx)
 	go s.saver(ctx)
-	go NewMonitorFunc(s.hub, func() Alerts { return s.conf().Alerts }).Run(ctx)
+	mon := NewMonitorFunc(s.hub, func() Alerts { return s.conf().Alerts })
+	mon.QueueIn(s.cfg.DataDir)
+	go mon.Run(ctx)
 	go s.backupLoop(ctx)
 	go s.hub.Feeds.Run(ctx)
 	slog.Info("central panel listening", "web", "https://"+webLn.Addr().String(), "cert_sha256", fp,

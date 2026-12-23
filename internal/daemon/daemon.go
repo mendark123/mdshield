@@ -38,7 +38,7 @@ type Daemon struct {
 	eng       *engine.Engine
 	tracker   *rules.Tracker
 	accounts  *rules.AccountTracker
-	mailer    alert.Mailer
+	mail      *alert.Queue
 	protected *lists.Set
 	bySource  map[string][]*rules.Rule
 	maxWindow time.Duration
@@ -63,8 +63,11 @@ func New(eng *engine.Engine, events *EventLog, version string) *Daemon {
 		events = NewEventLog(200, nil)
 	}
 	eng.Version = version
-	return &Daemon{eng: eng, tracker: rules.NewTracker(), accounts: rules.NewAccountTracker(), reloadCh: make(chan struct{}, 1),
+	d := &Daemon{eng: eng, tracker: rules.NewTracker(), accounts: rules.NewAccountTracker(), reloadCh: make(chan struct{}, 1),
 		feedCh: make(chan bool, 1), events: events, started: time.Now(), version: version}
+	d.mail = &alert.Queue{Path: filepath.Join(eng.Cfg.Paths.StateDir, "mail-queue.json"),
+		Send: func(subject, body string) error { return NewMailer(d.Engine().Cfg).Send(subject, body) }}
+	return d
 }
 
 // UpdateFeeds asks the daemon to download every blocklist and the country
@@ -157,6 +160,7 @@ func (d *Daemon) Run(ctx context.Context) error {
 	}
 	defer func() { ln.Close(); os.Remove(sock) }()
 	slog.Info("api listening", "socket", sock)
+	d.mail.Start() // alerts an earlier run could not send
 	go d.feedLoop(ctx)
 	go d.sysLoop(ctx)
 	d.upd = &update.Manager{StateDir: d.Engine().Cfg.Paths.StateDir}
@@ -234,7 +238,6 @@ func (d *Daemon) reloadEngine() bool {
 
 func (d *Daemon) start(ctx context.Context, lines chan tail.Line) (int, error) {
 	cfg := d.Engine().Cfg
-	d.mailer = NewMailer(cfg)
 	rs, err := rules.LoadDir(cfg.Paths.RulesDir)
 	if err != nil {
 		return 0, err
@@ -782,7 +785,11 @@ func (d *Daemon) systemAlert(f systrack.Finding) {
 	}
 	slog.Warn(f.Reason, attrs...)
 	cfg := d.Engine().Cfg
-	if !cfg.Alerts.OnSystem || !d.limiter.allow("system", cfg.Alerts.MaxPerHour) {
+	limit := "system"
+	if f.Kind == "updates" || f.Kind == "rbl" {
+		limit = f.Kind // one-off reports: many file findings must not use up their limit
+	}
+	if !cfg.Alerts.OnSystem || !d.limiter.allow(limit, cfg.Alerts.MaxPerHour) {
 		return
 	}
 	switch f.Kind {
@@ -856,9 +863,7 @@ func (d *Daemon) loginAlert(r *rules.Rule, m rules.AlertMatch, line string) {
 		}
 		body := fmt.Sprintf("Event:   %s\nUser:    %s\nAddress: %s\nHost:    %s\nTime:    %s\nRule:    %s\n\nLog line:\n%s\n",
 			r.Description, m.User, ip, host, time.Now().Format(time.RFC1123), r.Name, line)
-		if err := d.mailer.Send(subject, body); err != nil {
-			slog.Warn("alert not sent", "err", err)
-		}
+		d.alert(subject, body)
 	}()
 }
 
@@ -909,12 +914,12 @@ func (l *rateLimiter) allow(kind string, max int) bool {
 	return l.counts[kind] <= max
 }
 
+// alert e-mails an alert; if mail does not work now it is sent later.
 func (d *Daemon) alert(subject, body string) {
-	go func() {
-		if err := d.mailer.Send(subject, body); err != nil {
-			slog.Warn("alert not sent", "err", err)
-		}
-	}()
+	if d.Engine().Cfg.Alerts.Email == "" {
+		return
+	}
+	d.mail.Add(subject, body)
 }
 
 func (d *Daemon) sharedVersion() string {

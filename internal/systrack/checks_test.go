@@ -203,7 +203,12 @@ func TestReportUpdates(t *testing.T) {
 	cfg.VerifyRPM = false
 	cfg.ReportUpdates = true
 	db := filepath.Join(root, "state", "integrity.json")
+	after := rpmQuery
+	rpmQuery = func(qf string, names ...string) ([]byte, error) {
+		return []byte("1764000000 bash-5.1-1.el9.x86_64\n"), nil
+	}
 	ScanIntegrity(cfg, db) // baseline
+	rpmQuery = after
 	now := time.Unix(1_765_100_100, 0)
 	os.Chtimes(rpmdb, now, now) // a dnf transaction
 	var upd *Finding
@@ -261,6 +266,58 @@ func TestNeedsRestarting(t *testing.T) {
 	}
 }
 
+func reportSince(since int64) (Finding, bool) {
+	cur, _ := installedPackages()
+	return updateReport(newPackages(cur, nil, since), since)
+}
+
+// A scan in the middle of an update must not lose the packages installed
+// after it, even when their install time is older than the database's.
+func TestReportUpdatesInTwoParts(t *testing.T) {
+	Root = t.TempDir()
+	defer func() { Root = "" }()
+	rpmdb := filepath.Join(Root, "var/lib/rpm/rpmdb.sqlite")
+	os.MkdirAll(filepath.Dir(rpmdb), 0o755)
+	touch := func(sec int64) {
+		os.WriteFile(rpmdb, nil, 0o644)
+		os.Chtimes(rpmdb, time.Unix(sec, 0), time.Unix(sec, 0))
+	}
+	saveQ, saveN := rpmQuery, needsRestarting
+	defer func() { rpmQuery, needsRestarting = saveQ, saveN }()
+	needsRestarting = func() (string, bool) { return "", false }
+	list := "100 bash-1\n"
+	rpmQuery = func(qf string, names ...string) ([]byte, error) {
+		if len(names) > 0 {
+			return nil, nil
+		}
+		return []byte(list), nil
+	}
+	cfg := config.Default().Integrity
+	cfg.Paths, cfg.VerifyRPM, cfg.ReportUpdates = []string{"/usr/bin"}, false, true
+	db := filepath.Join(Root, "integrity.json")
+	touch(1000)
+	ScanIntegrity(cfg, db)
+	report := func() string {
+		out := ""
+		for _, f := range ScanIntegrity2(cfg, db) {
+			if f.Kind == "updates" {
+				out += f.Detail
+			}
+		}
+		return out
+	}
+	touch(2000)
+	list += "1900 glibc-2\n"
+	if d := report(); !strings.Contains(d, "glibc-2") || strings.Contains(d, "bash") {
+		t.Fatalf("first part: %q", d)
+	}
+	touch(2100)
+	list += "1950 kernel-core-3\n" // older than the database at the last scan
+	if d := report(); !strings.Contains(d, "kernel-core-3") || strings.Contains(d, "glibc-2") {
+		t.Fatalf("second part: %q", d)
+	}
+}
+
 func TestUpdateReportAfterReboot(t *testing.T) {
 	saveQ, saveN, saveK, saveB := rpmQuery, needsRestarting, runningKernel, bootUnix
 	defer func() { rpmQuery, needsRestarting, runningKernel, bootUnix = saveQ, saveN, saveK, saveB }()
@@ -273,7 +330,7 @@ func TestUpdateReportAfterReboot(t *testing.T) {
 	needsRestarting = func() (string, bool) { return "", false }
 	runningKernel = func() string { return "6.12.0-264.27.1.el10_3.x86_64" }
 	bootUnix = func() int64 { return 1_765_100_600 } // rebooted 10 minutes later
-	f, ok := updateReport(1_765_000_000 * 1e9)
+	f, ok := reportSince(1_765_000_000 * 1e9)
 	if !ok || strings.Contains(f.Reason, "restart needed") {
 		t.Fatalf("%+v", f)
 	}
@@ -287,7 +344,7 @@ func TestUpdateReportAfterReboot(t *testing.T) {
 		}
 		return []byte("1765100000 nss-3.124.0-7.el10_2.x86_64\n"), nil
 	}
-	f, _ = updateReport(1_765_000_000 * 1e9)
+	f, _ = reportSince(1_765_000_000 * 1e9)
 	if !strings.Contains(f.Detail, "no kernel or core library") {
 		t.Errorf("detail:\n%s", f.Detail)
 	}
