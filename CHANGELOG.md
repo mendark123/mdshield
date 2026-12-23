@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Fixes
+- Bans while the firewall is stopped (`mdshield -x`) were logged and
+  e-mailed as "blocked", though nothing was blocked. The e-mail now says
+  "NOT blocked: the firewall is stopped" and how to start it, and the
+  Activity entry says so too
+
 ## 0.5.23 (2026-12-22)
 
 ### New

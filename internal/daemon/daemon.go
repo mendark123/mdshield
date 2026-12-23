@@ -443,18 +443,18 @@ func (d *Daemon) Handle(l tail.Line) {
 		}
 		cfg := eng.Cfg
 		if res.Permanent {
-			slog.Warn("permanent ban", "ip", addr, "rule", r.Name, "bans", res.Count, "reason", reason)
+			slog.Warn("permanent ban", stopped(res, "ip", addr, "rule", r.Name, "bans", res.Count, "reason", reason)...)
 			if cfg.Alerts.OnPermBan {
-				d.alert(fmt.Sprintf("%s permanently blocked (%s)", addr, r.Name),
+				d.banAlert(res, addr, r.Name, fmt.Sprintf("%s permanently blocked (%s)", addr, r.Name),
 					fmt.Sprintf("Address: %s\nRule: %s (%s)\nReason: %s\nBans in %s: %d\nLast line:\n%s\n",
 						addr, r.Name, r.Description, reason, cfg.Ban.PermWindow, res.Count, l.Text))
 			}
 		} else {
 			dur := config.Duration{Duration: res.Duration}
 			on := state.Temp{Ports: res.Ports}.PortsText()
-			slog.Warn("temporary ban", "ip", addr, "rule", r.Name, "duration", dur.String(), "reason", reason, "bans", res.Count, "blocked_on", on)
+			slog.Warn("temporary ban", stopped(res, "ip", addr, "rule", r.Name, "duration", dur.String(), "reason", reason, "bans", res.Count, "blocked_on", on)...)
 			if cfg.Alerts.OnBan {
-				d.alert(fmt.Sprintf("%s blocked for %s (%s)", addr, dur, r.Name),
+				d.banAlert(res, addr, r.Name, fmt.Sprintf("%s blocked for %s (%s)", addr, dur, r.Name),
 					fmt.Sprintf("Address: %s\nRule: %s (%s)\nReason: %s\nBlocked on: %s\nDuration: %s (ban %d in %s)\nLast line:\n%s\n",
 						addr, r.Name, r.Description, reason, on, dur, res.Count, cfg.Ban.PermWindow, l.Text))
 			}
@@ -485,6 +485,7 @@ func (d *Daemon) accountHit(kind string, r *rules.Rule, user string, addr netip.
 	prot := d.protected
 	d.mu.RUnlock()
 	var banned, perm []string
+	note := ""
 	for _, a := range act {
 		if prot != nil && prot.Contains(a) {
 			continue
@@ -498,13 +499,16 @@ func (d *Daemon) accountHit(kind string, r *rules.Rule, user string, addr netip.
 			continue
 		}
 		d.tracker.Reset(r.Name, a)
+		if res.Stopped {
+			note = stoppedNote
+		}
 		if res.Permanent {
 			perm = append(perm, a.String())
-			slog.Warn("permanent ban", "ip", a, "rule", name, "bans", res.Count, "reason", what)
+			slog.Warn("permanent ban", stopped(res, "ip", a, "rule", name, "bans", res.Count, "reason", what)...)
 		} else {
 			banned = append(banned, a.String())
-			slog.Warn("temporary ban", "ip", a, "rule", name, "duration", config.Duration{Duration: res.Duration}.String(),
-				"reason", what, "bans", res.Count, "blocked_on", state.Temp{Ports: res.Ports}.PortsText())
+			slog.Warn("temporary ban", stopped(res, "ip", a, "rule", name, "duration", config.Duration{Duration: res.Duration}.String(),
+				"reason", what, "bans", res.Count, "blocked_on", state.Temp{Ports: res.Ports}.PortsText())...)
 		}
 	}
 	if !first {
@@ -539,6 +543,28 @@ func (d *Daemon) accountHit(kind string, r *rules.Rule, user string, addr netip.
 			"Further addresses that try this account are banned at once while the attack lasts.\n\nLast line:\n%s\n",
 			user, r.Name, r.Description, len(act), dist.Window, strings.Join(all, ", "), orNone(strings.Join(banned, ", ")),
 			orNone(strings.Join(perm, ", ")), line)
+	}
+	d.alert(subject, note+body)
+}
+
+// stoppedNote opens a ban's e-mail when the firewall is not loaded.
+const stoppedNote = "The firewall is stopped (mdshield -x), so nothing is blocked. The ban is only recorded;\n" +
+	"it takes effect if you start the firewall before it ends:  mdshield -e\n\n"
+
+// stopped adds to a ban's log line that the firewall was not loaded.
+func stopped(res engine.BanResult, attrs ...any) []any {
+	if res.Stopped {
+		attrs = append(attrs, "firewall", "stopped, not blocked")
+	}
+	return attrs
+}
+
+// banAlert e-mails a ban, or that it could not block because the firewall
+// is stopped.
+func (d *Daemon) banAlert(res engine.BanResult, addr netip.Addr, rule, subject, body string) {
+	if res.Stopped {
+		subject = fmt.Sprintf("%s NOT blocked: the firewall is stopped (%s)", addr, rule)
+		body = stoppedNote + body
 	}
 	d.alert(subject, body)
 }
@@ -729,9 +755,9 @@ func (d *Daemon) connectionLimit(cfg *config.Config) {
 			kind = "permanent ban"
 		}
 		dur := config.Duration{Duration: res.Duration}
-		slog.Warn(kind, "ip", addr, "rule", "connection-limit", "duration", dur.String(), "reason", reason)
+		slog.Warn(kind, stopped(res, "ip", addr, "rule", "connection-limit", "duration", dur.String(), "reason", reason)...)
 		if (res.Permanent && cfg.Alerts.OnPermBan) || (!res.Permanent && cfg.Alerts.OnBan) {
-			d.alert(fmt.Sprintf("%s blocked: %s", addr, reason),
+			d.banAlert(res, addr, "connection-limit", fmt.Sprintf("%s blocked: %s", addr, reason),
 				fmt.Sprintf("Address: %s\nRule: connection-limit\nReason: %s\nBan: %s\n", addr, reason, dur))
 		}
 	}

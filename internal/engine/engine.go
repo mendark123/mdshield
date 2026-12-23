@@ -522,6 +522,9 @@ type BanResult struct {
 	Count     int           // bans within the escalation window, including this one
 	Duration  time.Duration // length of a temporary ban, after escalation
 	Ports     []int         // the ban blocks only these ports (ban.port_only)
+	// Stopped: the firewall was not loaded (mdshield -x), so the address is
+	// recorded but not blocked until the firewall starts.
+	Stopped bool
 }
 
 // Ban is used by the daemon: temporary ban, escalated to a permanent deny
@@ -550,6 +553,7 @@ func (e *Engine) Ban(a netip.Addr, d time.Duration, rule, reason string, ports .
 			return res, err
 		}
 		comment := fmt.Sprintf("mdshield: %s, %d bans - %s - %s", rule, res.Count, reason, now.Format("2006-01-02 15:04:05"))
+		res.Stopped = !live()
 		_, err := e.Deny(p, comment, true)
 		return res, err
 	}
@@ -567,6 +571,8 @@ func (e *Engine) Ban(a netip.Addr, d time.Duration, rule, reason string, ports .
 		} else {
 			nft.AddElementLater(nft.SetFor("tempdeny", p), p, d)
 		}
+	} else {
+		res.Stopped = true
 	}
 	return res, nil
 }

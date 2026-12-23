@@ -181,7 +181,7 @@ kill $DP; wait $DP 2>/dev/null
 echo "--- daemon log:"; sed 's/^/  /' $T/daemon.log
 
 echo "=== port-only bans (ban.port_only)"
-sed -i 's/^perm_after = 2$/perm_after = 2\nport_only = true/' $T/mdshield.toml
+sed -i 's/^perm_after = 2$/perm_after = 2\nport_only = true/; s/^\[alerts\]$/[alerts]\non_ban = true/' $T/mdshield.toml
 sed -i '0,/^ban = "3s"$/s//ban = "3s"\nports = ["22", "2222"]/' $T/rules.d/test.toml
 c restart >/dev/null
 check "port-only sets loaded" "nft list set inet mdshield tempport4 >/dev/null 2>&1"
@@ -217,6 +217,12 @@ for i in 1 2; do echo "198.18.4.2 - - [01/Dec/2026:10:00:0$i +0000] \"POST /wp-l
 for i in $(seq 1 20); do nft get element inet mdshield tempdeny4 { 198.18.4.2 } >/dev/null 2>&1 && break; sleep 0.25; done
 check "and its attacks are banned"      "nft get element inet mdshield tempdeny4 { 198.18.4.2 } >/dev/null 2>&1"
 check "test-rule counts accounts"       "$S -c $T/mdshield.toml test-rule sshd $T/secure | grep -q 'carol .*4 addresses  <- from enough'"
+echo "=== bans while the firewall is stopped"
+$S -c $T/mdshield.toml -x >/dev/null
+for i in 1 2 3; do echo "Dec  1 10:05:0$i web1 sshd[79]: Failed password for root from 198.18.5.1 port 4000 ssh2" >> $T/secure; done
+for i in $(seq 1 24); do grep -q '198.18.5.1 NOT blocked' $T/mail.out && break; sleep 0.25; done
+check "stopped: e-mail says not blocked" "grep -q 'Subject: \[mdshield .*\] 198.18.5.1 NOT blocked: the firewall is stopped (sshd)' $T/mail.out && ! grep -q '198.18.5.1 blocked for' $T/mail.out"
+check "stopped: log says not blocked"   "grep 'ip=198.18.5.1' $T/daemon-p.log | grep -q 'firewall=\"stopped, not blocked\"'"
 kill $DP; wait $DP 2>/dev/null
 
 echo "=== docker / podman forwarding rules"
